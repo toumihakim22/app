@@ -499,6 +499,7 @@ Object.assign(I18N.ar, {
   "Primes versées le {date}": "صُرفت المكافآت في {date}",
   "Aucun gagnant cette semaine-là": "لا يوجد فائزون في ذلك الأسبوع",
   "Seules les vues validées comptent : les vues gagnées pendant la semaine par vos clips validés, du lundi 00:00 au dimanche 24:00 (heure d'Alger).": "تُحتسب المشاهدات المقبولة فقط: المشاهدات التي تكسبها مقاطعك المقبولة خلال الأسبوع، من الاثنين 00:00 إلى الأحد 24:00 (بتوقيت الجزائر).",
+  "Les vues d'une vidéo avant sa soumission ne comptent pas : le classement part de son premier relevé des vues sur {brand}.": "لا تُحتسب مشاهدات الفيديو السابقة لإرساله: يبدأ الترتيب من أول قراءة لمشاهداته على {brand}.",
   "Les 10 premiers de la semaine gagnent une prime, versée lundi dans votre portefeuille.": "يفوز العشرة الأوائل في الأسبوع بمكافأة تُضاف إلى محفظتك يوم الاثنين.",
   "Comme vos autres gains, une prime reste en rétention {days} avant d'être retirable.": "مثل أرباحك الأخرى، تبقى المكافأة قيد الحجز {days} قبل أن تصبح قابلة للسحب.",
   "À égalité de vues, le clipper inscrit le plus tôt passe devant.": "عند تساوي المشاهدات، يتقدّم صانع المقاطع الأقدم تسجيلًا.",

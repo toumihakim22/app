@@ -1,7 +1,7 @@
 // Données d'exemple uniquement : clippers de plus pour peupler le classement hebdomadaire (un clip validé chacun, avec
 // l'historique de ses relevés), et clôture de la semaine écoulée (primes déjà versées). Partagées par scripts/seed.mts et
 // la version autonome (web/offline/seed.ts).
-import { PRIZE_RANKS, weekBounds, weekGains, weekKey, weeklyRanking, weekStart, type WeekReading } from "./rules";
+import { firstViewsOf, PRIZE_RANKS, weekBounds, weekGains, weekKey, weeklyRanking, weekStart, type WeekReading } from "./rules";
 
 /** campaign : clé de la campagne d'exemple (derby, kahwa, rire) ; days : validé il y a `days` jours (envoyé la veille). */
 export type DemoContender = {
@@ -20,10 +20,11 @@ export const DEMO_CONTENDERS: DemoContender[] = [
 
 /**
  * Clôture de la semaine écoulée des données d'exemple, faite par le relevé de lundi 01:00 (heure d'Alger, au plus tard
- * maintenant) avec les mêmes règles que closeWeek : rangs classés du top 10 et prime de chacun (`prizes`).
+ * maintenant) avec les mêmes règles que closeWeek : rangs classés du top 10 (vues au premier relevé de chaque clip
+ * comprises, firstViews) et prime de chacun (`prizes`).
  */
-export function demoLastWeek(input: { now: number; clips: { id: string; userId: string; status: string }[]; readings: WeekReading[]; clippers: { id: string; createdAt: number; status: string }[]; prizes: number[] }) {
+export function demoLastWeek(input: { now: number; clips: { id: string; userId: string; status: string; firstViews: number | null }[]; readings: WeekReading[]; clippers: { id: string; createdAt: number; status: string }[]; prizes: number[] }) {
   const week = weekKey(weekStart(input.now) - 1), { start, end } = weekBounds(week)!;
-  const awards = weeklyRanking(input.clips, weekGains(input.readings, start, end), input.clippers, input.prizes).slice(0, PRIZE_RANKS);
+  const awards = weeklyRanking(input.clips, weekGains(input.readings, start, end, firstViewsOf(input.clips)), input.clippers, input.prizes).slice(0, PRIZE_RANKS);
   return { week, closedAt: Math.min(end + 3_600_000, input.now), awards };
 }

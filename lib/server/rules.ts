@@ -452,24 +452,41 @@ export function simulatedStats(id: string, ageHours: number, last: { views: numb
   return { views, likes };
 }
 
+/** Premier relevé possible d'un clip des données d'exemple : une heure après son envoi. */
+const FIRST_READING_MS = 3_600_000;
+
+/** Vues à l'instant `at` sur la courbe simulée qui atteint `views` à `endAt` ; pic : 2 % des vues finales par jour (à l'heure près). */
+function simulatedViewsAt(id: string, createdAt: number, endAt: number, views: number, spike: boolean | undefined, at: number) {
+  const { tau } = simulatedProfile(id), age = (t: number) => (t - createdAt) / 3_600_000;
+  return spike ? Math.round((views * 0.02 * age(at)) / 24) : Math.round((views * reached(age(at), tau)) / reached(age(endAt), tau));
+}
+
 /**
  * Historique simulé d'un clip jusqu'à un relevé connu (`views` à `endAt`, en ms) : un relevé par jour UTC (à 22 h, le
  * dernier à `endAt`) sur la courbe du mode simulé, likes au taux de son profil ou à `likeRate`. `spike` : vues faibles
  * et régulières (2 % par jour) puis un pic au dernier relevé, à la place de la courbe. Sert aux données d'exemple (serveur et version autonome).
  */
 export function simulatedHistory(id: string, createdAt: number, endAt: number, views: number, opts: { likeRate?: number; spike?: boolean } = {}) {
-  const { tau, likeRate } = simulatedProfile(id), rate = opts.likeRate ?? likeRate;
+  const rate = opts.likeRate ?? simulatedProfile(id).likeRate;
   const times: number[] = [];
   for (let d = utcDay(createdAt), end = utcDay(endAt); d <= end; d = utcDay(Date.parse(`${d}T12:00:00Z`) + DAY_MS)) {
     const at = d === end ? endAt : Date.parse(`${d}T22:00:00Z`);
-    if (at >= createdAt + 3_600_000) times.push(at);
+    if (at >= createdAt + FIRST_READING_MS) times.push(at);
   }
-  const age = (at: number) => (at - createdAt) / 3_600_000;
   return times.map((at, i): ViewPoint & { at: number } => {
-    // Pic : 2 % des vues finales par jour (à l'heure près), puis le saut du dernier relevé.
-    const v = i === times.length - 1 ? views : opts.spike ? Math.round((views * 0.02 * age(at)) / 24) : Math.round((views * reached(age(at), tau)) / reached(age(endAt), tau));
+    const v = i === times.length - 1 ? views : simulatedViewsAt(id, createdAt, endAt, views, opts.spike, at);
     return { day: utcDay(at), at, views: v, likes: Math.round(v * rate) };
   });
+}
+
+/**
+ * Vues au premier relevé d'un clip des données d'exemple (publications.first_views) : une heure après son envoi, sur la
+ * courbe de simulatedHistory (relevé ensuite remplacé dans l'historique par le relevé du jour, comme sur le serveur) ;
+ * null si le clip n'a aucun relevé.
+ */
+export function simulatedFirstViews(id: string, createdAt: number, endAt: number, views: number, opts: { spike?: boolean } = {}) {
+  const at = createdAt + FIRST_READING_MS;
+  return endAt < at ? null : Math.min(views, simulatedViewsAt(id, createdAt, endAt, views, opts.spike, at));
 }
 
 // ---------- Messagerie par campagne (clipper ↔ agence, ou équipe ClipBoost) ----------
@@ -588,19 +605,27 @@ export const keepsWeekReading = (previousAt: number, now: number) => previousAt 
 export type WeekReading = { publicationId: string; views: number; at: number };
 
 /**
- * Vues gagnées par chaque clip pendant la semaine [start, end[ : vues du dernier relevé avant la fin, moins celles du
- * dernier relevé avant le début (0 sans relevé avant : toutes ses vues comptent). Clip sans relevé dans la semaine : 0.
+ * Vues gagnées par chaque clip pendant la semaine [start, end[ : vues du dernier relevé avant la fin, moins celles de sa
+ * référence. Référence : le dernier relevé avant le début ; sans relevé avant (clip relevé pour la première fois pendant
+ * la semaine), ses vues au premier relevé (`firstViews`, publications.first_views), à défaut le plus ancien des relevés
+ * fournis. Les vues que la vidéo avait déjà à sa soumission, et celles gagnées avant son premier relevé, ne comptent donc
+ * jamais. Clip sans relevé dans la semaine : 0 ; jamais de gain négatif (vues corrigées à la baisse par la plateforme).
  */
-export function weekGains(readings: WeekReading[], start: number, end: number) {
-  const before = new Map<string, WeekReading>(), last = new Map<string, WeekReading>();
+export function weekGains(readings: WeekReading[], start: number, end: number, firstViews: ReadonlyMap<string, number> = new Map()) {
+  const before = new Map<string, WeekReading>(), last = new Map<string, WeekReading>(), oldest = new Map<string, WeekReading>();
   for (const r of readings) {
     if (r.at < start && (before.get(r.publicationId)?.at ?? -Infinity) < r.at) before.set(r.publicationId, r);
     if (r.at < end && (last.get(r.publicationId)?.at ?? -Infinity) < r.at) last.set(r.publicationId, r);
+    if ((oldest.get(r.publicationId)?.at ?? Infinity) > r.at) oldest.set(r.publicationId, r);
   }
   const gains = new Map<string, number>();
-  for (const [id, r] of last) gains.set(id, Math.max(0, r.views - (before.get(id)?.views ?? 0)));
+  for (const [id, r] of last) gains.set(id, Math.max(0, r.views - (before.get(id)?.views ?? firstViews.get(id) ?? oldest.get(id)!.views)));
   return gains;
 }
+
+/** Vues au premier relevé des clips qui en ont un (publications.first_views), pour weekGains. */
+export const firstViewsOf = (clips: { id: string; firstViews: number | null }[]) =>
+  new Map(clips.flatMap((c) => (c.firstViews === null ? [] : [[c.id, c.firstViews] as const])));
 
 /** Ligne du classement : rang (à partir de 1), clipper, vues validées de la semaine, prime de son rang (0 au-delà du 10e). */
 export type RankRow = { rank: number; userId: string; views: number; prize: number };

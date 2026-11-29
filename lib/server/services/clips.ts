@@ -121,7 +121,8 @@ export async function recordViews(id: string, views: number, likes?: number | nu
     await tx.insert(V).values({ publicationId: id, day: utcDay(now), views, likes: nextLikes, recordedAt: now })
       .onConflictDoUpdate({ target: [V.publicationId, V.day], set: { views, likes: nextLikes, recordedAt: now }, setWhere: sql`${V.recordedAt} >= ${new Date(weekStart(now.getTime())).toISOString()}::timestamptz` });
     const { score, flags } = await riskOf(tx, p, views, nextLikes);
-    await tx.update(schema.publications).set({ views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags }).where(eq(schema.publications.id, id));
+    // Premier relevé du clip : ses vues deviennent la référence du classement (firstViews), jamais modifiée ensuite.
+    await tx.update(schema.publications).set({ views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags, firstViews: p.firstViews ?? views }).where(eq(schema.publications.id, id));
     if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !isOwnershipPayable(p.ownership)) return;
     if (Date.now() - p.approvedAt.getTime() > settings.earningDays * 86_400_000) return;
     const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");

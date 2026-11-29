@@ -193,12 +193,15 @@ test("services : vidéo d'un autre compte ou publiée avant la mise en ligne ref
   await reviewAppeal(admin, "ap1", { approve: true, reason: "Compte vérifié", confirmOwnership: true });
   assert.deepEqual([(await row(tiktok)).status, (await row(tiktok)).ownership], ["Validée", "confirmed"]);
 
-  // Clip validé avant le contrôle (migration 0013) : ses nouvelles vues sont enregistrées, sans gain ni classement…
+  // Clip validé avant le contrôle (migration 0013), premier relevé à 5 000 vues : ses nouvelles vues sont enregistrées, sans
+  // gain ni classement…
   const legacy = await addPublication(db, other.id, campaign.id, { title: "Ancien clip", platform: "YouTube", url: "https://youtu.be/legacy00001", videoKey: "YouTube:legacy00001",
-    status: "Validée", approvedAt: new Date(), views: 5_000, paid: 500, ownership: "manual", ownershipNote: OWNERSHIP_LEGACY_NOTE });
+    status: "Validée", approvedAt: new Date(), views: 5_000, firstViews: 5_000, paid: 500, ownership: "manual", ownershipNote: OWNERSHIP_LEGACY_NOTE });
   const gains = async (id: string) => (await db.select().from(schema.transactions).where(and(eq(schema.transactions.publicationId, id), eq(schema.transactions.type, "gain")))).length;
   await recordViews(legacy.id, 20_000);
   assert.deepEqual([(await row(legacy.id)).views, (await row(legacy.id)).paid, await gains(legacy.id)], [20_000, 500, 0]);
+  // Clip vérifié : premier relevé (0 vue), puis 1 000 vues payées et classées.
+  await recordViews(verified, 0);
   await recordViews(verified, 1_000);
   assert.deepEqual([(await row(verified)).paid, await gains(verified)], [100, 1]);
   const top = async () => (await leaderboardState(admin, [5000, 3000])).top.map((r) => [r.name, r.views]);
@@ -210,7 +213,8 @@ test("services : vidéo d'un autre compte ou publiée avant la mise en ligne ref
   p = await row(legacy.id);
   assert.deepEqual([p.ownership, p.ownershipNote], ["confirmed", `Confirmée par Samia Admin après vérification manuelle (${OWNERSHIP_LEGACY_NOTE})`]);
   assert.ok((await db.select().from(schema.activity)).some((a) => a.text === "Propriété de la vidéo « Ancien clip » confirmée par Samia Admin (vérification manuelle)."));
-  assert.deepEqual(await top(), [["Lina Mansouri", 20_000], ["Yacine Benali", 1_000]]);
+  // Les 5 000 vues du premier relevé ne comptent pas au classement (migration 0014).
+  assert.deepEqual(await top(), [["Lina Mansouri", 15_000], ["Yacine Benali", 1_000]]);
   await recordViews(legacy.id, 30_000);
   assert.deepEqual([(await row(legacy.id)).paid, await gains(legacy.id)], [3_000, 1]);
 

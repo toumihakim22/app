@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, dailyGains, fraudRisk, fundingCost, handleInUrl, instantFee, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
-  RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
+  RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
-  keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
+  firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
   algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
   amountChangedText, fundingChangedText, hasWithdrawalRisk, isHighRisk, riskAcceptedText, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../lib/server/rules";
@@ -214,6 +214,13 @@ test("historique simulé des données d'exemple : un relevé par jour jusqu'au d
   assert.ok(h.every((x, i) => i === 0 || x.views >= h[i - 1].views));
   const spike = simulatedHistory("p_x", created, end, 50000, { spike: true, likeRate: 0.001 });
   assert.equal(fraudRisk({ history: spike, views: 50000, likes: spike.at(-1)!.likes, accountAgeDays: 90 }).score, 80);
+  // Premier relevé (vues de référence du classement) : une heure après l'envoi, sur la même courbe, avant celui de 22 h ;
+  // aucun pour un clip sans relevé.
+  const first = simulatedFirstViews("p_x", created, end, 12000)!;
+  assert.ok(first > 0 && first < h[0].views, String(first));
+  assert.equal(simulatedFirstViews("p_x", created, end, 50000, { spike: true }), Math.round((50000 * 0.02) / 24));
+  assert.equal(simulatedFirstViews("p_x", created, created + 30 * 60_000, 500), null);
+  assert.equal(simulatedFirstViews("p_x", created, created + 3_600_000, 500), 500);
   assert.equal(viewsTrackedText("Admin", 1, 0), "Vues relevées par Admin : 1 clip mis à jour.");
   assert.equal(viewsTrackedText("Admin", 7, 2), "Vues relevées par Admin : 7 clips mis à jour, 2 en erreur.");
 });
@@ -298,32 +305,58 @@ test("vues validées de la semaine et classement : écart entre relevés, ex æq
   const readings = [
     // a : relevés avant, pendant et après la semaine ; le relevé exact du lundi 00:00 à Alger compte dans la semaine.
     r("a", 1000, "2026-10-17T22:00:00Z"), r("a", 1500, "2026-10-18T22:00:00Z"), r("a", 4000, "2026-10-21T22:00:00Z"), r("a", 6000, "2026-10-25T22:00:00Z"), r("a", 9000, "2026-10-26T06:00:00Z"),
-    // b : aucun relevé avant la semaine (clip publié pendant) : toutes ses vues comptent.
-    r("b", 2500, "2026-10-20T10:00:00Z"),
+    // b : premier relevé pendant la semaine (clip soumis pendant) : seules les vues gagnées depuis ce relevé comptent.
+    r("b", 2500, "2026-10-20T10:00:00Z"), r("b", 4000, "2026-10-23T10:00:00Z"),
+    // c : premier relevé au lundi 00:00 à Alger exactement (dans la semaine) : ses 3 000 vues d'avant ne comptent pas.
     r("c", 3000, "2026-10-18T23:00:00Z"), r("c", 5000, "2026-10-22T12:00:00Z"),
-    // d : seulement avant la semaine ; e : vues corrigées à la baisse (aucun gain négatif).
-    r("d", 7000, "2026-10-10T10:00:00Z"), r("e", 900, "2026-10-17T10:00:00Z"), r("e", 800, "2026-10-20T10:00:00Z"),
+    // d : seulement avant la semaine ; e : vues corrigées à la baisse (aucun gain négatif) ; h : un seul relevé, le premier.
+    r("d", 7000, "2026-10-10T10:00:00Z"), r("e", 900, "2026-10-17T10:00:00Z"), r("e", 800, "2026-10-20T10:00:00Z"), r("h", 1_000_000, "2026-10-20T10:00:00Z"),
   ];
   const gains = weekGains(readings, start, end);
-  assert.deepEqual(Object.fromEntries(gains), { a: 4500, b: 2500, c: 5000, d: 0, e: 0 });
+  assert.deepEqual(Object.fromEntries(gains), { a: 4500, b: 1500, c: 2000, d: 0, e: 0, h: 0 });
   const day = 86_400_000;
   const clips = [
     { id: "a", userId: "u1", status: "Validée" }, { id: "b", userId: "u2", status: "Validée" }, { id: "c", userId: "u3", status: "Validée" },
     { id: "d", userId: "u4", status: "Validée" }, { id: "e", userId: "u4", status: "Validée" }, { id: "x", userId: "u2", status: "En attente" },
   ];
-  // u2 et u5 : 2 500 vues chacun ; u5, inscrit plus tôt, passe devant. u3 est suspendu ; u4 n'a pas de vue cette semaine.
+  // u2 et u5 : 1 500 vues chacun ; u5, inscrit plus tôt, passe devant. u3 est suspendu ; u4 n'a pas de vue cette semaine.
   const all = [...clips, { id: "f", userId: "u5", status: "Validée" }, { id: "g", userId: "u6", status: "Refusée" }];
-  const g2 = new Map([...gains, ["f", 2500], ["x", 99999], ["g", 50000]]);
+  const g2 = new Map([...gains, ["f", 1500], ["x", 99999], ["g", 50000]]);
   const users = [{ id: "u1", createdAt: 5 * day, status: "Actif" }, { id: "u2", createdAt: 3 * day, status: "Actif" }, { id: "u3", createdAt: 1 * day, status: "Suspendu" },
     { id: "u4", createdAt: 2 * day, status: "Actif" }, { id: "u5", createdAt: 1 * day, status: "Actif" }, { id: "u6", createdAt: 1 * day, status: "Actif" }];
   const prizes = [10000, 7000, 0, 4000, 3000, 2500, 2000, 1500, 1000, 1000];
   assert.deepEqual(weeklyRanking(all, g2, users, prizes), [
-    { rank: 1, userId: "u1", views: 4500, prize: 10000 }, { rank: 2, userId: "u5", views: 2500, prize: 7000 }, { rank: 3, userId: "u2", views: 2500, prize: 0 },
+    { rank: 1, userId: "u1", views: 4500, prize: 10000 }, { rank: 2, userId: "u5", views: 1500, prize: 7000 }, { rank: 3, userId: "u2", views: 1500, prize: 0 },
   ]);
   // Au-delà du 10e : classé, sans prime.
   const many = Array.from({ length: 12 }, (_, i) => ({ id: `k${i}`, userId: `m${i}`, status: "Validée" }));
   const ranked = weeklyRanking(many, new Map(many.map((c, i) => [c.id, 1000 - i])), many.map((c, i) => ({ id: c.userId, createdAt: i, status: "Actif" })), prizes);
   assert.deepEqual([ranked.length, ranked[9].prize, ranked[10].prize, ranked[11].rank], [12, 1000, 0, 12]);
+});
+
+test("classement : les vues d'avant la soumission ne comptent jamais (vues au premier relevé du clip)", () => {
+  const { start, end } = weekBounds("2026-W43")!;
+  const r = (publicationId: string, views: number, when: string) => ({ publicationId, views, at: at(when) });
+  // Vieille vidéo à 1 000 000 de vues soumise le mardi : premier relevé à 1 000 000, puis 1 000 400 ; clip neuf : 200, puis 5 000.
+  const readings = [r("vieux", 1_000_000, "2026-10-20T10:00:00Z"), r("vieux", 1_000_400, "2026-10-24T10:00:00Z"), r("neuf", 200, "2026-10-20T10:00:00Z"), r("neuf", 5_000, "2026-10-24T10:00:00Z")];
+  assert.deepEqual(Object.fromEntries(weekGains(readings, start, end)), { vieux: 400, neuf: 4_800 });
+  const clips = [{ id: "vieux", userId: "u1", status: "Validée" }, { id: "neuf", userId: "u2", status: "Validée" }];
+  const users = [{ id: "u1", createdAt: 1, status: "Actif" }, { id: "u2", createdAt: 2, status: "Actif" }];
+  assert.deepEqual(weeklyRanking(clips, weekGains(readings, start, end), users, [10_000, 7_000]), [
+    { rank: 1, userId: "u2", views: 4_800, prize: 10_000 }, { rank: 2, userId: "u1", views: 400, prize: 7_000 },
+  ]);
+  // Relevé du premier jour remplacé par un relevé plus tardif du même jour (un relevé gardé par jour UTC) : les vues au
+  // premier relevé (publications.first_views) restent la référence exacte, sans perdre les vues gagnées ce jour-là.
+  const sameDay = [r("jour", 9_000, "2026-10-20T22:00:00Z"), r("jour", 12_000, "2026-10-23T22:00:00Z")];
+  assert.deepEqual(Object.fromEntries(weekGains(sameDay, start, end, firstViewsOf([{ id: "jour", firstViews: 1_000 }]))), { jour: 11_000 });
+  assert.deepEqual(Object.fromEntries(weekGains(sameDay, start, end)), { jour: 3_000 });
+  // Un relevé avant la semaine reste la référence ; un clip jamais relevé (firstViews null) n'a pas de référence.
+  const old = [r("ancien", 1_500, "2026-10-18T22:00:00Z"), r("ancien", 4_000, "2026-10-21T22:00:00Z")];
+  assert.deepEqual(Object.fromEntries(weekGains(old, start, end, firstViewsOf([{ id: "ancien", firstViews: 100 }]))), { ancien: 2_500 });
+  assert.deepEqual([...firstViewsOf([{ id: "jamais", firstViews: null }, { id: "zéro", firstViews: 0 }])], [["zéro", 0]]);
+  // Semaine suivante : la référence devient le dernier relevé d'avant (les 400 vues ne comptent pas deux fois).
+  const next = weekBounds("2026-W44")!;
+  assert.deepEqual(Object.fromEntries(weekGains([...readings, r("vieux", 1_000_900, "2026-10-28T10:00:00Z")], next.start, next.end)), { vieux: 500, neuf: 0 });
 });
 
 test("textes du classement : libellé de la prime, notification, journal", () => {

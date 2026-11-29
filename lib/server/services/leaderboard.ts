@@ -10,7 +10,7 @@ import { logActivity, notify, type Tx } from "../events";
 import { badRequest } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../rules";
+import { firstViewsOf, PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../rules";
 import { getSettings } from "../settings";
 import { payableOwnershipValues } from "./ownership";
 
@@ -23,18 +23,18 @@ const P = schema.publications, V = schema.viewSnapshots, W = schema.weeklyAwards
 
 /**
  * Classement d'une semaine [start, end[ (weeklyRanking, lib/server/rules.ts) : pour chaque clip validé, son dernier relevé
- * avant le début et son dernier relevé avant la fin suffisent (weekGains) ; clippers suspendus exclus. Les primes sont un
- * paiement : un doublon de vidéo (migration 0012) et un clip dont la propriété n'est ni vérifiée ni confirmée (migration
- * 0013) ne comptent pas.
+ * avant le début, son dernier relevé avant la fin et ses vues au premier relevé (migration 0014 : les vues d'avant la
+ * soumission ne comptent pas) suffisent (weekGains) ; clippers suspendus exclus. Les primes sont un paiement : un doublon
+ * de vidéo (migration 0012) et un clip dont la propriété n'est ni vérifiée ni confirmée (migration 0013) ne comptent pas.
  */
 async function rankingOf(db: Tx, start: number, end: number, prizes: number[]) {
-  const clips = await db.select({ id: P.id, userId: P.userId, status: P.status }).from(P)
+  const clips = await db.select({ id: P.id, userId: P.userId, status: P.status, firstViews: P.firstViews }).from(P)
     .where(and(eq(P.status, "Validée"), isNull(P.duplicateOf), inArray(P.ownership, payableOwnershipValues())));
   if (!clips.length) return [];
   const lastBefore = (bound: number) => db.selectDistinctOn([V.publicationId], { publicationId: V.publicationId, views: V.views, at: V.recordedAt })
     .from(V).innerJoin(P, eq(P.id, V.publicationId)).where(and(eq(P.status, "Validée"), lt(V.recordedAt, new Date(bound)))).orderBy(V.publicationId, desc(V.recordedAt));
   const readings = [...(await lastBefore(start)), ...(await lastBefore(end))].map((r) => ({ publicationId: r.publicationId, views: r.views, at: r.at.getTime() }));
-  const gains = weekGains(readings, start, end);
+  const gains = weekGains(readings, start, end, firstViewsOf(clips));
   const ids = [...new Set(clips.filter((c) => gains.get(c.id)).map((c) => c.userId))];
   const clippers = ids.length ? await db.select({ id: U.id, createdAt: U.createdAt, status: U.status }).from(U).where(and(inArray(U.id, ids), eq(U.role, "clipper"))) : [];
   return weeklyRanking(clips, gains, clippers.map((u) => ({ ...u, createdAt: u.createdAt.getTime() })), prizes);

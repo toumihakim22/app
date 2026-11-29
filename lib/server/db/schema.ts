@@ -188,6 +188,12 @@ export const publications = pgTable("publications", {
   likes: integer("likes"),
   /** Dernier relevé des vues (tâche planifiée toutes les 6 heures, ou saisie de l'équipe). */
   checkedAt: timestamp("checked_at", { withTimezone: true }),
+  /**
+   * Vues au premier relevé du clip, jamais modifiées ensuite ; null tant qu'il n'a pas été relevé. Référence du classement
+   * hebdomadaire pour la semaine de ce relevé (weekGains, lib/server/rules.ts) : les vues que la vidéo avait déjà à sa
+   * soumission ne comptent pas au classement. Migration 0014 : le plus ancien relevé gardé des clips déjà relevés.
+   */
+  firstViews: integer("first_views"),
   /** Risque de fraude (0 à 100) et ses signaux (fraudRisk, lib/server/rules.ts), recalculés à chaque relevé. Vus par l'admin seul. */
   riskScore: integer("risk_score").notNull().default(0),
   riskFlags: jsonb("risk_flags").$type<string[]>().notNull().default([]),

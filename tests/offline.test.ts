@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
 import { load, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
-import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
@@ -421,7 +421,10 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
     legacy("ancien1", "Ancien clip validé", "ancienvid01", { status: "Validée", views: 20_000, paid: 1_000, approvedAt: Date.now() - 3_600_000 }),
     legacy("ancien2", "Ancien clip en attente", "ancienvid02", { status: "En attente", views: 20_000, paid: 0, approvedAt: null }),
   );
-  for (const p of store.publications) for (const k of ["ownership", "ownershipNote", "ownershipCheckedAt"]) delete p[k];
+  // Copie d'avant la migration 0014 aussi : sans vues au premier relevé ; « Ancien clip validé » a été relevé à 20 000 vues.
+  for (const p of store.publications) for (const k of ["ownership", "ownershipNote", "ownershipCheckedAt", "firstViews"]) delete p[k];
+  const readAt = Date.now() - 2 * 3_600_000;
+  store.snapshots.push({ publicationId: "ancien1", day: utcDay(readAt), views: 20_000, likes: null, recordedAt: readAt });
   for (const c of store.campaigns) delete c.startedAt;
   for (const a of store.social) delete a.externalId;
   storage.set(STORAGE_KEY, JSON.stringify(store));
@@ -442,6 +445,9 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   assert.deepEqual(await call("POST", "/api/clips/ancien2/review", { approve: true }), { status: 400, data: { error: OWNERSHIP_UNCONFIRMED } });
   assert.equal((await pub("ancien2")).status, "En attente");
   assert.equal((await call("POST", "/api/clips/ancien2/review", { approve: true, confirmOwnership: true })).status, 200);
+  // Vues au premier relevé (comme la migration 0014) : le plus ancien relevé gardé, aucune pour un clip jamais relevé.
+  const firstViews = (id: string) => JSON.parse(storage.get(STORAGE_KEY)!).publications.find((x: { id: string }) => x.id === id).firstViews;
+  assert.deepEqual([firstViews("ancien1"), firstViews("ancien2")], [20_000, null]);
   let p = await pub("ancien2");
   assert.deepEqual([p.status, p.ownership, p.ownershipToConfirm, p.ownershipNote], ["Validée", "confirmed", false, `Confirmée par ${adminName} après vérification manuelle (${OWNERSHIP_LEGACY_NOTE})`]);
   assert.ok(p.paid > 0 && p.ownershipCheckedAt);
@@ -461,6 +467,8 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   assert.equal(s.activity[0].text, `Propriété de la vidéo « Ancien clip validé » confirmée par ${adminName} (vérification manuelle).`);
   assert.deepEqual(await call("POST", "/api/clips/ancien1/ownership", { confirm: true }), { status: 400, data: { error: "La propriété de cette vidéo est déjà vérifiée" } });
   assert.deepEqual(await top(), [yacine.id]);
+  // Seules les vues gagnées depuis le premier relevé (20 000) comptent, et il reste la référence.
+  assert.deepEqual([(await state()).leaderboard.top[0].views, firstViews("ancien1")], [20_000, 20_000]);
   assert.equal((await call("POST", "/api/clips/ancien1/views", { views: 60_000 })).status, 200);
   assert.ok((await pub("ancien1")).paid > 1_000);
 
@@ -1067,6 +1075,32 @@ test("classement hebdomadaire : semaine écoulée clôturée une seule fois, pri
   const note = s.notifications.find((x: { text: string }) => x.text === `Vous êtes 1er du classement de la semaine ${n} : +12 345 DA`);
   assert.deepEqual([note?.link, note?.unread], [`#/clipper/portefeuille/${tx.id}`, true]);
   assert.equal(s.leaderboard.last.winners[0].userId, first.userId);
+});
+
+test("classement : les vues d'une vidéo avant sa soumission ne comptent pas (vues au premier relevé)", async () => {
+  await offlineApi.reset();
+  await login("yacine@clipboost.dz");
+  const mine = async () => (await state()).leaderboard.me.views as number;
+  const before = await mine();
+  const derby = (await state()).campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
+  const sent = await call("POST", "/api/clips", { campaignId: derby.id, title: "Vieille vidéo", links: [{ platform: "YouTube", url: "https://youtu.be/vieillevid1" }] });
+  assert.equal(sent.status, 201);
+  const id = sent.data.id as string;
+  const firstViews = () => JSON.parse(storage.get(STORAGE_KEY)!).publications.find((x: { id: string }) => x.id === id).firstViews;
+  assert.equal(firstViews(), null);
+  // Premier relevé : la vidéo avait déjà 1 000 000 de vues à sa soumission. Le clip est validé (risque examiné).
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("POST", `/api/clips/${id}/views`, { views: 1_000_000 })).status, 200);
+  assert.equal((await call("POST", `/api/clips/${id}/review`, { approve: true, confirmRisk: true })).status, 200);
+  assert.equal(firstViews(), 1_000_000);
+  await login("yacine@clipboost.dz");
+  assert.equal(await mine(), before, "aucune des vues d'avant la soumission ne compte");
+  // Relevé suivant : seules les 400 vues gagnées depuis comptent ; la référence ne change pas.
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("POST", `/api/clips/${id}/views`, { views: 1_000_400 })).status, 200);
+  assert.equal(firstViews(), 1_000_000);
+  await login("yacine@clipboost.dz");
+  assert.equal(await mine(), before + 400);
 });
 
 test("parrainage : lien, inscription avec code, prime au premier retrait seulement, même compte de retrait", async () => {

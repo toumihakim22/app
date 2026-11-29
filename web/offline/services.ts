@@ -497,7 +497,8 @@ export function recordViews({ db }: Ctx, id: string, views: number, likes?: numb
   if (snap) { if (!keepsWeekReading(snap.recordedAt, now)) Object.assign(snap, { views, likes: nextLikes, recordedAt: now }); }
   else db.snapshots.push({ publicationId: id, day, views, likes: nextLikes, recordedAt: now });
   const { score, flags } = riskOf(db, p, views, nextLikes);
-  Object.assign(p, { views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags } satisfies Partial<PubRow>);
+  // Premier relevé du clip : ses vues deviennent la référence du classement (firstViews), jamais modifiée ensuite.
+  Object.assign(p, { views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags, firstViews: p.firstViews ?? views } satisfies Partial<PubRow>);
   if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !ownershipPayable(p.ownership, true)) return;
   if (Date.now() - p.approvedAt > settings.earningDays * 86_400_000) return;
   const c = getCampaign(db, p.campaignId);

@@ -8,7 +8,7 @@ import { DEMO_CONTENDERS, demoLastWeek } from "../../lib/server/demo-leaderboard
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../../lib/server/demo-referrals";
 import { demoThreads } from "../../lib/server/demo-messages";
 import { numberDocuments } from "../../lib/server/documents";
-import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
+import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
 import { DEFAULT_SETTINGS } from "../../lib/server/settings";
 import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTransaction, insertUser, newId, newRef, newSocialCode, type CampaignRow, type Store, type UserRow } from "./db";
@@ -126,12 +126,13 @@ export async function seed(): Promise<Store> {
     const endAt = p.status === "Refusée" ? decidedAt : Math.min(lastRun, p.status === "Validée" ? decidedAt + earningMs : Infinity);
     if (endAt === lastRun) tracked++;
     const snaps = simulatedHistory(id, createdAt, endAt, p.views, { likeRate: p.likeRate, spike: p.spike }), last = snaps.at(-1);
+    const firstViews = simulatedFirstViews(id, createdAt, endAt, p.views, { spike: p.spike });
     const social = db.social.find((a) => a.userId === p.u.id && a.platform === p.platform && a.status === "verified");
     const risk = clipRisk({ createdAt, views: p.views, likes: last?.likes ?? null }, snaps, { userCreatedAt: p.u.createdAt, socialVerifiedAt: social?.verifiedAt ?? null });
     const url = p.url ?? `https://${host}demo${++i}`;
     insertPublication(db, {
       id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason ?? null, paid,
-      approvedAt: p.status === "Validée" ? decidedAt : null, createdAt, likes: last?.likes ?? null, checkedAt: last?.at ?? null, riskScore: risk.score, riskFlags: risk.flags,
+      approvedAt: p.status === "Validée" ? decidedAt : null, createdAt, likes: last?.likes ?? null, checkedAt: last?.at ?? null, firstViews, riskScore: risk.score, riskFlags: risk.flags,
       // Liens fictifs : propriété simulée (version autonome, toujours en mode simulé).
       ownership: "simulated", ownershipNote: (ownershipDecision(p.platform, "", { status: "simulated" }, 0) as { note: string }).note, ownershipCheckedAt: createdAt,
     });

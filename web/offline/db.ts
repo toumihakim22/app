@@ -134,10 +134,14 @@ function upgrade(s: Store): Store {
     t.provider ??= null;
     t.providerRef ??= null;
   }
+  // Plus ancien relevé gardé de chaque clip, pour la base d'avant les vues au premier relevé (comme la migration 0014).
+  const oldest = new Map<string, SnapshotRow>();
+  for (const x of s.snapshots) if ((oldest.get(x.publicationId)?.recordedAt ?? Infinity) > x.recordedAt) oldest.set(x.publicationId, x);
   for (const p of s.publications) {
     p.batch ??= null;
     p.likes ??= null;
     p.checkedAt ??= null;
+    if (p.firstViews === undefined) p.firstViews = oldest.get(p.id)?.views ?? null;
     p.riskScore ??= 0;
     p.riskFlags ??= [];
     // Base d'avant le contrôle de propriété (comme la migration 0013) : vérification manuelle par l'équipe, validés compris.
@@ -317,7 +321,7 @@ export function insertCampaign(db: Store, v: CampaignInsert) {
 
 export function insertPublication(db: Store, v: Pick<PubRow, "id" | "userId" | "campaignId" | "title" | "platform" | "url"> & Partial<PubRow>) {
   // Propriété « manual » par défaut, comme la colonne SQL : jamais présumée vérifiée.
-  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, ownership: "manual", ownershipNote: null, ownershipCheckedAt: null, createdAt: Date.now(), ...v };
+  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, firstViews: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, ownership: "manual", ownershipNote: null, ownershipCheckedAt: null, createdAt: Date.now(), ...v };
   db.publications.push(row);
   return row;
 }

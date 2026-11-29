@@ -499,6 +499,7 @@ Object.assign(I18N.en, {
   "Primes versées le {date}": "Prizes paid on {date}",
   "Aucun gagnant cette semaine-là": "No winners that week",
   "Seules les vues validées comptent : les vues gagnées pendant la semaine par vos clips validés, du lundi 00:00 au dimanche 24:00 (heure d'Alger).": "Only approved views count: views gained during the week by your approved clips, from Monday 00:00 to Sunday 24:00 (Algiers time).",
+  "Les vues d'une vidéo avant sa soumission ne comptent pas : le classement part de son premier relevé des vues sur {brand}.": "Views a video had before it was submitted don't count: the leaderboard starts from its first view reading on {brand}.",
   "Les 10 premiers de la semaine gagnent une prime, versée lundi dans votre portefeuille.": "The week's top 10 win a prize, paid into your wallet on Monday.",
   "Comme vos autres gains, une prime reste en rétention {days} avant d'être retirable.": "Like your other earnings, a prize is on hold for {days} before it can be withdrawn.",
   "À égalité de vues, le clipper inscrit le plus tôt passe devant.": "On equal views, the clipper who signed up first ranks higher.",

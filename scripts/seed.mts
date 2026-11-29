@@ -13,7 +13,7 @@ import { numberDocuments } from "../lib/server/documents";
 import { newId, newRef } from "../lib/server/ids";
 import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
-import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
+import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openDb } from "./db";
 import { BRAND_NAME } from "../lib/brand";
@@ -156,7 +156,7 @@ if (process.argv.includes("--demo")) {
     ];
     let i = 0, tracked = 0, sketchId = "";
     // Clips et relevés gardés pour le classement de la semaine écoulée (clôturée plus bas).
-    const clipRows: { id: string; userId: string; status: string }[] = [], readings: WeekReading[] = [];
+    const clipRows: { id: string; userId: string; status: string; firstViews: number | null }[] = [], readings: WeekReading[] = [];
     const lastRun = new Date(Date.now() - 2 * 3_600_000), earningMs = DEFAULT_SETTINGS.earningDays * 86_400_000;
     for (const p of pubs) {
       // Un lien TikTok nomme le compte : celui que le clipper a vérifié.
@@ -167,17 +167,18 @@ if (process.argv.includes("--demo")) {
       const endAt = p.status === "Refusée" ? decidedAt : Math.min(lastRun.getTime(), p.status === "Validée" ? decidedAt + earningMs : Infinity);
       if (endAt === lastRun.getTime()) tracked++;
       const snaps = simulatedHistory(id, createdAt, endAt, p.views, { likeRate: p.likeRate, spike: p.spike }), last = snaps.at(-1);
+      const firstViews = simulatedFirstViews(id, createdAt, endAt, p.views, { spike: p.spike });
       const social = socialRows.find((a) => a.userId === p.u.id && a.platform === p.platform && a.verifiedAt);
       const risk = clipRisk({ createdAt, views: p.views, likes: last?.likes ?? null }, snaps, { userCreatedAt: (p.u.createdAt as Date).getTime(), socialVerifiedAt: social?.verifiedAt?.getTime() ?? null });
       const url = p.url ?? `https://${host}demo${++i}`;
       await db.insert(schema.publications).values({
         id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason, paid,
         approvedAt: p.status === "Validée" ? daysAgo(p.days) : null, createdAt: new Date(createdAt),
-        likes: last?.likes ?? null, checkedAt: last ? new Date(last.at) : null, riskScore: risk.score, riskFlags: risk.flags,
+        likes: last?.likes ?? null, checkedAt: last ? new Date(last.at) : null, firstViews, riskScore: risk.score, riskFlags: risk.flags,
         // Liens fictifs : propriété simulée, payable en développement seulement (ownershipPayable).
         ownership: "simulated", ownershipNote: (ownershipDecision(p.platform, "", { status: "simulated" }, 0) as { note: string }).note, ownershipCheckedAt: new Date(createdAt),
       });
-      clipRows.push({ id, userId: p.u.id, status: p.status });
+      clipRows.push({ id, userId: p.u.id, status: p.status, firstViews });
       readings.push(...snaps.map((x) => ({ publicationId: id, views: x.views, at: x.at })));
       if (snaps.length) await db.insert(schema.viewSnapshots).values(snaps.map((x) => ({ publicationId: id, day: x.day, views: x.views, likes: x.likes, recordedAt: new Date(x.at) })));
       const txId = newId();
