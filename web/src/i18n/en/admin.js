@@ -183,6 +183,7 @@ Object.assign(I18N.en, {
   "Lancé par l'équipe": "Started by the team",
   "Automatique": "Automatic",
   "Mode simulé pour {platforms} : sans clés d'API, les vues sont estimées par une croissance réaliste.": "Simulated mode for {platforms}: without API keys, views are estimated from realistic growth.",
+  "Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.": "Missing API keys for {platforms}: accounts on these platforms can't be verified and their clips aren't tracked. No views are invented or paid.",
   "Relevé terminé : {clips} sur {total} mis à jour.": "Tracking done: {clips} of {total} updated.",
   "Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.": "Tracking done: {clips} of {total} updated, {failed} failed.",
 

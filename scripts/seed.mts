@@ -1,4 +1,5 @@
-// Crée le compte administrateur (ADMIN_EMAIL / ADMIN_PASSWORD) et, avec --demo, des données d'exemple.
+// Crée le compte administrateur (ADMIN_EMAIL / ADMIN_PASSWORD) et, avec --demo, des données d'exemple (refusées en
+// production ; avec DATABASE_URL, --confirm-demo en plus).
 import { randomBytes } from "node:crypto";
 import { eq, max } from "drizzle-orm";
 import * as schema from "../lib/server/db/schema";
@@ -16,6 +17,20 @@ import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralCode, referralLab
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openDb } from "./db";
 import { BRAND_NAME } from "../lib/brand";
+
+// Données d'exemple (comptes au mot de passe connu, crédits et gains fictifs) : jamais en production, et sur une base
+// désignée par DATABASE_URL seulement avec --confirm-demo, pour qu'un --demo lancé par erreur sur la base de production
+// ne touche à rien. Vérifié avant toute connexion.
+if (process.argv.includes("--demo")) {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
+    console.error("Données d'exemple refusées en production (NODE_ENV ou VERCEL_ENV à « production ») : rien n'a été modifié.");
+    process.exit(1);
+  }
+  if (process.env.DATABASE_URL && !process.argv.includes("--confirm-demo")) {
+    console.error("DATABASE_URL est définie : les données d'exemple (comptes au mot de passe connu, crédits fictifs) iraient dans cette base. Rien n'a été modifié. S'il s'agit bien d'une base de démonstration, relancez avec : npm run db:seed:demo -- --confirm-demo");
+    process.exit(1);
+  }
+}
 
 const { db, migrate, close } = await openDb();
 await migrate();
@@ -202,7 +217,7 @@ if (process.argv.includes("--demo")) {
     await db.insert(schema.jobRuns).values({ name: "weekly", lastRunAt: closedAt, summary: { week: lastWeek.week, winners: prizeCount, paid: prizeTotal } });
     for (const c of [derby, rire, kahwa]) await db.update(schema.campaigns).set({ spent: c.spent }).where(eq(schema.campaigns.id, c.id));
     // Dernier relevé automatique des vues (tâche « views » de job_runs, toutes les 6 heures), tout en mode simulé.
-    await db.insert(schema.jobRuns).values({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0 } });
+    await db.insert(schema.jobRuns).values({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0, unconfigured: 0 } });
     const withdrawalId = newId(), rechargeId = newId();
     await db.insert(schema.transactions).values({ id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", createdAt: daysAgo(1) });
     const rechargeRef = newRef();

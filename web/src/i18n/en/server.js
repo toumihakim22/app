@@ -215,6 +215,7 @@ I18N_RX.en.push(
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "$1 account @$2 not found: check the username"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "Code $1 isn't in the bio of @$2: paste it, save, then try again"],
   [/^Vérification (.+) indisponible pour le moment, réessayez plus tard$/, "$1 verification is unavailable right now, please try again later"],
+  [/^Vérification (.+) impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée\. Votre compte reste en attente\.$/, "$1 verification isn't possible yet: the connection to this platform isn't configured. Your account stays pending."],
   [/^Cette campagne n'accepte pas (.+)$/, "This campaign doesn't accept $1"],
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "Threshold not reached: $1 views minimum"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "The minimum withdrawal is $1"],

@@ -1,7 +1,7 @@
 // Paiement en ligne des recharges des agences (carte Edahabia ou CIB) via Chargily Pay (lib/server/chargily.ts).
 // La recharge est créée « En cours » (provider « chargily »), l'agence paie sur la page de Chargily, puis le webhook
 // la valide (crédit ajouté) ou la refuse. Sans CHARGILY_SECRET_KEY : mode simulé, une page de l'app (#/agence/paiement/<id>)
-// remplace celle de Chargily et l'agence y choisit l'issue du paiement (refusé en production : voir simulatedMode).
+// remplace celle de Chargily et l'agence y choisit l'issue du paiement (développement et tests seulement : voir simulatedMode).
 // L'équipe ne traite pas ces recharges à la main.
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
@@ -11,6 +11,7 @@ import { logActivity, notify, notifyRole } from "../events";
 import { ApiError, badRequest, forbidden, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
+import { simulationAllowed } from "../simulation";
 import { validateRecharge } from "./wallet";
 import { BRAND_NAME } from "../../brand";
 
@@ -18,12 +19,13 @@ const T = schema.transactions;
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/\u202f|\xa0/g, " ")} DA`;
 const unavailable = () => new ApiError(502, "Paiement en ligne indisponible pour le moment : réessayez ou payez par virement bancaire");
 /**
- * Mode simulé : sans clé Chargily, en développement seulement. En production, il permettrait à une agence de se créditer
- * sans payer : le paiement en ligne y est refusé tant que CHARGILY_SECRET_KEY n'est pas définie.
+ * Mode simulé : sans clé Chargily, en développement et dans les tests seulement (lib/server/simulation.ts). Ailleurs, il
+ * permettrait à une agence de se créditer sans payer : le paiement en ligne y est refusé tant que CHARGILY_SECRET_KEY
+ * n'est pas définie.
  */
 function simulatedMode() {
   if (chargilyConfigured()) return false;
-  if (process.env.NODE_ENV === "production") throw new ApiError(503, "Paiement en ligne non configuré");
+  if (!simulationAllowed()) throw new ApiError(503, "Paiement en ligne non configuré");
   return true;
 }
 
@@ -119,7 +121,7 @@ async function ownOnlineTopUp(user: User, id: string) {
   return t;
 }
 
-/** Mode simulé seulement (aucune clé Chargily, hors production) : l'agence choisit l'issue de son paiement sur la page simulée. */
+/** Mode simulé seulement (aucune clé Chargily, en développement) : l'agence choisit l'issue de son paiement sur la page simulée. */
 export async function simulatePayment(user: User, id: string, paid: boolean) {
   if (chargilyConfigured()) throw forbidden("Paiement simulé indisponible : le paiement en ligne est configuré");
   simulatedMode();

@@ -1,6 +1,7 @@
 // Comptes sociaux des clippers (Profil → Comptes sociaux) : un compte par plateforme, prouvé par un code « CB-XXXX »
 // que le clipper colle dans la bio du compte, lu par l'API officielle de la plateforme (lib/server/platforms.ts ; sans
-// identifiants, mode simulé : la vérification réussit). Seuls les clips publiés depuis un compte vérifié sont acceptés
+// identifiants : mode simulé, la vérification réussit, en développement et dans les tests seulement ; ailleurs, refusée et
+// le compte reste en attente). Seuls les clips publiés depuis un compte vérifié sont acceptés
 // (submitClip, services/clips.ts). users.handles (« @compte » montré aux agences et à l'équipe) suit les comptes vérifiés.
 import { randomBytes } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
@@ -10,7 +11,7 @@ import type { User } from "../auth";
 import { logActivity, type Tx } from "../events";
 import { ApiError, badRequest, notFound } from "../http";
 import { newId } from "../ids";
-import { fetchProfileBio, PlatformError, type BioResult } from "../platforms";
+import { fetchProfileBio, PlatformError, PlatformNotConfigured, type BioResult } from "../platforms";
 import { bioHasCode, normalizeHandle, socialCode } from "../rules";
 
 type SocialRow = typeof schema.socialAccounts.$inferSelect;
@@ -76,7 +77,9 @@ export async function addSocialAccount(user: User, input: { platform: string; ha
 /**
  * Vérification : la bio du compte doit contenir son code (casse indifférente). Chaque tentative est datée (checkedAt).
  * Réussie, le compte est vérifié et devient le « @compte » de la plateforme dans le profil du clipper (users.handles).
- * Renvoie simulated : true quand la plateforme n'a pas d'identifiants (aucun appel, vérification accordée).
+ * Renvoie simulated : true quand la plateforme n'a pas d'identifiants, en développement et dans les tests seulement (aucun
+ * appel, vérification accordée). Ailleurs, une plateforme sans identifiants refuse la vérification (503, compte en attente),
+ * comme une API en panne (502) : aucune erreur, aucun délai dépassé, aucune réponse invalide ne vaut une réussite.
  */
 export async function verifySocialAccount(user: User, id: string) {
   const db = await getDb();
@@ -89,8 +92,10 @@ export async function verifySocialAccount(user: User, id: string) {
     bio = await fetchProfileBio(a.platform, a.handle);
   } catch (err) {
     if (!(err instanceof PlatformError)) throw err;
-    console.error(err.message);
     await db.update(S).set({ checkedAt: new Date() }).where(eq(S.id, a.id));
+    // Clés d'API absentes hors développement (déjà signalé dans les journaux par platforms.ts) : rien n'est accordé.
+    if (err instanceof PlatformNotConfigured) throw new ApiError(503, `Vérification ${a.platform} impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée. Votre compte reste en attente.`);
+    console.error(err.message);
     throw new ApiError(502, `Vérification ${a.platform} indisponible pour le moment, réessayez plus tard`);
   }
   if (bio.status !== "simulated") {

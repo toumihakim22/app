@@ -33,7 +33,7 @@ function handleClipperAction(action, el) {
     case "cl-chart": state.clChart = value; return render();
     case "cl-clips": state.clClips = value; return render();
     // Comptes sociaux (Profil) : code copié, vérification (« simulated » : plateforme sans identifiants sur le serveur,
-    // bio non lue), retrait (direct pour un compte en attente, après confirmation pour un compte vérifié).
+    // bio non lue, en développement seulement), retrait (direct pour un compte en attente, après confirmation pour un compte vérifié).
     case "cl-social-copy": return copy(value, t("Code {code} copié", { code: value }));
     // Académie : puce de catégorie (une puce déjà active revient à « Toutes »).
     case "cl-acad-cat": state.acad.category = state.acad.category === value ? "Toutes" : value; return render();

@@ -34,7 +34,7 @@ function trackedClips(db: Store) {
 /** Relève (en mode simulé) les vues de chaque clip suivi, comme le serveur ; bilan enregistré dans jobRuns, puis clôture du classement. */
 export function trackViews(ctx: Ctx, by: TrackTrigger) {
   const now = Date.now(), clips = trackedClips(ctx.db);
-  const summary = { by, total: clips.length, updated: 0, simulated: 0, failed: 0 };
+  const summary = { by, total: clips.length, updated: 0, simulated: 0, failed: 0, unconfigured: 0 };
   const hours = (createdAt: number, at: number) => (at - createdAt) / 3_600_000;
   for (const p of clips) {
     const stats = simulatedStats(p.id, hours(p.createdAt, now), { views: p.views, likes: p.likes, lastAgeHours: p.checkedAt === null ? null : hours(p.createdAt, p.checkedAt) });

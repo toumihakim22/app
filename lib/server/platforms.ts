@@ -1,16 +1,20 @@
 // Accès aux API officielles des plateformes (TikTok, Instagram, YouTube, Facebook), sans SDK : fetch et JSON.
-// Identifiants dans les variables d'environnement (voir .env.example). Une plateforme sans ses identifiants est en
-// « mode simulé » : l'appel n'a pas lieu et le service fait comme s'il avait réussi (démonstration, développement).
+// Identifiants dans les variables d'environnement (voir .env.example). Une plateforme sans ses identifiants est :
+// - en développement (`next dev`) et dans les tests : en « mode simulé », l'appel n'a pas lieu et le service fait comme
+//   s'il avait réussi (démonstration) ;
+// - partout ailleurs, production comprise : non configurée, chaque appel lève PlatformNotConfigured (aucune vérification
+//   accordée, aucune vue inventée). Aucune variable ne permet d'activer la simulation en production (simulation.ts).
 // Utilisé par la vérification des comptes sociaux (services/social.ts : fetchProfileBio) et par le relevé automatique des
 // vues (services/tracking.ts : fetchClipStats) ; les clients (jeton TikTok, Graph API de Meta, requête avec délai) sont communs.
 import { BRAND_NAME } from "../brand";
+import { simulationAllowed } from "./simulation";
 
 const TIMEOUT_MS = 10_000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 const env = (key: string) => process.env[key]?.trim() ?? "";
 
-/** Variables nécessaires à chaque plateforme : toutes définies, appels réels ; sinon mode simulé. */
+/** Variables nécessaires à chaque plateforme : toutes définies, appels réels ; sinon mode simulé (développement) ou refus. */
 export const PLATFORM_ENV: Record<string, string[]> = {
   TikTok: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
   Instagram: ["INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID"],
@@ -20,16 +24,33 @@ export const PLATFORM_ENV: Record<string, string[]> = {
 
 export const platformConfigured = (platform: string) => !!PLATFORM_ENV[platform]?.every((k) => env(k) !== "");
 
-// En production, une plateforme simulée est signalée une fois dans les journaux du serveur.
-const warned = new Set<string>();
-export function warnSimulated(platform: string) {
-  if (process.env.NODE_ENV !== "production" || warned.has(platform)) return;
-  warned.add(platform);
-  console.warn(`[${BRAND_NAME}] ${platform} : ${PLATFORM_ENV[platform]?.join(", ")} absent(s), appels à l'API simulés.`);
-}
+/** Plateformes sans toutes leurs clés d'API : simulées en développement et dans les tests, refusées ailleurs. */
+export const platformsWithoutKeys = () => Object.keys(PLATFORM_ENV).filter((p) => !platformConfigured(p));
 
 /** Échec d'un appel à une plateforme (réseau, délai, quota, identifiants refusés…) ; le détail va dans les journaux. */
 export class PlatformError extends Error {}
+
+/** Plateforme sans ses clés d'API hors développement : rien n'est appelé, rien n'est accordé. */
+export class PlatformNotConfigured extends PlatformError {
+  constructor(public platform: string) {
+    super(`${platform} : ${PLATFORM_ENV[platform]?.join(", ") ?? "clés d'API"} absent(s), appel refusé (mode simulé interdit hors développement)`);
+  }
+}
+
+// Une plateforme non configurée hors développement est signalée une fois dans les journaux du serveur.
+const warned = new Set<string>();
+/**
+ * Sans clés : mode simulé (renvoie true) en développement et dans les tests ; ailleurs, PlatformNotConfigured est levée
+ * (signalée une fois par plateforme dans les journaux).
+ */
+function simulateOrRefuse(platform: string): true {
+  if (simulationAllowed()) return true;
+  if (!warned.has(platform)) {
+    warned.add(platform);
+    console.error(`[${BRAND_NAME}] ${platform} : ${PLATFORM_ENV[platform]?.join(", ")} absent(s). Vérifications et relevés refusés.`);
+  }
+  throw new PlatformNotConfigured(platform);
+}
 
 type JsonReply = { ok: boolean; status: number; data: unknown };
 
@@ -100,13 +121,11 @@ const failed = (platform: string, reply: JsonReply) =>
  * - Instagram : biographie d'un compte professionnel (Business Discovery de la Graph API, via le compte INSTAGRAM_BUSINESS_ID) ;
  * - Facebook : champs « about » et « description » d'une page (Graph API) ;
  * - TikTok : bio_description (API Research, jeton d'application obtenu avec TIKTOK_CLIENT_KEY et TIKTOK_CLIENT_SECRET).
- * Lève PlatformError si l'API ne répond pas ou refuse la requête.
+ * Lève PlatformError si l'API ne répond pas ou refuse la requête, PlatformNotConfigured si la plateforme n'a pas ses clés
+ * hors développement ; { status: "simulated" } seulement en développement et dans les tests.
  */
 export async function fetchProfileBio(platform: string, handle: string): Promise<BioResult> {
-  if (!platformConfigured(platform)) {
-    warnSimulated(platform);
-    return { status: "simulated" };
-  }
+  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return { status: "simulated" };
   if (platform === "YouTube") {
     const reply = await requestJson(`https://www.googleapis.com/youtube/v3/channels?${new URLSearchParams({ part: "snippet", forHandle: `@${handle}`, key: env("YOUTUBE_API_KEY") })}`);
     if (!reply.ok) throw failed(platform, reply);
@@ -185,14 +204,12 @@ const compactDay = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
  * - Instagram : Business Discovery du compte vérifié du clipper (`handle`), ses 50 dernières publications, retrouvée par
  *   son code (like_count, view_count : compte professionnel seulement ; sans view_count, le clip est introuvable) ;
  * - Facebook : nœud vidéo de la Graph API (views, likes.summary).
- * Lève PlatformError si l'API ne répond pas ou refuse la requête ; { status: "not_found" } si la vidéo n'est pas trouvée
- * ou si l'API ne donne pas ses vues.
+ * Lève PlatformError si l'API ne répond pas ou refuse la requête, PlatformNotConfigured si la plateforme n'a pas ses
+ * clés hors développement ; { status: "not_found" } si la vidéo n'est pas trouvée ou si l'API ne donne pas ses vues ;
+ * { status: "simulated" } seulement en développement et dans les tests.
  */
 export async function fetchClipStats(platform: string, url: string, opts: { handle?: string | null; submittedAt?: Date } = {}): Promise<StatsResult> {
-  if (!platformConfigured(platform)) {
-    warnSimulated(platform);
-    return { status: "simulated" };
-  }
+  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return { status: "simulated" };
   const id = videoIdOf(platform, url);
   if (!id) return { status: "not_found" };
   if (platform === "YouTube") {
@@ -209,10 +226,10 @@ export async function fetchClipStats(platform: string, url: string, opts: { hand
     };
     const reply = await tiktokResearch("video/query/", "id,view_count,like_count", body);
     if (!reply.ok) throw failed(platform, reply);
-    // L'API filtre déjà sur l'identifiant ; il revient en entier JSON de 64 bits, arrondi par JSON.parse au-delà de
-    // 2^53 : la seule vidéo renvoyée est donc acceptée telle quelle.
+    // L'identifiant revient en entier JSON de 64 bits, arrondi par JSON.parse au-delà de 2^53 : il est comparé tel quel,
+    // ou après le même arrondi (Number). Une vidéo renvoyée qui n'est pas celle du lien n'est jamais acceptée.
     const videos = dig(reply.data, "data", "videos");
-    const video = Array.isArray(videos) ? videos.find((v) => String(dig(v, "id")) === id) ?? (videos.length === 1 ? videos[0] : undefined) : undefined;
+    const video = Array.isArray(videos) ? videos.find((v) => String(dig(v, "id")) === id || Number(dig(v, "id")) === Number(id)) : undefined;
     const views = count(dig(video, "view_count"));
     return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(video, "like_count")) };
   }

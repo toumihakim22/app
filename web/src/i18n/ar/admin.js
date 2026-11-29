@@ -184,6 +184,7 @@ Object.assign(I18N.ar, {
   "Lancé par l'équipe": "بدأه الفريق",
   "Automatique": "تلقائي",
   "Mode simulé pour {platforms} : sans clés d'API, les vues sont estimées par une croissance réaliste.": "وضع المحاكاة لـ {platforms}: بدون مفاتيح API تُقدَّر المشاهدات بنمو واقعي.",
+  "Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.": "مفاتيح API ناقصة لـ {platforms}: لا يمكن توثيق الحسابات على هذه المنصات ولا تُرصد مقاطعها. لا تُختلق أي مشاهدات ولا تُدفع.",
   "Relevé terminé : {clips} sur {total} mis à jour.": "اكتمل الرصد: تم تحديث {clips} من أصل {total}.",
   "Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.": "اكتمل الرصد: تم تحديث {clips} من أصل {total}، وتعذّر رصد {failed}.",
 

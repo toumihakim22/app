@@ -223,6 +223,7 @@ I18N_RX.ar.push(
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "لم يُعثر على حساب $1 ⁦@$2⁩: تحقّق من اسم المستخدم"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "الرمز ⁦$1⁩ غير موجود في نبذة ⁦@$2⁩: الصقه واحفظ ثم أعد المحاولة"],
   [/^Vérification (.+) indisponible pour le moment, réessayez plus tard$/, "التوثيق عبر $1 غير متاح حاليًا، أعد المحاولة لاحقًا"],
+  [/^Vérification (.+) impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée\. Votre compte reste en attente\.$/, "لا يمكن التوثيق عبر $1 حاليًا: الربط مع هذه المنصة غير مُهيّأ بعد. يبقى حسابك قيد الانتظار."],
   [/^Cette campagne n'accepte pas (.+)$/, "هذه الحملة لا تقبل $1"],
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "لم يُبلغ الحد الأدنى: $1 مشاهدة على الأقل"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "الحد الأدنى للسحب هو $1"],

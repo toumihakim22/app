@@ -463,8 +463,10 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   await login("admin@clipboost.dz", "AdminClip2026");
   const s0 = await state();
   // Données d'exemple : dernier relevé il y a 2 heures (pas de relevé à l'ouverture), 11 clips suivis, tout est simulé.
-  assert.deepEqual([s0.tracking.everyHours, s0.tracking.simulated, s0.tracking.summary], [6, ["TikTok", "Instagram", "YouTube", "Facebook"], { by: "cron", total: 11, updated: 11, simulated: 11, failed: 0 }]);
+  assert.deepEqual([s0.tracking.everyHours, s0.tracking.simulated, s0.tracking.summary], [6, ["TikTok", "Instagram", "YouTube", "Facebook"], { by: "cron", total: 11, updated: 11, simulated: 11, failed: 0, unconfigured: 0 }]);
   assert.ok(Math.abs(Date.now() - 2 * 3_600_000 - Date.parse(s0.tracking.lastRunAt)) < 60_000);
+  // Hors ligne, rien n'est « non configuré » : tout est simulé dans le navigateur.
+  assert.deepEqual(s0.tracking.unconfigured, []);
   const byTitle = (list: Pub[], title: string, platform?: string) => list.find((p) => p.title === title && (!platform || p.platform === platform))!;
   const pubs0: Pub[] = s0.publications;
   // Clip suspect : pic de vues soudain et très peu de likes (80) ; l'Instagram du but de la 89e : peu de likes (35).
@@ -480,7 +482,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   const run = await call("POST", "/api/admin/track-views");
   assert.equal(run.status, 200);
   // La semaine écoulée est déjà clôturée (données d'exemple) : aucune clôture du classement.
-  assert.deepEqual({ ...run.data, at: undefined }, { ok: true, by: "admin", total: 11, updated: 11, simulated: 11, failed: 0, at: undefined, closedWeeks: [] });
+  assert.deepEqual({ ...run.data, at: undefined }, { ok: true, by: "admin", total: 11, updated: 11, simulated: 11, failed: 0, unconfigured: 0, at: undefined, closedWeeks: [] });
   const s1 = await state(), pubs1: Pub[] = s1.publications, today = new Date().toISOString().slice(0, 10);
   for (const p of pubs1) {
     const before = pubs0.find((x) => x.id === p.id)!;

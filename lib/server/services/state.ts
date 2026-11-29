@@ -6,12 +6,13 @@ import { balances } from "./money";
 import { inferLink, type LinkContext } from "../links";
 import { configuredProviders } from "../oauth";
 import { chargilyConfigured } from "../chargily";
+import { simulationAllowed } from "../simulation";
 import { OAUTH_PROVIDERS } from "../validation";
 import { PLATFORMS } from "../gradients";
 import { documentNumbers } from "./documents";
 import { socialView } from "./social";
 import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../rules";
-import { simulatedPlatforms, TRACK_EVERY_HOURS, VIEWS_JOB } from "./tracking";
+import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -180,17 +181,18 @@ export async function stateFor(user: User) {
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: n.createdAt.toISOString() })),
     activity: activityRows.map((a) => ({ icon: a.icon, text: a.text, at: a.createdAt.toISOString() })),
     series,
-    // Paiement en ligne des recharges (agence, admin) : simulated, sans clé Chargily (page de paiement simulée de l'app,
-    // en développement ; en production, le paiement en ligne est alors refusé).
-    ...(isAdmin || isAgency ? { payments: { simulated: !chargilyConfigured() } } : {}),
-    // Relevé automatique des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé.
+    // Paiement en ligne des recharges (agence, admin) : simulated, sans clé Chargily en développement (page de paiement
+    // simulée de l'app) ; hors développement, sans clé, le paiement en ligne est refusé (services/payments.ts).
+    ...(isAdmin || isAgency ? { payments: { simulated: !chargilyConfigured() && simulationAllowed() } } : {}),
+    // Relevé automatique des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé (développement) et
+    // plateformes sans clés d'API hors développement (ni vérification des comptes ni relevé des vues).
     // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
     ...(isClipper || isAdmin ? { leaderboard: await leaderboardState(user, settings.weeklyPrizes) } : {}),
     // Parrainage (clipper) : son code, ses filleuls (nom, inscription, premier retrait) et les primes reçues.
     ...(isClipper ? { referral: await referralState(user) } : {}),
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
-    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms() } } : {}),
+    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms() } } : {}),
   };
 }
 

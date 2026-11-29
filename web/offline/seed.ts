@@ -171,7 +171,7 @@ export async function seed(): Promise<Store> {
   db.appeals.push({ id: appealId, publicationId: sketchId, userId: lina.id, message: DEMO_APPEAL_MESSAGE, proof: DEMO_PROOF_DATA_URL, status: "En attente", decisionNote: null, decidedBy: null, decidedAt: null, createdAt: daysAgo(0.6) });
   acts.push([0.6, "⚖️", `${lina.name} a contesté le refus du clip « Sketch du marché ».`]);
   // Dernier relevé automatique des vues (toutes les 6 heures, simulé) : le prochain sera lancé à l'ouverture de l'app dans 4 heures.
-  db.jobRuns.push({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0 } });
+  db.jobRuns.push({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0, unconfigured: 0 } });
   // Dernière semaine clôturée du classement (tâche « weekly ») : la semaine écoulée.
   db.jobRuns.push({ name: "weekly", lastRunAt: lastWeek.closedAt, summary: { week: lastWeek.week, winners: prizeCount, paid: prizeTotal } });
   const withdrawalId = newId(), rechargeId = newId();
