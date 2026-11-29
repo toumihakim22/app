@@ -150,10 +150,16 @@ function cParametres() {
 // agence : page hors navigation (ITEM_PAGES dans main.js), « Agences » y reste l'entrée courante.
 const CLIPPER_VIEWS = { accueil: cAccueil, decouvrir: cDecouvrir, agences: cAgences, agence: cAgence, publications: cPublications, messages: cMessages, classement: cClassement, academie: cAcademie, parrainage: cParrainage, portefeuille: cPortefeuille, profil: cProfil, parametres: cParametres };
 
+// Frais d'un retrait (instantFee du serveur) : aucun en standard ; en instantané, le pourcentage avec un minimum.
+const clWithdrawFee = (amount, speed) => {
+  const s = db.settings;
+  return speed === "instant" ? Math.max(s.instantMinFee, Math.round((amount * s.instantFeePercent) / 100)) : 0;
+};
+
 // ---------- Récapitulatifs en direct (main.js appelle LIVE[nom] à chaque saisie) ----------
 LIVE.withdraw = (d) => {
-  const a = Math.max(0, Math.round(+String(d.amount || "").replace(/\D/g, "")) || 0), s = db.settings;
-  const fee = d.speed === "instant" ? Math.max(s.instantMinFee, Math.round((a * s.instantFeePercent) / 100)) : 0;
+  const a = Math.max(0, Math.round(+String(d.amount || "").replace(/\D/g, "")) || 0);
+  const fee = clWithdrawFee(a, d.speed);
   return {
     "": summary([[t("Montant demandé"), money(a)], [t("Frais"), fee ? money(fee) : t("Aucun")], [t("Vous recevrez"), money(Math.max(0, a - fee)), true]]),
     btn: a ? t("Confirmer le retrait de {amount}", { amount: da(a) }) : t("Confirmer le retrait"),

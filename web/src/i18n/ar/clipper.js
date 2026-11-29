@@ -380,6 +380,7 @@ Object.assign(I18N.ar, {
   "Clip envoyé pour validation": "أُرسل المقطع للمراجعة",
   "Le retrait minimum est de {amount}.": "الحد الأدنى للسحب هو {amount}.",
   "Montant supérieur à votre solde disponible ({amount}).": "المبلغ يتجاوز رصيدك المتاح ({amount}).",
+  "Les frais du retrait instantané ({fee}) atteignent ce montant : demandez davantage, ou un retrait standard, sans frais.": "رسوم السحب الفوري ({fee}) تبلغ هذا المبلغ: اطلب مبلغًا أكبر، أو سحبًا عاديًا دون رسوم.",
   "Demande de retrait de {amount} envoyée": "تم إرسال طلب سحب {amount}",
   "Profil mis à jour": "تم تحديث الملف الشخصي",
   "Moyen de retrait enregistré": "تم حفظ وسيلة السحب",

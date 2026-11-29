@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, dailyGains, fraudRisk, fundingCost, handleInUrl, instantFee, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
+  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, dailyGains, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
   RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, mailboxKey, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
@@ -36,6 +36,11 @@ test("la commission s'ajoute au budget", () => {
 test("frais du retrait instantané avec minimum", () => {
   assert.equal(instantFee(2000, 2, 100), 100);
   assert.equal(instantFee(20000, 2, 100), 400);
+  // Frais qui atteignent le montant demandé : retrait refusé (rien ne serait versé) ; 1 DA de plus que les frais suffit.
+  assert.deepEqual([[100, 100], [99, 100], [101, 100], [2000, 0]].map(([amount, fee]) => feeExceedsAmount(amount, fee)), [true, true, false, false]);
+  assert.equal(instantFeeTooHighText(80, instantFee(80, 2, 100)), "Les frais du retrait instantané (100 DA) atteignent le montant demandé (80 DA) : demandez davantage, ou un retrait standard, sans frais");
+  // Le pourcentage seul (20 % au plus) n'atteint jamais le montant : seul le minimum le peut.
+  for (const amount of [1, 2, 3, 10, 999, 1_000_000]) assert.ok(!feeExceedsAmount(amount, instantFee(amount, 20, 0)), String(amount));
 });
 
 test("les vues supplémentaires sont payées sans dépasser le budget", () => {

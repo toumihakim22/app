@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
 import { insertPublication, insertTransaction, load, newId, newRef, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
-import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
@@ -1101,6 +1101,34 @@ test("classement : les vues d'une vidéo avant sa soumission ne comptent pas (vu
   assert.equal(firstViews(), 1_000_000);
   await login("yacine@clipboost.dz");
   assert.equal(await mine(), before + 400);
+});
+
+test("retrait : refusé quand ses frais atteignent le montant (retrait minimum baissé) ; un ancien retrait dans ce cas est seulement rejeté", async () => {
+  type Tx = { id: string; status: string };
+  await offlineApi.reset();
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("PATCH", "/api/admin/settings", { minWithdraw: 50, instantFeePercent: 2, instantMinFee: 100 })).status, 200);
+  await login("yacine@clipboost.dz");
+  const before = (await state()).me.available as number;
+  // 50 DA ou 100 DA en instantané : 100 DA de frais, rien ne serait versé ; 101 DA en instantané et 50 DA en standard : acceptés.
+  for (const amount of [50, 100]) {
+    assert.deepEqual(await call("POST", "/api/withdrawals", { amount, instant: true }),
+      { status: 400, data: { error: `Les frais du retrait instantané (100 DA) atteignent le montant demandé (${amount} DA) : demandez davantage, ou un retrait standard, sans frais` } });
+  }
+  assert.equal((await call("POST", "/api/withdrawals", { amount: 101, instant: true })).status, 201);
+  assert.equal((await call("POST", "/api/withdrawals", { amount: 50 })).status, 201);
+  let s = await state();
+  assert.equal(s.me.available, before - 151);
+  // Retrait demandé avant ce contrôle (80 DA, 100 DA de frais) : jamais payé ; rejeté, le montant revient au solde.
+  const db = await load();
+  const old = insertTransaction(db, { id: newId(), ref: newRef(), userId: s.me.id, type: "retrait", label: "Retrait instantané vers BaridiMob", amount: -80, fee: 100, status: "En cours", method: "BaridiMob" });
+  save(db);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.deepEqual(await call("POST", `/api/transactions/${old.id}/review`, { approve: true, expectedAmount: 80, confirmRisk: true }), { status: 400, data: { error: WITHDRAWAL_FEE_TOO_HIGH } });
+  assert.equal((await call("POST", `/api/transactions/${old.id}/review`, { approve: false })).status, 200);
+  await login("yacine@clipboost.dz");
+  s = await state();
+  assert.deepEqual([s.me.available, (s.transactions as Tx[]).find((t) => t.id === old.id)!.status], [before - 151, "Refusé"]);
 });
 
 test("parrainage : lien, inscription avec code, prime au premier retrait seulement, même compte de retrait", async () => {

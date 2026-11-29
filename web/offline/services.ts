@@ -4,9 +4,9 @@ import type { CampaignStatus, Handles, Locale, Role, SignupPayload } from "../..
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
 import {
-  amountChangedText, belowMin, clipRisk, EXPECTED_COST_MISSING, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, isHighRisk, keepsWeekReading, normalizeHandle,
+  amountChangedText, belowMin, clipRisk, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk, keepsWeekReading, normalizeHandle,
   OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText,
-  sentence, socialLinkError, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
+  sentence, socialLinkError, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../../lib/server/rules";
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
@@ -608,12 +608,13 @@ export function balances(db: Store, userId: string) {
   return { available, pending, earned };
 }
 
-/** Demande de retrait d'un clipper vers son moyen de paiement enregistré. */
+/** Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. */
 export function requestWithdrawal({ db }: Ctx, user: UserRow, amount: number, instant: boolean) {
   const settings = getSettings(db);
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
   if (amount < settings.minWithdraw) throw badRequest(`Le retrait minimum est de ${fmt(settings.minWithdraw)}`);
   const fee = instant ? instantFee(amount, settings.instantFeePercent, settings.instantMinFee) : 0;
+  if (feeExceedsAmount(amount, fee)) throw badRequest(instantFeeTooHighText(amount, fee));
   const { available } = balances(db, user.id);
   if (amount > available) throw badRequest(`Solde disponible insuffisant (${fmt(available)})`);
   const id = newId();
@@ -665,6 +666,8 @@ export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decis
     const amount = Math.abs(t.amount);
     if (decision.expectedAmount !== amount) throw conflict(amountChangedText(amount, decision.expectedAmount));
     if (t.type === "retrait") {
+      // Demande d'avant le contrôle des frais (requestWithdrawal) : rien ne serait versé, elle ne peut qu'être rejetée.
+      if (feeExceedsAmount(amount, t.fee)) throw badRequest(WITHDRAWAL_FEE_TOO_HIGH);
       const u = db.users.find((x) => x.id === t.userId);
       const risk = withdrawalRisks(u ?? { status: "Actif" }, db.publications.filter((p) => p.userId === t.userId));
       if (hasWithdrawalRisk(risk) && !decision.confirmRisk) throw conflict(WITHDRAWAL_RISK_UNCONFIRMED);

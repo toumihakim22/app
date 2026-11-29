@@ -29,6 +29,17 @@ export function instantFee(amount: number, feePercent: number, minFee: number) {
 }
 
 /**
+ * Un retrait doit laisser une somme à verser : refusé quand ses frais atteignent ou dépassent le montant demandé. Seuls
+ * les frais minimum d'un retrait instantané (instantMinFee) le peuvent, sur un petit montant, quand l'équipe baisse le
+ * retrait minimum (minWithdraw) ; le pourcentage (20 % au plus) jamais.
+ */
+export const feeExceedsAmount = (amount: number, fee: number) => fee >= amount;
+export const instantFeeTooHighText = (amount: number, fee: number) =>
+  `Les frais du retrait instantané (${amountText(fee)}) atteignent le montant demandé (${amountText(amount)}) : demandez davantage, ou un retrait standard, sans frais`;
+/** Retrait demandé avant ce contrôle dont les frais atteignent le montant : jamais payé (rien ne serait versé), à rejeter. */
+export const WITHDRAWAL_FEE_TOO_HIGH = "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant";
+
+/**
  * Montant supplémentaire à créditer quand les vues d'un clip validé évoluent :
  * on paie la différence avec ce qui a déjà été versé, sans dépasser le budget restant.
  */

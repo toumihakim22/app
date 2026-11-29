@@ -251,6 +251,7 @@ I18N_RX.ar.push(
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "لم يُبلغ الحد الأدنى: $1 مشاهدة على الأقل"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "الحد الأدنى للسحب هو $1"],
   [/^Solde disponible insuffisant \(([+-]?[\d\s]+ DA)\)$/, "الرصيد المتاح غير كافٍ ($1)"],
+  [/^Les frais du retrait instantané \(([\d\s]+ DA)\) atteignent le montant demandé \(([\d\s]+ DA)\) : demandez davantage, ou un retrait standard, sans frais$/, "رسوم السحب الفوري ($1) تبلغ المبلغ المطلوب ($2): اطلب مبلغًا أكبر، أو سحبًا عاديًا دون رسوم"],
 
   // ---------- Campagnes : notifications et journal d'activité ----------
   [/^Nouvelle campagne : (.+) \(([\d\s]+) DA \/1K\)\.$/, "حملة جديدة: $1 ($2 دج لكل 1000 مشاهدة)."],
@@ -461,6 +462,7 @@ I18N_RX.ar.push(
 Object.assign(I18N.ar, {
   "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "مقطع بخطورة عالية: راجِع مؤشرات الخطورة، ثم أكّد مراجعتك لقبول هذا المقطع",
   "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "سحب ينطوي على خطورة (حساب موقوف أو مقاطع بخطورة عالية): راجِع التنبيهات، ثم أكّد مراجعتك لدفع هذا السحب",
+  "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant": "رسوم هذا السحب تبلغ مبلغه، فلن يتلقى صانع المقاطع شيئًا: ارفضه لإعادة المبلغ إلى رصيده",
   "Confirmez le montant de l'opération": "أكّد مبلغ العملية",
   "Confirmez le montant débité à l'agence": "أكّد المبلغ المخصوم من رصيد الوكالة",
   "compte suspendu": "حساب موقوف",

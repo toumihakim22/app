@@ -5,7 +5,10 @@ import { logActivity, notify, notifyRole, type Tx } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { amountChangedText, hasWithdrawalRisk, instantFee, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks } from "../rules";
+import {
+  amountChangedText, feeExceedsAmount, hasWithdrawalRisk, instantFee, instantFeeTooHighText, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText,
+  withdrawalRiskDetail, withdrawalRisks,
+} from "../rules";
 import { getSettings } from "../settings";
 import { issueDocument } from "./documents";
 import { balances } from "./money";
@@ -13,12 +16,13 @@ import { rewardReferral } from "./referrals";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
-/** Demande de retrait d'un clipper vers son moyen de paiement enregistré. */
+/** Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. */
 export async function requestWithdrawal(user: User, amount: number, instant: boolean) {
   const settings = await getSettings();
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
   if (amount < settings.minWithdraw) throw badRequest(`Le retrait minimum est de ${fmt(settings.minWithdraw)}`);
   const fee = instant ? instantFee(amount, settings.instantFeePercent, settings.instantMinFee) : 0;
+  if (feeExceedsAmount(amount, fee)) throw badRequest(instantFeeTooHighText(amount, fee));
   const db = await getDb();
   await db.transaction(async (tx) => {
     // Verrou sur l'utilisateur pour éviter deux retraits simultanés du même solde.
@@ -92,6 +96,8 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
       const amount = Math.abs(t.amount);
       if (decision.expectedAmount !== amount) throw conflict(amountChangedText(amount, decision.expectedAmount));
       if (t.type === "retrait") {
+        // Demande d'avant le contrôle des frais (requestWithdrawal) : rien ne serait versé, elle ne peut qu'être rejetée.
+        if (feeExceedsAmount(amount, t.fee)) throw badRequest(WITHDRAWAL_FEE_TOO_HIGH);
         const P = schema.publications;
         const [u] = await tx.select({ name: schema.users.name, status: schema.users.status }).from(schema.users).where(eq(schema.users.id, t.userId));
         const clips = await tx.select({ status: P.status, riskScore: P.riskScore }).from(P).where(and(eq(P.userId, t.userId), eq(P.status, "Validée")));
