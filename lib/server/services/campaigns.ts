@@ -7,7 +7,7 @@ import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
 import { deleteMedia, storeImage } from "../media";
-import { EXPECTED_COST_MISSING, fundingChangedText, fundingCost, sentence, validateCampaignNumbers } from "../rules";
+import { endRefund, EXPECTED_COST_MISSING, fundingChangedText, fundingCost, sentence, topUpCost, validateCampaignNumbers } from "../rules";
 import { getSettings } from "../settings";
 import { GRADIENTS } from "../gradients";
 
@@ -131,7 +131,8 @@ export async function deleteCampaign(user: User, id: string) {
  * - Admin : approuver (le budget + commission est prélevé sur le crédit de l'agence), refuser une campagne en attente
  *   (avec un motif transmis à l'agence, qui peut la modifier et la relancer), mettre en pause, reprendre, terminer.
  * - Agence : mettre en pause ou reprendre ses propres campagnes actives.
- * Terminer une campagne rend à l'agence le budget non consommé et la commission correspondante.
+ * Terminer une campagne rend à l'agence le budget non consommé et la commission correspondante (endRefund : jamais plus
+ * que la commission réellement prélevée).
  * Approbation contrôlée par le serveur : `expectedCost`, le montant débité affiché dans la confirmation de l'équipe, est
  * obligatoire et doit être celui calculé au moment de la décision (409 sinon : l'agence a pu modifier son budget).
  */
@@ -175,8 +176,7 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
       }
     }
     if (next === "Terminée" && c.ownerId && c.reserved > 0) {
-      const unspent = Math.max(0, c.budget - c.spent);
-      const refund = fundingCost(unspent, c.commissionRate);
+      const refund = endRefund(c);
       if (refund > 0) {
         await tx.update(schema.users).set({ credit: sql`${schema.users.credit} + ${refund}` }).where(eq(schema.users.id, c.ownerId));
         patch.reserved = c.reserved - refund;
@@ -195,7 +195,10 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
   });
 }
 
-/** L'agence ajoute du budget à une campagne. Si la campagne est déjà financée, le montant (+ commission) est prélevé sur son crédit. */
+/**
+ * L'agence ajoute du budget à une campagne. Si la campagne est déjà financée, le montant et sa commission (topUpCost,
+ * calculée sur le budget total) sont prélevés sur son crédit.
+ */
 export async function addBudget(user: User, id: string, amount: number) {
   const db = await getDb();
   await db.transaction(async (tx) => {
@@ -207,7 +210,7 @@ export async function addBudget(user: User, id: string, amount: number) {
       await tx.update(schema.campaigns).set({ budget: c.budget + amount }).where(eq(schema.campaigns.id, id));
       return;
     }
-    const cost = fundingCost(amount, c.commissionRate);
+    const cost = topUpCost(c.budget, amount, c.commissionRate);
     const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id)).for("update");
     if (owner.credit < cost) throw badRequest(`Crédit insuffisant : ${fmt(cost)} nécessaires (commission incluse)`);
     await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, user.id));

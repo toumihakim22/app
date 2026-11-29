@@ -49,6 +49,12 @@ const admSum = (list, f) => list.reduce((s, x) => s + (f(x) || 0), 0);
 const admNet = (tx) => -tx.amount - (tx.fee || 0);
 // Montant prélevé sur le crédit de l'agence pour un budget : budget + commission (même règle que fundingCost du serveur).
 const admFunding = (budget, rate) => budget + Math.round((budget * (rate || 0)) / 100);
+// Remboursement à la fin d'une campagne financée (endRefund du serveur) : budget non consommé et commission prélevée
+// au-delà de celle due sur le budget consommé, jamais plus que ce qui reste réservé.
+const admEndRefund = (c) => {
+  const unspent = Math.max(0, c.budget - c.spent), charged = Math.max(0, (c.reserved || 0) - c.budget);
+  return Math.max(0, Math.min(unspent + Math.max(0, charged - (admFunding(c.spent, c.commissionRate) - c.spent)), (c.reserved || 0) - c.spent));
+};
 const admDash = `<span class="font-normal text-fg-subtle">—</span>`;
 // Montant secondaire (frais) : même rendu que money(), en text-fg-muted.
 const admMuted = (n) => money(n).replace("text-fg ", "text-fg-muted ");

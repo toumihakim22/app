@@ -287,8 +287,7 @@ function adminModal() {
   if (m.type === "adm-end") {
     const c = campaignById(m.id);
     if (!c) return admGone(t("Campagne introuvable"), t("Cette campagne n'existe plus."));
-    const o = c.ownerId ? userById(c.ownerId) : null, unspent = Math.max(0, c.budget - c.spent);
-    const refund = o && c.reserved > 0 ? admFunding(unspent, c.commissionRate) : 0;
+    const o = c.ownerId ? userById(c.ownerId) : null, refund = o && c.reserved > 0 ? admEndRefund(c) : 0, unspent = Math.min(refund, Math.max(0, c.budget - c.spent));
     const waiting = db.publications.filter((p) => p.campaign === c.id && p.status === "En attente").length;
     return modalShell({
       title: t("Terminer la campagne ?"), description: `${admQuoted(c.title)}${o ? ` · ${esc(o.name)}` : ""}`,

@@ -1454,6 +1454,32 @@ test("plafond par clip : partagé par les liens d'un même envoi, toutes platefo
   assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 7230]);
 });
 
+test("ajouts de budget : commission calculée sur le budget total ; fin de campagne : rien de plus que ce qui a été prélevé", async () => {
+  await offlineApi.reset();
+  type Camp = { id: string; budget: number; reserved: number };
+  await login("agence@clipboost.dz");
+  const start: number = (await state()).me.credit;
+  // Campagne de 50 003 DA approuvée : 57 503 DA prélevés (budget + 7 500 DA de commission à 15 %).
+  const { data: { id } } = await call("POST", "/api/campaigns", { title: "Tournoi des quartiers", category: "Sport", rate: 100, budget: 50_003, minPayout: 200, maxPayout: 20_000, platforms: ["TikTok"], rules: [] });
+  const mine = async () => {
+    const s = await state();
+    return { credit: s.me.credit as number, campaign: (s.campaigns as Camp[]).find((c) => c.id === id)! };
+  };
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("PATCH", `/api/campaigns/${id}`, { status: "Active", expectedCost: 57_503 })).status, 200);
+  // 100 ajouts de 3 DA : 45 DA de commission en tout, comme un ajout de 300 DA (arrondie ajout par ajout, elle tombait à 0).
+  await login("agence@clipboost.dz");
+  for (let i = 0; i < 100; i++) assert.equal((await call("POST", `/api/campaigns/${id}/budget`, { amount: 3 })).status, 200);
+  let now = await mine();
+  assert.deepEqual([now.campaign.budget, now.campaign.reserved, start - now.credit], [50_303, 57_848, 57_848]);
+  // Fin sans rien consommer : tout ce qui a été prélevé revient, rien de plus (avant : 45 DA de trop, « réservé » à −45).
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("PATCH", `/api/campaigns/${id}`, { status: "Terminée" })).status, 200);
+  await login("agence@clipboost.dz");
+  now = await mine();
+  assert.deepEqual([now.credit, now.campaign.reserved], [start, 0]);
+});
+
 test("réinitialisation : retour aux données d'exemple", async () => {
   await offlineApi.reset();
   assert.equal((await call("GET", "/api/state")).data.user, null);

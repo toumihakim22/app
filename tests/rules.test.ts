@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, dailyGains, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
-  RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
+  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, commissionOn, dailyGains, endRefund, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
+  RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, mailboxKey, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
   algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
@@ -41,6 +41,33 @@ test("frais du retrait instantané avec minimum", () => {
   assert.equal(instantFeeTooHighText(80, instantFee(80, 2, 100)), "Les frais du retrait instantané (100 DA) atteignent le montant demandé (80 DA) : demandez davantage, ou un retrait standard, sans frais");
   // Le pourcentage seul (20 % au plus) n'atteint jamais le montant : seul le minimum le peut.
   for (const amount of [1, 2, 3, 10, 999, 1_000_000]) assert.ok(!feeExceedsAmount(amount, instantFee(amount, 20, 0)), String(amount));
+});
+
+test("commission : ajouts de budget calculés sur le budget total, remboursement borné à ce qui a été prélevé", () => {
+  // Commission de 15 % arrondie au dinar : 3 DA → 0,45 DA → 0 ; 50 003 DA → 7 500,45 → 7 500.
+  assert.deepEqual([commissionOn(3, 15), commissionOn(4, 15), commissionOn(50_003, 15)], [0, 1, 7500]);
+  // Ajouts de budget : 1 000 ajouts de 3 DA coûtent autant qu'un ajout de 3 000 DA (commission sur le budget total).
+  let budget = 50_003, paid = 0;
+  for (let i = 0; i < 1000; i++) { paid += topUpCost(budget, 3, 15); budget += 3; }
+  assert.deepEqual([budget, paid, topUpCost(50_003, 3000, 15)], [53_003, 3450, 3450]);
+  assert.equal(fundingCost(50_003, 15) + paid, fundingCost(53_003, 15));
+  assert.equal(topUpCost(1000, 0, 15), 0);
+  // Fin de campagne : rien de consommé, tout ce qui a été prélevé revient ; rien de plus.
+  const funded = (b: number) => ({ budget: b, reserved: fundingCost(b, 15), commissionRate: 15 });
+  assert.equal(endRefund({ ...funded(53_003), spent: 0 }), 60_953);
+  // Une partie consommée : l'agence paie le budget consommé et sa commission, le reste revient.
+  const c = { ...funded(100_000), spent: 33_333 };
+  assert.deepEqual([endRefund(c), c.reserved - endRefund(c)], [76_667, 33_333 + commissionOn(33_333, 15)]);
+  assert.equal(endRefund({ ...funded(100_000), spent: 100_000 }), 0);
+  // Ancienne campagne dont les petits ajouts n'ont pas payé de commission (7 500 DA prélevés au lieu de 7 950) : rendue
+  // sans la commission jamais payée (avant : 60 953 DA rendus pour 60 503 prélevés, +450 DA pour l'agence).
+  assert.equal(endRefund({ budget: 53_003, reserved: 60_503, commissionRate: 15, spent: 0 }), 60_503);
+  assert.equal(endRefund({ budget: 53_003, reserved: 60_503, commissionRate: 15, spent: 50_000 }), 3003);
+  // Jamais plus que ce qui reste réservé, jamais négatif (données incohérentes).
+  assert.equal(endRefund({ budget: 10_000, reserved: 5000, commissionRate: 15, spent: 2000 }), 3000);
+  assert.equal(endRefund({ budget: 10_000, reserved: 1000, commissionRate: 15, spent: 2000 }), 0);
+  // Campagne de ClipBoost (sans commission ni crédit réservé) : rien à rendre.
+  assert.equal(endRefund({ budget: 10_000, reserved: 0, commissionRate: 0, spent: 0 }), 0);
 });
 
 test("les vues supplémentaires sont payées sans dépasser le budget", () => {

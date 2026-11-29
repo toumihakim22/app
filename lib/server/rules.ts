@@ -20,8 +20,30 @@ export function payoutFor(views: number, c: PayoutCampaign): number {
 /** Vues nécessaires pour atteindre un montant donné. */
 export const viewsFor = (amount: number, rate: number) => Math.ceil((amount * 1000) / rate);
 
+/** Commission ClipBoost sur un budget (pourcentage de la campagne), arrondie au dinar le plus proche. */
+export const commissionOn = (budget: number, commissionRate: number) => Math.round((budget * commissionRate) / 100);
+
 /** Montant à prélever sur le crédit de l'agence : budget + commission ClipBoost. */
-export const fundingCost = (budget: number, commissionRate: number) => budget + Math.round((budget * commissionRate) / 100);
+export const fundingCost = (budget: number, commissionRate: number) => budget + commissionOn(budget, commissionRate);
+
+/**
+ * Ajout de budget à une campagne déjà financée : le montant ajouté et sa commission, calculée sur le budget total
+ * (commission du nouveau budget moins celle de l'ancien). Découper un ajout en petits montants ne change donc rien :
+ * arrondie ajout par ajout, la commission d'un petit montant tombait à 0 (3 DA à 15 % : 0,45 DA, arrondi à 0).
+ */
+export const topUpCost = (budget: number, amount: number, commissionRate: number) =>
+  amount + commissionOn(budget + amount, commissionRate) - commissionOn(budget, commissionRate);
+
+/**
+ * Remboursement d'une campagne financée qui se termine : le budget non consommé, plus la commission réellement prélevée
+ * (reserved − budget) au-delà de celle due sur le budget consommé. Jamais plus que ce qui reste réservé (reserved −
+ * spent) : l'agence ne récupère jamais une commission qu'elle n'a pas payée, et paie au final le budget consommé et sa
+ * commission (reserved après le remboursement).
+ */
+export function endRefund(c: { budget: number; spent: number; reserved: number; commissionRate: number }) {
+  const unspent = Math.max(0, c.budget - c.spent), charged = Math.max(0, c.reserved - c.budget);
+  return Math.max(0, Math.min(unspent + Math.max(0, charged - commissionOn(c.spent, c.commissionRate)), c.reserved - c.spent));
+}
 
 /** Frais d'un retrait instantané. */
 export function instantFee(amount: number, feePercent: number, minFee: number) {

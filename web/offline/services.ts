@@ -4,10 +4,10 @@ import type { CampaignStatus, Handles, Locale, Role, SignupPayload } from "../..
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
 import {
-  amountChangedText, belowMin, clipRisk, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk, keepsWeekReading, normalizeHandle,
-  payoutChangedText, WITHDRAWAL_ACCOUNT_MISSING,
-  OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText,
-  sentence, socialLinkError, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
+  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk,
+  keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutChangedText, payoutDelta, RISK_UNCONFIRMED,
+  RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH,
+  WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../../lib/server/rules";
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
@@ -361,8 +361,7 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
     patch.reserved = cost;
   }
   if (next === "Terminée" && c.ownerId && c.reserved > 0) {
-    const unspent = Math.max(0, c.budget - c.spent);
-    const refund = fundingCost(unspent, c.commissionRate);
+    const refund = endRefund(c);
     if (refund > 0) {
       userOf(db, c.ownerId).credit += refund;
       patch.reserved = c.reserved - refund;
@@ -380,7 +379,7 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
   logActivity(db, "🎯", `Campagne « ${c.title} » : ${c.status} → ${next}.`);
 }
 
-/** L'agence ajoute du budget. Si la campagne est déjà financée, le montant (+ commission) est prélevé sur son crédit. */
+/** L'agence ajoute du budget. Si la campagne est déjà financée, le montant et sa commission (topUpCost) sont prélevés sur son crédit. */
 export function addBudget({ db }: Ctx, user: UserRow, id: string, amount: number) {
   const c = getCampaign(db, id);
   if (c.ownerId !== user.id) throw forbidden();
@@ -389,7 +388,7 @@ export function addBudget({ db }: Ctx, user: UserRow, id: string, amount: number
     c.budget += amount;
     return;
   }
-  const cost = fundingCost(amount, c.commissionRate);
+  const cost = topUpCost(c.budget, amount, c.commissionRate);
   const owner = userOf(db, user.id);
   if (owner.credit < cost) throw badRequest(`Crédit insuffisant : ${fmt(cost)} nécessaires (commission incluse)`);
   owner.credit -= cost;

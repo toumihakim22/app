@@ -12,7 +12,7 @@ LIVE.budget = (d) => {
   if (c.status === "En attente") {
     return { "": summary([[t("Budget actuel"), money(c.budget)], [t("Ajout"), money(a)], [t("Nouveau budget"), money(c.budget + a), true]]), btn: label, presets: agPresets(agTopupPresets(c, u), a) };
   }
-  const cost = withCommission(a, c.commissionRate), fee = cost - a;
+  const cost = agTopUpCost(c, a), fee = cost - a;
   return {
     "": `${summary([[t("Ajouté au budget"), money(a)], [t("Commission {brand} ({rate} %)", { rate: c.commissionRate }), money(fee)], [t("Débité de votre crédit"), money(cost), true]])}
       <div class="mt-3">${cost > u.credit

@@ -26,6 +26,9 @@ const clipsOf = (ids) => db.publications.filter((p) => ids.includes(p.campaign))
 const campaignViews = (c) => clipsOf([c.id]).filter((p) => p.status === "Validée").reduce((s, p) => s + p.views, 0);
 // Montant prélevé sur le crédit : budget + commission ClipBoost.
 const withCommission = (amount, rate = db.settings.commissionRate) => amount + Math.round((amount * rate) / 100);
+// Ajout de budget à une campagne financée : montant + sa commission, calculée sur le budget total (topUpCost du serveur :
+// commission du nouveau budget moins celle de l'ancien).
+const agTopUpCost = (c, amount) => withCommission(c.budget + amount, c.commissionRate) - withCommission(c.budget, c.commissionRate);
 
 // Campagne pas encore en ligne (jamais financée) : modifiable (PUT), annulable si elle est en attente ou supprimable si
 // elle est refusée (DELETE), tant que rien n'est réservé ni dépensé. Mêmes règles que l'API.
