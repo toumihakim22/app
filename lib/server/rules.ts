@@ -121,6 +121,68 @@ export function socialLinkError(platform: string, url: string, handle: string | 
   return named && named !== handle ? `Ce lien ne vient pas de votre compte ${platform} vérifié (@${handle})` : null;
 }
 
+// ---------- Identifiant de la vidéo d'un clip : doublons et relevé des vues ----------
+
+/** Forme de l'identifiant d'une vidéo sur chaque plateforme. */
+export const VIDEO_ID_FORMAT: Record<string, RegExp> = {
+  YouTube: /^[A-Za-z0-9_-]{11}$/, TikTok: /^\d{6,25}$/, Instagram: /^[A-Za-z0-9_-]{5,40}$/, Facebook: /^\d{5,25}$/,
+};
+const pathParts = (url: URL) => url.pathname.split("/").filter(Boolean);
+/** Segment qui suit la première occurrence de l'un des mots dans le chemin (« /shorts/<id> »…), casse indifférente. */
+const segmentAfter = (parts: string[], words: string[], skip = 0) => {
+  const i = parts.findIndex((p) => words.includes(p.toLowerCase()));
+  return i >= 0 ? parts[i + 1 + skip] ?? null : null;
+};
+const validId = (platform: string, id: string | null | undefined) => (id && VIDEO_ID_FORMAT[platform].test(id) ? id : null);
+
+/**
+ * Identifiant de la vidéo dans le lien d'un clip, null si le lien ne le contient pas (lien court à ouvrir, lien de
+ * partage, profil…) :
+ * - YouTube : « youtu.be/<id> », « watch?v=<id> » (www., m., music.), « /shorts/<id> », « /live/<id> », « /embed/<id> »,
+ *   « /v/<id> » (11 signes) ;
+ * - TikTok : « /@compte/video/<id> », « /photo/<id> », ancien lien mobile « /v/<id>.html » (chiffres) ; les liens courts
+ *   « vm.tiktok.com/… » et « tiktok.com/t/… » ne le contiennent pas ;
+ * - Instagram : code de la publication, « /reel/<code> », « /reels/<code> », « /p/<code> », « /tv/<code> », précédés ou non
+ *   du compte ; pas les liens « /share/… » (jeton de partage, différent du code de la publication) ;
+ * - Facebook : « watch?v=<id> », « video.php?v=<id> », « /videos/<id> », « /videos/<titre>/<id> », « /reel/<id> »
+ *   (chiffres) ; pas « fb.watch/… » ni « /share/… ».
+ * Le paramètre « v » d'un lien YouTube ou Facebook, s'il est présent, décide seul.
+ * Les clips déjà enregistrés ont reçu leur identifiant en SQL (migration 0012, même règle : test de parité).
+ */
+export function videoIdOf(platform: string, raw: string): string | null {
+  if (!VIDEO_ID_FORMAT[platform]) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const parts = pathParts(url), host = url.hostname.toLowerCase();
+  const shared = parts[0]?.toLowerCase() === "share";
+  if (platform === "YouTube") {
+    return validId(platform, /(^|\.)youtu\.be$/.test(host) ? parts[0] : url.searchParams.get("v") ?? segmentAfter(parts, ["shorts", "live", "embed", "v"]));
+  }
+  if (platform === "TikTok") {
+    return validId(platform, segmentAfter(parts, ["video", "photo"]) ?? segmentAfter(parts, ["v"])?.replace(/\.html$/i, ""));
+  }
+  if (platform === "Instagram") return shared ? null : validId(platform, segmentAfter(parts, ["reel", "reels", "p", "tv"]));
+  // Facebook
+  if (shared) return null;
+  const v = url.searchParams.get("v");
+  if (v !== null) return validId(platform, v);
+  const words = ["videos", "reel", "reels"];
+  return validId(platform, segmentAfter(parts, words)) ?? validId(platform, segmentAfter(parts, words, 1));
+}
+
+/**
+ * Clé d'une vidéo contre les doublons : « Plateforme:identifiant » (null si le lien ne contient pas l'identifiant).
+ * Une même vidéo n'est acceptée qu'une fois, quelle que soit la forme du lien (publications.video_key, index unique).
+ */
+export function videoKeyOf(platform: string, url: string): string | null {
+  const id = videoIdOf(platform, url);
+  return id ? `${platform}:${id}` : null;
+}
+
 // ---------- Relevé des vues : historique jour par jour, score de risque de fraude, mode simulé ----------
 
 /**
@@ -181,7 +243,9 @@ export function viewRates(history: ViewPoint[], publishedAt?: number) {
 export const RISK_SPIKE = "Pic de vues soudain";
 export const RISK_LOW_LIKES = "Beaucoup de vues, peu de likes";
 export const RISK_NEW_ACCOUNT = "Compte récent";
-export const RISK_WEIGHTS: Record<string, number> = { [RISK_SPIKE]: 45, [RISK_LOW_LIKES]: 35, [RISK_NEW_ACCOUNT]: 20 };
+/** Doublon : la même vidéo a déjà été soumise sous un autre lien (publications.duplicate_of, migration 0012). */
+export const RISK_DUPLICATE = "Vidéo déjà soumise";
+export const RISK_WEIGHTS: Record<string, number> = { [RISK_DUPLICATE]: 100, [RISK_SPIKE]: 45, [RISK_LOW_LIKES]: 35, [RISK_NEW_ACCOUNT]: 20 };
 /**
  * Pic : entre deux relevés, un rythme de plus de 5 000 vues par jour et plus de 5 fois le rythme moyen des intervalles
  * précédents ; ou plus de 50 000 vues par jour au premier relevé, fait dans les 48 heures après la publication.
@@ -201,11 +265,12 @@ export const NEW_ACCOUNT_DAYS = 7;
  *   ou plus de FIRST_DAY_SPIKE vues par jour au premier relevé, fait moins de 48 heures après la publication
  *   (`publishedAt` connu ; un premier relevé de quelques heures compte pour un jour) ;
  * - « Beaucoup de vues, peu de likes » (35) : au moins LOW_LIKES_MIN_VIEWS vues et moins de 0,5 % de likes ;
- * - « Compte récent » (20) : un des deux comptes a moins de NEW_ACCOUNT_DAYS jours.
+ * - « Compte récent » (20) : un des deux comptes a moins de NEW_ACCOUNT_DAYS jours ;
+ * - « Vidéo déjà soumise » (100) : le clip est un doublon d'une vidéo déjà soumise (`duplicate`).
  * Un pic reste signalé tant qu'il est dans la fenêtre : l'équipe examine un clip plusieurs jours après son envoi.
  */
-export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: number | null; accountAgeDays: number; socialAgeDays?: number | null; publishedAt?: number }) {
-  const flags: string[] = [];
+export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: number | null; accountAgeDays: number; socialAgeDays?: number | null; publishedAt?: number; duplicate?: boolean }) {
+  const flags: string[] = input.duplicate ? [RISK_DUPLICATE] : [];
   const rates = viewRates(input.history, input.publishedAt);
   const before: number[] = [];
   let spike = false;
@@ -228,15 +293,16 @@ export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: n
  * en a autant, dans n'importe quel ordre), de la date de son envoi et de celles de ses comptes (inscription du clipper,
  * vérification de son compte social sur la plateforme du clip). Même calcul sur le serveur et hors ligne.
  * La publication ne sert au rythme du premier relevé que si tout l'historique est là (sinon, ce relevé est la base).
+ * `duplicate` : le clip est un doublon d'une vidéo déjà soumise (signal « Vidéo déjà soumise »).
  */
-export function clipRisk(clip: { createdAt: number; views: number; likes: number | null }, latest: ViewPoint[], accounts: { userCreatedAt: number | null; socialVerifiedAt: number | null }) {
+export function clipRisk(clip: { createdAt: number; views: number; likes: number | null }, latest: ViewPoint[], accounts: { userCreatedAt: number | null; socialVerifiedAt: number | null }, extra: { duplicate?: boolean } = {}) {
   const sorted = [...latest].sort((a, b) => b.day.localeCompare(a.day));
   const complete = sorted.length <= RISK_WINDOW_DAYS + 1;
   const history = sorted.slice(0, RISK_WINDOW_DAYS + 1).reverse();
   const age = (at: number | null) => (at === null ? null : (clip.createdAt - at) / DAY_MS);
   return fraudRisk({
     history, views: clip.views, likes: clip.likes, accountAgeDays: age(accounts.userCreatedAt) ?? Infinity, socialAgeDays: age(accounts.socialVerifiedAt),
-    publishedAt: complete ? clip.createdAt : undefined,
+    publishedAt: complete ? clip.createdAt : undefined, duplicate: extra.duplicate,
   });
 }
 

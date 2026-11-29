@@ -197,6 +197,8 @@ Object.assign(I18N.en, {
   "Likes": "Likes",
   "{pct} des vues": "{pct} of views",
   "Pic de vues soudain": "Sudden view spike",
+  "Vidéo déjà soumise": "Video already submitted",
+  "La même vidéo (même identifiant sur la plateforme) a déjà été soumise sous un autre lien : ce clip est un doublon, il ne peut être ni validé ni payé.": "The same video (same ID on the platform) was already submitted under another link: this clip is a duplicate and can't be approved or paid.",
   "Un jour récent a gagné plus de 5 fois la moyenne des jours précédents (et plus de 5 000 vues), ou le clip a fait un bond énorme dès son premier jour.": "A recent day gained more than 5 times the average of the previous days (and over 5,000 views), or the clip made a huge jump on its very first day.",
   "Beaucoup de vues, peu de likes": "Many views, few likes",
   "Au moins 5 000 vues pour moins de 0,5 % de likes : des vues achetées ou des robots sont possibles.": "At least 5,000 views with under 0.5% likes: bought views or bots are possible.",

@@ -24,11 +24,11 @@ export function saveJobRun(db: Store, name: string, summary: Record<string, unkn
 /** Hors ligne, toutes les plateformes sont simulées. */
 export const simulatedPlatforms = () => [...PLATFORMS];
 
-/** Clips suivis : en attente, ou validés depuis moins de earningDays, dont la campagne est active ou en pause. */
+/** Clips suivis : en attente, ou validés depuis moins de earningDays, dont la campagne est active ou en pause (pas les doublons). */
 function trackedClips(db: Store) {
   const since = Date.now() - getSettings(db).earningDays * 86_400_000;
   const live = new Set(db.campaigns.filter((c) => c.status === "Active" || c.status === "En pause").map((c) => c.id));
-  return db.publications.filter((p) => live.has(p.campaignId) && (p.status === "En attente" || (p.status === "Validée" && p.approvedAt !== null && p.approvedAt > since)));
+  return db.publications.filter((p) => live.has(p.campaignId) && !p.duplicateOf && (p.status === "En attente" || (p.status === "Validée" && p.approvedAt !== null && p.approvedAt > since)));
 }
 
 /** Relève (en mode simulé) les vues de chaque clip suivi, comme le serveur ; bilan enregistré dans jobRuns, puis clôture du classement. */

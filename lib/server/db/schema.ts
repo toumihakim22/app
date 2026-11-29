@@ -172,8 +172,22 @@ export const publications = pgTable("publications", {
   /** Risque de fraude (0 à 100) et ses signaux (fraudRisk, lib/server/rules.ts), recalculés à chaque relevé. Vus par l'admin seul. */
   riskScore: integer("risk_score").notNull().default(0),
   riskFlags: jsonb("risk_flags").$type<string[]>().notNull().default([]),
+  /**
+   * Vidéo du clip, « Plateforme:identifiant » (videoKeyOf, lib/server/rules.ts) : la même vidéo n'est acceptée qu'une fois,
+   * quelle que soit la forme du lien (index unique). null : clip enregistré avant la migration 0012 dont le lien ne
+   * contient pas l'identifiant (un nouveau clip sans identifiant est refusé).
+   */
+  videoKey: text("video_key"),
+  /**
+   * Doublon d'une vidéo soumise avant la migration 0012 sous un autre lien : identifiant du premier clip de cette vidéo.
+   * Un doublon n'est ni validé ni payé (signal de risque « Vidéo déjà soumise »). null pour tous les autres clips.
+   */
+  duplicateOf: text("duplicate_of"),
   createdAt: createdAt(),
-}, (t) => [index("publications_user_idx").on(t.userId), index("publications_campaign_idx").on(t.campaignId), uniqueIndex("publications_url_idx").on(t.url)]);
+}, (t) => [
+  index("publications_user_idx").on(t.userId), index("publications_campaign_idx").on(t.campaignId), uniqueIndex("publications_url_idx").on(t.url),
+  uniqueIndex("publications_video_key_idx").on(t.videoKey).where(sql`${t.duplicateOf} is null`),
+]);
 
 /**
  * Historique jour par jour des vues d'un clip : une ligne par clip et par jour (UTC), remplacée par le dernier relevé

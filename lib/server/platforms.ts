@@ -7,6 +7,7 @@
 // Utilisé par la vérification des comptes sociaux (services/social.ts : fetchProfileBio) et par le relevé automatique des
 // vues (services/tracking.ts : fetchClipStats) ; les clients (jeton TikTok, Graph API de Meta, requête avec délai) sont communs.
 import { BRAND_NAME } from "../brand";
+import { videoIdOf } from "./rules";
 import { simulationAllowed } from "./simulation";
 
 const TIMEOUT_MS = 10_000;
@@ -163,35 +164,8 @@ export async function fetchProfileBio(platform: string, handle: string): Promise
 /** Statistiques d'un clip : simulées (pas d'identifiants), lues (likes null s'ils sont masqués), ou introuvables. */
 export type StatsResult = { status: "simulated" } | { status: "found"; views: number; likes: number | null } | { status: "not_found" };
 
-const segments = (url: URL) => url.pathname.split("/").filter(Boolean);
-/** Segment qui suit l'un des mots donnés dans le chemin (« /shorts/<id> », « /video/<id> »…). */
-const after = (parts: string[], ...words: string[]) => { const i = parts.findIndex((p) => words.includes(p.toLowerCase())); return i >= 0 ? parts[i + 1] ?? null : null; };
-const valid = (id: string | null | undefined, re: RegExp) => (id && re.test(id) ? id : null);
-
-/**
- * Identifiant de la vidéo dans le lien d'un clip, null si le lien ne le contient pas (lien court à résoudre, profil…) :
- * - YouTube : « youtu.be/<id> », « watch?v=<id> », « /shorts/<id> », « /live/<id> », « /embed/<id> » (11 signes) ;
- * - TikTok : « /@compte/video/<id> » ou « /photo/<id> » (chiffres) ; les liens courts « vm.tiktok.com/… » ne le contiennent pas ;
- * - Instagram : code de la publication, « /reel/<code> », « /reels/<code> », « /p/<code> », « /tv/<code> » ;
- * - Facebook : « /videos/<id> », « /reel/<id> », « watch?v=<id> », « video.php?v=<id> » (chiffres).
- */
-export function videoIdOf(platform: string, raw: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  const parts = segments(url), host = url.hostname.toLowerCase();
-  if (platform === "YouTube") {
-    const id = host.endsWith("youtu.be") ? parts[0] : url.searchParams.get("v") ?? after(parts, "shorts", "live", "embed", "v");
-    return valid(id, /^[A-Za-z0-9_-]{11}$/);
-  }
-  if (platform === "TikTok") return valid(after(parts, "video", "photo"), /^\d{6,25}$/);
-  if (platform === "Instagram") return valid(after(parts, "reel", "reels", "p", "tv"), /^[A-Za-z0-9_-]{5,40}$/);
-  if (platform === "Facebook") return valid(url.searchParams.get("v") ?? after(parts, "videos", "reel", "reels"), /^\d{5,25}$/);
-  return null;
-}
+// Identifiant de la vidéo dans le lien d'un clip : règle partagée avec le contrôle des doublons (lib/server/rules.ts).
+export { videoIdOf };
 
 const count = (v: unknown) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.floor(Number(v))));
 const compactDay = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");

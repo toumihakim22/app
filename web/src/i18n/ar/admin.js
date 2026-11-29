@@ -198,6 +198,8 @@ Object.assign(I18N.ar, {
   "Likes": "الإعجابات",
   "{pct} des vues": "{pct} من المشاهدات",
   "Pic de vues soudain": "ارتفاع مفاجئ في المشاهدات",
+  "Vidéo déjà soumise": "فيديو سبق إرساله",
+  "La même vidéo (même identifiant sur la plateforme) a déjà été soumise sous un autre lien : ce clip est un doublon, il ne peut être ni validé ni payé.": "سبق إرسال الفيديو نفسه (المعرّف نفسه على المنصة) برابط آخر: هذا المقطع مكرر ولا يمكن قبوله ولا الدفع مقابله.",
   "Un jour récent a gagné plus de 5 fois la moyenne des jours précédents (et plus de 5 000 vues), ou le clip a fait un bond énorme dès son premier jour.": "سجّل يوم حديث أكثر من 5 أضعاف متوسط الأيام السابقة (وأكثر من 5 000 مشاهدة)، أو قفز المقطع قفزة هائلة منذ يومه الأول.",
   "Beaucoup de vues, peu de likes": "مشاهدات كثيرة وإعجابات قليلة",
   "Au moins 5 000 vues pour moins de 0,5 % de likes : des vues achetées ou des robots sont possibles.": "5 000 مشاهدة على الأقل مقابل أقل من 0,5 % من الإعجابات: قد تكون المشاهدات مشتراة أو من حسابات آلية.",

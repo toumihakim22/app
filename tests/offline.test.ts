@@ -117,8 +117,8 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   await login("yacine@clipboost.dz");
   await call("POST", `/api/campaigns/${campaignId}/membership`, { joined: true });
   // Un lien TikTok qui nomme un autre compte que le compte vérifié du clipper est refusé.
-  assert.deepEqual(await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@x/video/1" }] }), { status: 400, data: { error: "Ce lien ne vient pas de votre compte TikTok vérifié (@yacine.clips)" } });
-  const { data: { id: clipId } } = await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/1" }] });
+  assert.deepEqual(await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@x/video/7300000000000000001" }] }), { status: 400, data: { error: "Ce lien ne vient pas de votre compte TikTok vérifié (@yacine.clips)" } });
+  const { data: { id: clipId } } = await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000001" }] });
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000, instant: true })).status, 201);
 
   await login("admin@clipboost.dz", "AdminClip2026");
@@ -146,13 +146,13 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   assert.equal(linkOf(notes, /^Yacine Benali demande un retrait/), `#/admin/retraits/${withdrawal.id}`);
   // Clip refusé, compte réactivé, fin de campagne (budget rendu).
   await login("yacine@clipboost.dz");
-  const { data: { id: refusedId } } = await call("POST", "/api/clips", { campaignId, title: "Hors sujet", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/2" }] });
+  const { data: { id: refusedId } } = await call("POST", "/api/clips", { campaignId, title: "Hors sujet", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000002" }] });
   await login("admin@clipboost.dz", "AdminClip2026");
   await call("POST", `/api/clips/${refusedId}/review`, { approve: false, reason: "Hors sujet" });
   const yacine = (await call("GET", "/api/state")).data.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz");
   assert.equal((await call("PATCH", `/api/admin/users/${yacine.id}`, { status: "Actif" })).status, 200);
   await login("yacine@clipboost.dz");
-  const { data: { id: lateId } } = await call("POST", "/api/clips", { campaignId, title: "Dernier clip", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/3" }] });
+  const { data: { id: lateId } } = await call("POST", "/api/clips", { campaignId, title: "Dernier clip", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000003" }] });
   await login("admin@clipboost.dz", "AdminClip2026");
   assert.equal((await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Terminée" })).status, 200);
   // Campagne terminée : budget restant rendu à l'agence, plus aucun clip ne peut être validé ni payé.
@@ -256,10 +256,10 @@ test("clip publié sur plusieurs plateformes : un lien par plateforme, un seul l
   type Pub = { id: string; batch: string | null; platform: string };
   await login("yacine@clipboost.dz");
   const festival = (await state()).campaigns.find((c: { title: string }) => c.title === "Festival du court-métrage");
-  const links = [{ platform: "YouTube", url: "https://youtube.com/shorts/festival1" }, { platform: "Facebook", url: "https://www.facebook.com/reel/festival1" }];
+  const links = [{ platform: "YouTube", url: "https://youtube.com/shorts/festival001" }, { platform: "Facebook", url: "https://www.facebook.com/reel/1000000000001" }];
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court de clôture", links }), { status: 400, data: { error: "Rejoignez la campagne avant de soumettre un clip" } });
   await call("POST", `/api/campaigns/${festival.id}/membership`, { joined: true });
-  assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@x/video/9" }] }), { status: 400, data: { error: "Cette campagne n'accepte pas TikTok" } });
+  assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@x/video/7300000000000000009" }] }), { status: 400, data: { error: "Cette campagne n'accepte pas TikTok" } });
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court", links: [{ platform: "Facebook", url: "https://www.instagram.com/reel/9" }] }), { status: 400, data: { error: "Le lien doit être un lien Facebook (https://…)" } });
   // Yacine n'a pas de compte Facebook vérifié : il l'ajoute, puis le vérifie (code dans la bio, vérification simulée hors ligne).
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court de clôture", links }), { status: 400, data: { error: "Vérifiez d'abord votre compte Facebook (Profil → Comptes sociaux)" } });
@@ -274,7 +274,18 @@ test("clip publié sur plusieurs plateformes : un lien par plateforme, un seul l
   assert.deepEqual(pubs.map((p: Pub) => p.platform).sort(), ["Facebook", "YouTube"]);
   assert.ok(pubs[0].batch && pubs[0].batch === pubs[1].batch);
   const again = await call("POST", "/api/clips", { campaignId: festival.id, title: "Doublon", links: [links[1]] });
-  assert.deepEqual(again, { status: 400, data: { error: "Ce lien a déjà été soumis : https://www.facebook.com/reel/festival1" } });
+  assert.deepEqual(again, { status: 400, data: { error: "Ce lien a déjà été soumis : https://www.facebook.com/reel/1000000000001" } });
+  // La même vidéo sous une autre forme de lien : refusée (clé de la vidéo, comme sur le serveur).
+  const post = (title: string, l: { platform: string; url: string }[]) => call("POST", "/api/clips", { campaignId: festival.id, title, links: l });
+  for (const url of ["https://www.youtube.com/watch?v=festival001", "https://youtu.be/festival001?si=partage", "https://m.youtube.com/shorts/festival001"]) {
+    assert.deepEqual(await post("Doublon", [{ platform: "YouTube", url }]), { status: 400, data: { error: `Cette vidéo a déjà été soumise : ${new URL(url).toString()}` } });
+  }
+  assert.deepEqual(await post("Doublon", [{ platform: "Facebook", url: "https://www.facebook.com/watch/?v=1000000000001" }]), { status: 400, data: { error: "Cette vidéo a déjà été soumise : https://www.facebook.com/watch/?v=1000000000001" } });
+  // Lien sans identifiant de vidéo (lien court, de partage) : refusé ; deux liens de la même vidéo dans un envoi : refusés
+  // (un seul lien par plateforme, et la clé de la vidéo comprend sa plateforme).
+  assert.deepEqual(await post("Court", [{ platform: "Facebook", url: "https://fb.watch/abcDEF123/" }]), { status: 400, data: { error: "Lien Facebook incomplet : collez le lien complet de la vidéo (pas un lien court, de partage ou de profil)" } });
+  assert.deepEqual(await post("Deux fois", [{ platform: "YouTube", url: "https://youtu.be/newvideo01" }, { platform: "YouTube", url: "https://www.youtube.com/watch?v=newvideo01" }]), { status: 400, data: { error: "Un seul lien par plateforme" } });
+  assert.equal((await state()).publications.filter((p: Pub) => p.platform === "YouTube" && p.batch === pubs[0].batch).length, 1);
 });
 
 test("badge de vérification : demande de l'agence, décision de l'équipe", async () => {
@@ -344,6 +355,45 @@ test("connexion Google, Apple ou Discord simulée et mot de passe défini ensuit
   assert.deepEqual([me.name, me.providers, me.hasPassword], ["Yacine Benali", ["discord"], true]);
 });
 
+test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens, doublons historiques ni validés ni payés", async () => {
+  type Pub = { id: string; title: string; status: string; paid: number; views: number; riskScore: number; riskFlags: string[]; duplicateOf: string | null };
+  await offlineApi.reset();
+  await login("admin@clipboost.dz", "AdminClip2026");
+  // Copie d'avant la clé de vidéo (comme une base d'avant la migration 0012), avec la même vidéo YouTube sous trois liens :
+  // la première validée et payée, une deuxième validée (gains en cours), une troisième en attente.
+  const store = JSON.parse(storage.get(STORAGE_KEY)!);
+  const model = store.publications.find((p: { status: string }) => p.status === "En attente");
+  const at = Date.now() - 3 * 86_400_000;
+  const legacy = (id: string, url: string, i: number, extra: object) => ({ ...model, id, title: `Vidéo ${i}`, platform: "YouTube", url, batch: null, createdAt: at + i * 60_000, ...extra });
+  store.publications.push(
+    legacy("legacy1", "https://youtu.be/legacyvid01", 1, { status: "Validée", views: 20_000, paid: 1_000, approvedAt: at + 3_600_000 }),
+    legacy("legacy2", "https://www.youtube.com/watch?v=legacyvid01", 2, { status: "Validée", views: 20_000, paid: 1_000, approvedAt: Date.now() - 3_600_000 }),
+    legacy("legacy3", "https://www.youtube.com/shorts/legacyvid01", 3, { status: "En attente", views: 20_000, paid: 0, approvedAt: null }),
+  );
+  for (const p of store.publications) for (const k of ["videoKey", "duplicateOf"]) delete p[k];
+  storage.set(STORAGE_KEY, JSON.stringify(store));
+  const pubs = (): Promise<Pub[]> => state().then((x) => x.publications);
+  const byId = async (id: string) => (await pubs()).find((p) => p.id === id)!;
+  const [p1, p2, p3] = [await byId("legacy1"), await byId("legacy2"), await byId("legacy3")];
+  assert.deepEqual([p1.duplicateOf, p2.duplicateOf, p3.duplicateOf], [null, "legacy1", "legacy1"]);
+  assert.deepEqual([p2.riskScore, p2.riskFlags[0], p3.riskScore, p3.riskFlags[0]], [100, "Vidéo déjà soumise", 100, "Vidéo déjà soumise"]);
+  assert.deepEqual([p1.paid, p2.paid, p2.status, p3.status], [1_000, 1_000, "Validée", "En attente"]);
+  // Un doublon en attente ne peut pas être validé (il peut être refusé) ; un doublon validé ne gagne plus rien.
+  assert.deepEqual(await call("POST", "/api/clips/legacy3/review", { approve: true }), { status: 400, data: { error: "Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé." } });
+  assert.equal((await call("POST", "/api/clips/legacy2/views", { views: 90_000 })).status, 200);
+  const after = await byId("legacy2");
+  assert.deepEqual([after.views, after.paid, after.riskFlags[0]], [90_000, 1_000, "Vidéo déjà soumise"]);
+  assert.equal((await call("POST", "/api/clips/legacy3/review", { approve: false, reason: "Doublon d'une vidéo déjà soumise" })).status, 200);
+  // Enregistrée à la première écriture (une lecture n'enregistre rien) : la clé de la vidéo et le doublon sont gardés.
+  const saved = JSON.parse(storage.get(STORAGE_KEY)!).publications.filter((p: { id: string }) => p.id.startsWith("legacy"));
+  assert.deepEqual(saved.map((p: { videoKey: string; duplicateOf: string | null }) => [p.videoKey, p.duplicateOf]), [["YouTube:legacyvid01", null], ["YouTube:legacyvid01", "legacy1"], ["YouTube:legacyvid01", "legacy1"]]);
+  // Nouvel envoi de la même vidéo sous une quatrième forme de lien : refusé.
+  await login("yacine@clipboost.dz");
+  const derby = (await state()).campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
+  assert.deepEqual(await call("POST", "/api/clips", { campaignId: derby.id, title: "Encore", links: [{ platform: "YouTube", url: "https://m.youtube.com/watch?v=legacyvid01&feature=share" }] }),
+    { status: 400, data: { error: "Cette vidéo a déjà été soumise : https://m.youtube.com/watch?v=legacyvid01&feature=share" } });
+});
+
 test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage plein : requête annulée", async () => {
   // Copie enregistrée par la version précédente du fichier : sans les nouvelles colonnes ni la table oauth.
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
@@ -395,7 +445,7 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   assert.deepEqual(s.me.handles, { instagram: "@amira.style" });
   const derby = s.campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
   const clip = (url: string) => call("POST", "/api/clips", { campaignId: derby.id, title: "Tribunes en folie", links: [{ platform: "TikTok", url }] });
-  assert.deepEqual(await clip("https://www.tiktok.com/@amira.style/video/77"), { status: 400, data: { error: "Vérifiez d'abord votre compte TikTok (Profil → Comptes sociaux)" } });
+  assert.deepEqual(await clip("https://www.tiktok.com/@amira.style/video/7300000000000000077"), { status: 400, data: { error: "Vérifiez d'abord votre compte TikTok (Profil → Comptes sociaux)" } });
 
   // Ajout : identifiant ou adresse du profil ; un compte en attente change d'identifiant et garde son code.
   assert.deepEqual(await call("POST", "/api/social", { platform: "TikTok", handle: "amira style" }), { status: 400, data: { error: "Identifiant invalide : lettres, chiffres, points, tirets ou tirets bas (60 signes au plus)" } });
@@ -411,8 +461,8 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   assert.deepEqual([s.me.socialAccounts[0].handle, s.me.socialAccounts[0].status, s.me.handles], ["amira.oran", "verified", { instagram: "@amira.style", tiktok: "@amira.oran" }]);
   assert.match(s.me.socialAccounts[0].verifiedAt, /^\d{4}-\d{2}-\d{2}T/);
   // Le lien TikTok nomme le compte : celui d'un autre est refusé, le sien accepté (casse indifférente).
-  assert.deepEqual(await clip("https://www.tiktok.com/@amira.style/video/77"), { status: 400, data: { error: "Ce lien ne vient pas de votre compte TikTok vérifié (@amira.oran)" } });
-  assert.equal((await clip("https://www.tiktok.com/@Amira.Oran/video/77")).status, 201);
+  assert.deepEqual(await clip("https://www.tiktok.com/@amira.style/video/7300000000000000077"), { status: 400, data: { error: "Ce lien ne vient pas de votre compte TikTok vérifié (@amira.oran)" } });
+  assert.equal((await clip("https://www.tiktok.com/@Amira.Oran/video/7300000000000000077")).status, 201);
 
   // Un compte vérifié par un clipper ne peut pas l'être par un autre (à l'ajout comme à la vérification).
   await login("lina@clipboost.dz");
@@ -435,7 +485,7 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   assert.equal((await call("DELETE", `/api/social/${pending.id}`)).status, 200);
   s = await state();
   assert.deepEqual([s.me.socialAccounts.map((a: Social) => a.platform), s.me.handles], [["Instagram", "Facebook"], { instagram: "@amira.style", facebook: "@dzsketchs" }]);
-  assert.deepEqual(await clip("https://www.tiktok.com/@amira.oran/video/78"), { status: 400, data: { error: "Vérifiez d'abord votre compte TikTok (Profil → Comptes sociaux)" } });
+  assert.deepEqual(await clip("https://www.tiktok.com/@amira.oran/video/7300000000000000078"), { status: 400, data: { error: "Vérifiez d'abord votre compte TikTok (Profil → Comptes sociaux)" } });
   // Le profil ne modifie plus les comptes (ils suivent les comptes vérifiés).
   assert.equal((await call("PATCH", "/api/me", { handles: { tiktok: "@nimporte" } })).status, 200);
   assert.deepEqual((await state()).me.handles, { instagram: "@amira.style", facebook: "@dzsketchs" });
@@ -588,7 +638,7 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   assert.deepEqual(await call("POST", `/api/clips/${sketch.id}/appeal`, { message: "Je conteste encore une fois ce clip.", proof: PNG }), { status: 400, data: { error: "Seul un clip refusé peut être contesté" } });
 
   // Nouveau clip refusé : contrôles de la contestation, puis refus du recours (définitif).
-  const sent = await call("POST", "/api/clips", { campaignId: rire.id, title: "Le prof de maths", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@lina.lol/video/9001" }] });
+  const sent = await call("POST", "/api/clips", { campaignId: rire.id, title: "Le prof de maths", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@lina.lol/video/7300000000000009001" }] });
   assert.equal(sent.status, 201);
   const clipId: string = sent.data.id, appeal = (body: unknown) => call("POST", `/api/clips/${clipId}/appeal`, body);
   const message = "Mes vues viennent d'un partage par une page d'humour, pas d'un achat.";

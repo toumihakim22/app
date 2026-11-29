@@ -4,7 +4,7 @@
 import type * as schema from "../../lib/server/db/schema";
 import { documentKindOf, numberDocuments } from "../../lib/server/documents";
 import { STARTER_LESSONS } from "../../lib/server/academy-lessons";
-import { referralCode, socialCode } from "../../lib/server/rules";
+import { referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/server/settings";
 import { seed } from "./seed";
 
@@ -138,6 +138,26 @@ function upgrade(s: Store): Store {
     p.checkedAt ??= null;
     p.riskScore ??= 0;
     p.riskFlags ??= [];
+  }
+  // Base d'avant la clé de vidéo (comme la migration 0012) : clé tirée du lien ; la même vidéo soumise sous plusieurs liens
+  // garde son premier clip, les suivants deviennent des doublons (ni validés ni payés, signal « Vidéo déjà soumise »).
+  if (s.publications.some((p) => p.videoKey === undefined)) {
+    for (const p of s.publications) {
+      p.videoKey ??= videoKeyOf(p.platform, p.url);
+      p.duplicateOf ??= null;
+    }
+    const first = new Map<string, string>();
+    for (const p of [...s.publications].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
+      if (!p.videoKey || p.duplicateOf) continue;
+      const original = first.get(p.videoKey);
+      if (!original) {
+        first.set(p.videoKey, p.id);
+        continue;
+      }
+      p.duplicateOf = original;
+      p.riskScore = 100;
+      if (!p.riskFlags.includes(RISK_DUPLICATE)) p.riskFlags = [RISK_DUPLICATE, ...p.riskFlags];
+    }
   }
   return s;
 }
@@ -288,7 +308,7 @@ export function insertCampaign(db: Store, v: CampaignInsert) {
 }
 
 export function insertPublication(db: Store, v: Pick<PubRow, "id" | "userId" | "campaignId" | "title" | "platform" | "url"> & Partial<PubRow>) {
-  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], createdAt: Date.now(), ...v };
+  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, createdAt: Date.now(), ...v };
   db.publications.push(row);
   return row;
 }

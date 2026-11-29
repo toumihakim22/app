@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { fetchClipStats, fetchProfileBio, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
 import { simulationAllowed } from "../lib/server/simulation";
+import { videoKeyOf } from "../lib/server/rules";
 import { setEnv } from "./fixtures";
 
 const realFetch = globalThis.fetch;
@@ -129,6 +130,25 @@ test("identifiant de la vidéo dans le lien d'un clip", () => {
   assert.equal(videoIdOf("Facebook", "https://www.facebook.com/watch?v=1234567890123"), "1234567890123");
   assert.equal(videoIdOf("Facebook", "https://www.facebook.com/reel/987654321098"), "987654321098");
   assert.equal(videoIdOf("Facebook", "pas un lien"), null);
+  // Toutes les formes d'un même lien donnent le même identifiant, donc la même clé contre les doublons.
+  const same = (platform: string, id: string, urls: string[]) => { for (const u of urls) assert.equal(videoKeyOf(platform, u), `${platform}:${id}`, u); };
+  same("YouTube", "dQw4w9WgXcQ", ["https://youtu.be/dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?si=partage", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://youtube.com/Shorts/dQw4w9WgXcQ/",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://m.youtube.com/watch?v=dQw4w9WgXcQ&feature=share", "https://music.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ",
+    "https://www.youtube.com/live/dQw4w9WgXcQ", "https://www.youtube.com/embed/dQw4w9WgXcQ?start=3"]);
+  same("TikTok", "7351234567890123456", ["https://www.tiktok.com/@yacine.clips/video/7351234567890123456", "https://www.tiktok.com/@yacine.clips/video/7351234567890123456/?is_from_webapp=1",
+    "https://m.tiktok.com/v/7351234567890123456.html", "https://www.tiktok.com/@yacine.clips/VIDEO/7351234567890123456"]);
+  same("Instagram", "C5xYz_12AbC", ["https://www.instagram.com/reel/C5xYz_12AbC/", "https://www.instagram.com/reels/C5xYz_12AbC", "https://www.instagram.com/p/C5xYz_12AbC/?img_index=1", "https://www.instagram.com/amira.style/reel/C5xYz_12AbC/"]);
+  same("Facebook", "1234567890123", ["https://www.facebook.com/watch?v=1234567890123", "https://www.facebook.com/watch/?v=1234567890123", "https://m.facebook.com/video.php?v=1234567890123",
+    "https://www.facebook.com/dzsketchs/videos/1234567890123/", "https://www.facebook.com/dzsketchs/videos/mon-sketch/1234567890123/", "https://www.facebook.com/dzsketchs/videos/vb.1002/1234567890123/", "https://www.facebook.com/reel/1234567890123"]);
+  // Liens sans identifiant (courts, de partage, profils) : null, le clip est refusé ; casse gardée (YouTube, Instagram).
+  for (const [p, u] of [["TikTok", "https://www.tiktok.com/t/ZTabc123/"], ["Instagram", "https://www.instagram.com/share/reel/BAabcdefgh/"], ["Instagram", "https://www.instagram.com/amira.style/"],
+    ["Facebook", "https://fb.watch/abcDEF123/"], ["Facebook", "https://www.facebook.com/share/v/1AbCdEf/"], ["Facebook", "https://www.facebook.com/share/r/1AbCdEf/"], ["YouTube", "https://www.youtube.com/watch?v="],
+    ["YouTube", "https://www.youtube.com/watch?v=court"], ["YouTube", "https://youtu.be/"], ["Snapchat", "https://www.snapchat.com/spotlight/abc"]]) assert.equal(videoKeyOf(p, u), null, u);
+  assert.notEqual(videoKeyOf("YouTube", "https://youtu.be/dqw4w9wgxcq"), videoKeyOf("YouTube", "https://youtu.be/dQw4w9WgXcQ"));
+  // Le paramètre « v » décide seul : un « v » invalide n'est pas complété par le chemin.
+  assert.equal(videoIdOf("Facebook", "https://www.facebook.com/dzsketchs/videos/1234567890123/?v=abc"), null);
+  // Un segment « video » qui ne contient pas d'identifiant n'est pas complété par un autre (même règle que la migration 0012).
+  assert.equal(videoIdOf("TikTok", "https://www.tiktok.com/@x/video/abc/v/7351234567890123456.html"), null);
 });
 
 test("statistiques d'un clip : simulées sans clés, lues par chaque API, introuvables, erreur", async () => {

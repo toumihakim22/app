@@ -141,7 +141,7 @@ export function stateFor(db: Store, user: UserRow) {
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt === null ? null : new Date(p.checkedAt).toISOString(), status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p) } : {}),
+      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf } : {}),
     })),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,

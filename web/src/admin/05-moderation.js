@@ -9,6 +9,7 @@ const admRiskLevel = (score) => (score >= 60 ? ["danger", t("Risque élevé")] :
 const ADM_RISK_TAG = { success: "bg-success-bg text-success-fg ring-success-border", warning: "bg-warning-bg text-warning-fg ring-warning-border", danger: "bg-danger-bg text-danger-fg ring-danger-border" };
 // Signaux du score (libellés français du serveur) : [libellé, ce qu'il mesure], traduits (mêmes seuils que fraudRisk).
 const ADM_RISK_FLAGS = {
+  "Vidéo déjà soumise": () => [t("Vidéo déjà soumise"), t("La même vidéo (même identifiant sur la plateforme) a déjà été soumise sous un autre lien : ce clip est un doublon, il ne peut être ni validé ni payé.")],
   "Pic de vues soudain": () => [t("Pic de vues soudain"), t("Un jour récent a gagné plus de 5 fois la moyenne des jours précédents (et plus de 5 000 vues), ou le clip a fait un bond énorme dès son premier jour.")],
   "Beaucoup de vues, peu de likes": () => [t("Beaucoup de vues, peu de likes"), t("Au moins 5 000 vues pour moins de 0,5 % de likes : des vues achetées ou des robots sont possibles.")],
   "Compte récent": () => [t("Compte récent"), t("Le compte du clipper, ou son compte vérifié sur cette plateforme, avait moins de 7 jours à l'envoi du clip.")],

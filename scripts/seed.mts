@@ -13,7 +13,7 @@ import { numberDocuments } from "../lib/server/documents";
 import { newId, newRef } from "../lib/server/ids";
 import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
-import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, socialCode, weekClosedText, type WeekReading } from "../lib/server/rules";
+import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openDb } from "./db";
 import { BRAND_NAME } from "../lib/brand";
@@ -167,8 +167,9 @@ if (process.argv.includes("--demo")) {
       const snaps = simulatedHistory(id, createdAt, endAt, p.views, { likeRate: p.likeRate, spike: p.spike }), last = snaps.at(-1);
       const social = socialRows.find((a) => a.userId === p.u.id && a.platform === p.platform && a.verifiedAt);
       const risk = clipRisk({ createdAt, views: p.views, likes: last?.likes ?? null }, snaps, { userCreatedAt: (p.u.createdAt as Date).getTime(), socialVerifiedAt: social?.verifiedAt?.getTime() ?? null });
+      const url = p.url ?? `https://${host}demo${++i}`;
       await db.insert(schema.publications).values({
-        id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url: p.url ?? `https://${host}demo${++i}`, batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason, paid,
+        id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason, paid,
         approvedAt: p.status === "Validée" ? daysAgo(p.days) : null, createdAt: new Date(createdAt),
         likes: last?.likes ?? null, checkedAt: last ? new Date(last.at) : null, riskScore: risk.score, riskFlags: risk.flags,
       });

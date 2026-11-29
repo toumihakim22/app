@@ -83,6 +83,7 @@ Object.assign(I18N.ar, {
   "Ajoutez le lien de votre clip": "أضف رابط مقطعك",
   "Un seul lien par plateforme": "رابط واحد فقط لكل منصة",
   "Le même lien est indiqué deux fois": "أُدخل الرابط نفسه مرتين",
+  "La même vidéo est indiquée deux fois": "أُدخل الفيديو نفسه مرتين",
   "Recharge minimum : 10 000 DA": "الحد الأدنى للشحن: 10000 دج",
   // Paiement en ligne des recharges (Chargily Pay : lib/server/services/payments.ts, web/offline/payments.ts)
   "Carte Edahabia ou CIB : utilisez le paiement en ligne": "بطاقة Edahabia أو CIB: استخدم الدفع الإلكتروني",
@@ -126,6 +127,8 @@ Object.assign(I18N.ar, {
   // ---------- Clips ----------
   "Rejoignez la campagne avant de soumettre un clip": "انضم إلى الحملة قبل إرسال مقطع",
   "Ce lien a déjà été soumis": "سبق إرسال هذا الرابط",
+  "Cette vidéo a déjà été soumise": "سبق إرسال هذا الفيديو",
+  "Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.": "هذا المقطع مكرر: سبق إرسال الفيديو نفسه برابط آخر. لا يمكن قبوله.",
   "Lien invalide": "رابط غير صالح",
   "Clip introuvable": "المقطع غير موجود",
   "Le nombre de vues ne peut pas diminuer": "لا يمكن أن ينخفض عدد المشاهدات",
@@ -216,6 +219,8 @@ I18N_RX.ar.push(
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)\.$/, "يجب أن يكون الرابط رابط $1 (https://…)."],
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)$/, "يجب أن يكون الرابط رابط $1 (https://…)"],
   [/^Ce lien a déjà été soumis : (.+)$/, "سبق إرسال هذا الرابط: $1"],
+  [/^Cette vidéo a déjà été soumise : (.+)$/, "سبق إرسال هذا الفيديو: $1"],
+  [/^Lien (.+) incomplet : collez le lien complet de la vidéo \(pas un lien court, de partage ou de profil\)$/, "رابط $1 غير مكتمل: الصق الرابط الكامل للفيديو (لا رابطًا مختصرًا ولا رابط مشاركة ولا رابط ملف شخصي)"],
   // « @compte » isolé (U+2066…U+2069) : l'arobase reste devant l'identifiant dans une phrase en arabe.
   [/^Vérifiez d'abord votre compte (.+) \(Profil → Comptes sociaux\)$/, "وثّق أولًا حسابك على $1 (الملف الشخصي ← حسابات التواصل الاجتماعي)"],
   [/^Ce lien ne vient pas de votre compte (.+) vérifié \(@(.+)\)$/, "هذا الرابط ليس من حسابك الموثّق على $1 (⁦@$2⁩)"],

@@ -6,7 +6,7 @@
 // recordViews (services/clips.ts) : historique du jour, score de risque, paiement des vues supplémentaires.
 // La dernière exécution de chaque tâche est gardée dans job_runs (relevé des vues : « views »). Chaque relevé clôture
 // aussi les semaines terminées du classement hebdomadaire (closeDueWeeks, services/leaderboard.ts).
-import { and, eq, gt, inArray, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { fetchClipStats, PlatformNotConfigured, platformsWithoutKeys } from "../platforms";
 import { simulatedStats } from "../rules";
@@ -50,6 +50,7 @@ export const unconfiguredPlatforms = () => (simulationAllowed() ? [] : platforms
  * Clips suivis : en attente, ou validés depuis moins de earningDays (ils rapportent encore), dont la campagne est active
  * ou en pause (une campagne terminée ne paie plus, ses clips en attente ne peuvent plus qu'être refusés).
  * Avec le compte vérifié du clipper sur la plateforme du clip (Instagram : la Business Discovery passe par ce compte).
+ * Les doublons de vidéo (duplicateOf) ne sont pas suivis : ils ne sont ni validés ni payés.
  */
 async function trackedClips() {
   const db = await getDb();
@@ -60,7 +61,7 @@ async function trackedClips() {
     .from(P)
     .innerJoin(C, eq(C.id, P.campaignId))
     .leftJoin(S, and(eq(S.userId, P.userId), eq(S.platform, P.platform), eq(S.status, "verified")))
-    .where(and(inArray(C.status, ["Active", "En pause"]), or(eq(P.status, "En attente"), and(eq(P.status, "Validée"), gt(P.approvedAt, since)))));
+    .where(and(inArray(C.status, ["Active", "En pause"]), isNull(P.duplicateOf), or(eq(P.status, "En attente"), and(eq(P.status, "Validée"), gt(P.approvedAt, since)))));
 }
 
 type Tracked = Awaited<ReturnType<typeof trackedClips>>[number];

@@ -3,7 +3,7 @@
 import type { CampaignStatus, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
-import { belowMin, clipRisk, fundingCost, instantFee, keepsWeekReading, normalizeHandle, payoutDelta, RISK_WINDOW_DAYS, sentence, socialLinkError, utcDay, validateCampaignNumbers, viewsFor } from "../../lib/server/rules";
+import { belowMin, clipRisk, fundingCost, instantFee, keepsWeekReading, normalizeHandle, payoutDelta, RISK_WINDOW_DAYS, sentence, socialLinkError, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor } from "../../lib/server/rules";
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
   ApiError, badRequest, forbidden, getSettings, insertCampaign, insertPublication, insertTransaction, insertUser, logActivity,
@@ -408,7 +408,8 @@ export function setTop({ db }: Ctx, id: string, top: boolean) {
  * Un clip publié sur une ou plusieurs plateformes de la campagne : un lien par plateforme, chacun enregistré comme
  * une publication (vues, examen et paiement propres), reliées par le même identifiant de lot. Tous les liens sont
  * vérifiés avant d'enregistrer quoi que ce soit, dont le compte : vérifié par le clipper sur cette plateforme, et le
- * même quand le lien le nomme (socialLinkError). Le score de risque part de l'âge des comptes (« Compte récent »).
+ * même quand le lien le nomme (socialLinkError), et l'identifiant de la vidéo (videoKeyOf) : la même vidéo n'est acceptée
+ * qu'une fois, quelle que soit la forme du lien. Le score de risque part de l'âge des comptes (« Compte récent »).
  */
 export function submitClip({ db }: Ctx, user: UserRow, input: { campaignId: string; title: string; links: { platform: string; url: string }[] }) {
   const c = db.campaigns.find((x) => x.id === input.campaignId);
@@ -430,19 +431,24 @@ export function submitClip({ db }: Ctx, user: UserRow, input: { campaignId: stri
     if (!url || url.protocol !== "https:" || !PLATFORM_HOSTS[platform]?.test(url.hostname)) throw badRequest(`Le lien doit être un lien ${platform} (https://…)`);
     const accountError = socialLinkError(platform, url.toString(), verified.get(platform));
     if (accountError) throw badRequest(accountError);
-    return { platform, url: url.toString() };
+    const videoKey = videoKeyOf(platform, url.toString());
+    if (!videoKey) throw badRequest(`Lien ${platform} incomplet : collez le lien complet de la vidéo (pas un lien court, de partage ou de profil)`);
+    return { platform, url: url.toString(), videoKey };
   });
-  const urls = links.map((l) => l.url);
+  const urls = links.map((l) => l.url), keys = links.map((l) => l.videoKey);
   if (new Set(urls).size !== urls.length) throw badRequest("Le même lien est indiqué deux fois");
-  // Lien déjà soumis (par ce clipper ou un autre) : le premier dans l'ordre de l'envoi est cité.
+  if (new Set(keys).size !== keys.length) throw badRequest("La même vidéo est indiquée deux fois");
+  // Lien ou vidéo déjà soumis (par ce clipper ou un autre, sous n'importe quelle forme de lien) : le premier lien concerné est cité.
   const dup = urls.find((u) => db.publications.some((p) => p.url === u));
   if (dup) throw badRequest(`Ce lien a déjà été soumis : ${dup}`);
+  const dupVideo = links.find((l) => db.publications.some((p) => p.videoKey === l.videoKey));
+  if (dupVideo) throw badRequest(`Cette vidéo a déjà été soumise : ${dupVideo.url}`);
   const title = input.title.trim(), batch = newId(), now = Date.now();
   const ids = links.map((l) => {
     const id = newId();
     const social = db.social.find((a) => a.userId === user.id && a.platform === l.platform && a.status === "verified");
     const { score, flags } = clipRisk({ createdAt: now, views: 0, likes: null }, [], { userCreatedAt: user.createdAt, socialVerifiedAt: social?.verifiedAt ?? null });
-    insertPublication(db, { id, userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, batch, riskScore: score, riskFlags: flags, createdAt: now });
+    insertPublication(db, { id, userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, videoKey: l.videoKey, batch, riskScore: score, riskFlags: flags, createdAt: now });
     return id;
   });
   logActivity(db, "🎬", `${user.name} a soumis le clip « ${title} » (${c.title}).`);
@@ -460,6 +466,7 @@ const paying = (c: CampaignRow) => c.status === "Active" || c.status === "En pau
  * au dernier relevé garde le dernier relevé au lieu d'être refusé). `likes` : undefined ou null garde les likes connus.
  * Chaque relevé remplace celui du jour dans l'historique (snapshots), date le dernier relevé et recalcule le score de
  * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée.
+ * Un doublon de vidéo (duplicateOf) n'est jamais payé.
  */
 export function recordViews({ db }: Ctx, id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const settings = getSettings(db);
@@ -476,7 +483,7 @@ export function recordViews({ db }: Ctx, id: string, views: number, likes?: numb
   else db.snapshots.push({ publicationId: id, day, views, likes: nextLikes, recordedAt: now });
   const { score, flags } = riskOf(db, p, views, nextLikes);
   Object.assign(p, { views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags } satisfies Partial<PubRow>);
-  if (p.status !== "Validée" || !p.approvedAt) return;
+  if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf) return;
   if (Date.now() - p.approvedAt > settings.earningDays * 86_400_000) return;
   const c = getCampaign(db, p.campaignId);
   if (!paying(c)) return;
@@ -485,12 +492,12 @@ export function recordViews({ db }: Ctx, id: string, views: number, likes?: numb
   credit(db, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
 }
 
-/** Score de risque d'un clip (clipRisk) : ses derniers relevés, l'inscription du clipper, la vérification de son compte social. */
+/** Score de risque d'un clip (clipRisk) : ses derniers relevés, l'inscription du clipper, la vérification de son compte social, un doublon. */
 function riskOf(db: Store, p: PubRow, views: number, likes: number | null) {
   const latest = db.snapshots.filter((x) => x.publicationId === p.id).sort((a, b) => b.day.localeCompare(a.day)).slice(0, RISK_WINDOW_DAYS + 2)
     .map((x) => ({ day: x.day, views: x.views, likes: x.likes, at: x.recordedAt }));
   const social = db.social.find((a) => a.userId === p.userId && a.platform === p.platform && a.status === "verified");
-  return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null });
+  return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null }, { duplicate: !!p.duplicateOf });
 }
 
 function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: string, holdDays: number) {
@@ -514,8 +521,10 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
  * Validation d'un clip (validateClip du serveur) : validation normale (reviewClip) ou recours accepté (appeals.ts),
  * mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon l'erreur est levée (la requête n'enregistre
  * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper, avec sa notification. Renvoie le montant.
+ * Un doublon de vidéo (duplicateOf) n'est jamais validé.
  */
 export function validateClip(db: Store, p: PubRow, holdDays: number) {
+  if (p.duplicateOf) throw badRequest("Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.");
   const c = getCampaign(db, p.campaignId);
   // Campagne terminée : son budget restant a été rendu à l'agence, un gain ne serait plus couvert. Le clip peut être refusé.
   if (!paying(c)) throw badRequest("Cette campagne est terminée : ce clip ne peut plus être validé");
