@@ -2,7 +2,7 @@
 // réponses types de chaque API (forme des corps JSON et codes d'erreur documentés par TikTok, Meta et Google).
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { fetchClipStats, fetchProfileBio, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
+import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
 import { simulationAllowed } from "../lib/server/simulation";
 import { videoKeyOf } from "../lib/server/rules";
 import { setEnv } from "./fixtures";
@@ -59,7 +59,7 @@ test("hors développement et tests, plateforme sans clés : PlatformNotConfigure
   // Avec ses clés, la plateforme est interrogée normalement en production.
   setKeys();
   assert.deepEqual(platformsWithoutKeys(), []);
-  assert.deepEqual(await fetchProfileBio("YouTube", "compte"), { status: "found", bio: "CB-AB12" });
+  assert.deepEqual(await fetchProfileBio("YouTube", "compte"), { status: "found", bio: "CB-AB12", externalId: null });
   assert.equal(calls.length, 1);
   // Développement et tests : simulation permise.
   for (const NODE_ENV of ["development", "test"]) {
@@ -73,20 +73,22 @@ test("hors développement et tests, plateforme sans clés : PlatformNotConfigure
 test("YouTube, Instagram, Facebook : bio lue, compte introuvable, erreur de l'API", async () => {
   setKeys();
   const calls = mockFetch((url) => {
-    if (url.includes("googleapis.com")) return url.includes("forHandle=%40inconnu") ? [200, { items: [] }] : url.includes("quota") ? [403, { error: { code: 403, message: "quotaExceeded" } }] : [200, { items: [{ snippet: { description: "Clips foot · CB-7F3K" } }] }];
+    if (url.includes("googleapis.com")) return url.includes("forHandle=%40inconnu") ? [200, { items: [] }] : url.includes("quota") ? [403, { error: { code: 403, message: "quotaExceeded" } }] : [200, { items: [{ id: "UCyacine0000000000000001", snippet: { description: "Clips foot · CB-7F3K" } }] }];
     if (url.includes("business_discovery")) return decodeURIComponent(url).includes("username(perso)") ? [400, { error: { code: 110, error_subcode: 2207013, message: "Cannot find User" } }] : [200, { business_discovery: { biography: "Mode à Oran cb-7f3k" } }];
     if (url.includes("graph.facebook.com/v21.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
     if (url.includes("graph.facebook.com/v21.0/panne")) return [500, { error: { code: 1, message: "An unknown error occurred" } }];
-    return [200, { about: "Sketchs", description: "Code : CB-7F3K" }];
+    return [200, { id: "100012345678901", about: "Sketchs", description: "Code : CB-7F3K" }];
   });
-  assert.deepEqual(await fetchProfileBio("YouTube", "yacineclips"), { status: "found", bio: "Clips foot · CB-7F3K" });
+  // Lue, avec l'identifiant stable de la chaîne YouTube ou de la page Facebook (auteur des vidéos des clips).
+  assert.deepEqual(await fetchProfileBio("YouTube", "yacineclips"), { status: "found", bio: "Clips foot · CB-7F3K", externalId: "UCyacine0000000000000001" });
   assert.match(calls[0], /youtube\/v3\/channels\?part=snippet&forHandle=%40yacineclips&key=test-youtube_api_key$/);
   assert.deepEqual(await fetchProfileBio("YouTube", "inconnu"), { status: "not_found" });
   await assert.rejects(fetchProfileBio("YouTube", "quota"), (e) => e instanceof PlatformError && /YouTube : 403 quotaExceeded/.test(e.message));
   assert.deepEqual(await fetchProfileBio("Instagram", "amira.style"), { status: "found", bio: "Mode à Oran cb-7f3k" });
   assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/test-instagram_business_id\?fields=business_discovery\.username\(amira\.style\)\{biography\}&access_token=test-instagram_access_token$/);
   assert.deepEqual(await fetchProfileBio("Instagram", "perso"), { status: "not_found" });
-  assert.deepEqual(await fetchProfileBio("Facebook", "dzsketchs"), { status: "found", bio: "Sketchs\nCode : CB-7F3K" });
+  assert.deepEqual(await fetchProfileBio("Facebook", "dzsketchs"), { status: "found", bio: "Sketchs\nCode : CB-7F3K", externalId: "100012345678901" });
+  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/dzsketchs\?fields=id,about,description&access_token=test-facebook_access_token$/);
   assert.deepEqual(await fetchProfileBio("Facebook", "inconnue"), { status: "not_found" });
   await assert.rejects(fetchProfileBio("Facebook", "panne"), PlatformError);
 });
@@ -201,4 +203,85 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   const before = calls.length;
   assert.deepEqual(await fetchClipStats("TikTok", "https://vm.tiktok.com/ZMabc123/"), { status: "not_found" });
   assert.equal(calls.length, before);
+});
+
+test("dates des API : ISO 8601, « +0000 » de la Graph API, absente ou illisible", () => {
+  assert.equal(apiDate("2026-03-12T17:30:00Z"), Date.parse("2026-03-12T17:30:00Z"));
+  assert.equal(apiDate("2026-03-12T17:30:00+0000"), Date.parse("2026-03-12T17:30:00Z"));
+  assert.equal(apiDate("2026-03-12T18:30:00+0100"), Date.parse("2026-03-12T17:30:00Z"));
+  assert.equal(apiDate("2026-03-12T17:30:00.000Z"), Date.parse("2026-03-12T17:30:00Z"));
+  for (const v of [undefined, null, "", "hier", 1773336600000]) assert.equal(apiDate(v), null, String(v));
+});
+
+test("propriété de la vidéo d'un clip : auteur et date lus par l'API, comparés au compte vérifié", async () => {
+  const yt = "https://www.youtube.com/shorts/dQw4w9WgXcQ", tk = "https://www.tiktok.com/@yacine.clips/video/7351234567890123456";
+  const ig = "https://www.instagram.com/reel/C5xYz_12AbC/", fb = "https://www.facebook.com/dzsketchs/videos/1234567890123/";
+  const chaine = { handle: "yacineclips", externalId: "UCyacine0000000000000001" }, page = { handle: "dzsketchs", externalId: "100012345678901" };
+  // Sans clés (tests) : simulé, sans appel ; TikTok aussi.
+  const none = mockFetch(() => [500, {}]);
+  for (const [p, u] of [["YouTube", yt], ["TikTok", tk], ["Instagram", ig], ["Facebook", fb]]) assert.deepEqual(await fetchVideoInfo(p, u, chaine), { status: "simulated" }, p);
+  assert.deepEqual(await fetchAccountId("YouTube", "yacineclips"), null);
+  assert.equal(none.length, 0);
+  // Hors développement sans clés : PlatformNotConfigured (aucune réussite simulée) ; TikTok : contrôle non pris en charge.
+  setEnv({ NODE_ENV: "production" });
+  for (const [p, u] of [["YouTube", yt], ["Instagram", ig], ["Facebook", fb]]) await assert.rejects(fetchVideoInfo(p, u, chaine), PlatformNotConfigured);
+  await assert.rejects(fetchAccountId("Facebook", "dzsketchs"), PlatformNotConfigured);
+  assert.deepEqual(await fetchVideoInfo("TikTok", tk, chaine), { status: "unsupported" });
+  assert.equal(none.length, 0);
+  setEnv(TEST_ENV);
+
+  setKeys();
+  const calls = mockFetch((url) => {
+    if (url.includes("googleapis.com/youtube/v3/channels")) return url.includes("forHandle=%40inconnu") ? [200, { items: [] }] : [200, { items: [{ id: "UCyacine0000000000000001" }] }];
+    if (url.includes("googleapis.com")) return url.includes("id=AAAAAAAAAAA") ? [200, { items: [] }] : url.includes("id=BBBBBBBBBBB") ? [403, { error: { code: 403, message: "quotaExceeded" } }]
+      : url.includes("id=CCCCCCCCCCC") ? [200, { items: [{ id: "CCCCCCCCCCC", snippet: { channelId: "UCautre00000000000000001", publishedAt: "2026-03-12T17:30:00Z" } }] }]
+      : [200, { items: [{ id: "dQw4w9WgXcQ", snippet: { channelId: "UCyacine0000000000000001", publishedAt: "2026-03-12T17:30:00Z" } }] }];
+    if (url.includes("business_discovery")) return decodeURIComponent(url).includes("username(perso)") ? [400, { error: { code: 110, error_subcode: 2207013, message: "Cannot find User" } }]
+      : [200, { business_discovery: { media: { data: [
+        { permalink: "https://www.instagram.com/p/AUTRE123/", timestamp: "2026-03-01T10:00:00+0000" },
+        { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", timestamp: "2026-03-12T17:30:00+0000" },
+      ] } } }];
+    if (url.includes("/v21.0/1234567890123")) return [200, { from: { name: "DZ Sketchs", id: "100012345678901" }, created_time: "2026-03-12T17:30:00+0000", id: "1234567890123" }];
+    if (url.includes("/v21.0/2222222222222")) return [200, { from: { name: "Autre page", id: "100099999999999" }, created_time: "2026-03-12T17:30:00+0000", id: "2222222222222" }];
+    if (url.includes("/v21.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
+    if (url.includes("/v21.0/dzsketchs")) return [200, { id: "100012345678901" }];
+    if (url.includes("/v21.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
+    return [500, { error: { message: "inattendu" } }];
+  });
+  const at = Date.parse("2026-03-12T17:30:00Z");
+  // YouTube : chaîne de la vidéo comparée à celle du compte vérifié ; chaîne du compte inconnue : auteur non comparé.
+  assert.deepEqual(await fetchVideoInfo("YouTube", yt, chaine), { status: "found", owner: true, publishedAt: at });
+  assert.match(calls.at(-1)!, /youtube\/v3\/videos\?part=snippet&id=dQw4w9WgXcQ&key=test-youtube_api_key$/);
+  assert.deepEqual(await fetchVideoInfo("YouTube", "https://youtu.be/CCCCCCCCCCC", chaine), { status: "found", owner: false, publishedAt: at });
+  assert.deepEqual(await fetchVideoInfo("YouTube", yt, { handle: "yacineclips", externalId: null }), { status: "found", owner: null, publishedAt: at });
+  assert.deepEqual(await fetchVideoInfo("YouTube", "https://youtu.be/AAAAAAAAAAA", chaine), { status: "not_found" });
+  await assert.rejects(fetchVideoInfo("YouTube", "https://youtu.be/BBBBBBBBBBB", chaine), (e) => e instanceof PlatformError && /YouTube : 403/.test(e.message));
+  // Instagram : publication cherchée parmi les 50 dernières du compte vérifié ; absente, ou compte non professionnel : introuvable.
+  assert.deepEqual(await fetchVideoInfo("Instagram", ig, { handle: "amira.style", externalId: null }), { status: "found", owner: true, publishedAt: at });
+  assert.match(decodeURIComponent(calls.at(-1)!), /business_discovery\.username\(amira\.style\)\{media\.limit\(50\)\{permalink,timestamp\}\}&access_token=test-instagram_access_token$/);
+  assert.deepEqual(await fetchVideoInfo("Instagram", "https://www.instagram.com/reel/D9pasLa_OK/", { handle: "amira.style", externalId: null }), { status: "not_found" });
+  assert.deepEqual(await fetchVideoInfo("Instagram", ig, { handle: "perso", externalId: null }), { status: "not_found" });
+  // Facebook : page de la vidéo comparée à celle du compte vérifié.
+  assert.deepEqual(await fetchVideoInfo("Facebook", fb, page), { status: "found", owner: true, publishedAt: at });
+  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/1234567890123\?fields=from,created_time&access_token=test-facebook_access_token$/);
+  assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=2222222222222", page), { status: "found", owner: false, publishedAt: at });
+  assert.deepEqual(await fetchVideoInfo("Facebook", fb, { handle: "dzsketchs", externalId: null }), { status: "found", owner: null, publishedAt: at });
+  assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=1111111111111", page), { status: "not_found" });
+  // TikTok, même avec ses clés : non pris en charge, l'API Research (non commerciale) n'est jamais appelée.
+  const before = calls.length;
+  assert.deepEqual(await fetchVideoInfo("TikTok", tk, chaine), { status: "unsupported" });
+  // Lien sans identifiant de vidéo : introuvable, sans appel.
+  assert.deepEqual(await fetchVideoInfo("YouTube", "https://www.youtube.com/@yacineclips", chaine), { status: "not_found" });
+  assert.equal(calls.length, before);
+  // Identifiant stable d'un compte vérifié avant le contrôle : chaîne YouTube, page Facebook ; null ailleurs ou introuvable.
+  assert.equal(await fetchAccountId("YouTube", "yacineclips"), "UCyacine0000000000000001");
+  assert.match(calls.at(-1)!, /youtube\/v3\/channels\?part=id&forHandle=%40yacineclips&key=test-youtube_api_key$/);
+  assert.equal(await fetchAccountId("YouTube", "inconnu"), null);
+  assert.equal(await fetchAccountId("Facebook", "dzsketchs"), "100012345678901");
+  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/dzsketchs\?fields=id&access_token=test-facebook_access_token$/);
+  assert.equal(await fetchAccountId("Facebook", "inconnue"), null);
+  const n = calls.length;
+  assert.equal(await fetchAccountId("TikTok", "yacine.clips"), null);
+  assert.equal(await fetchAccountId("Instagram", "amira.style"), null);
+  assert.equal(calls.length, n);
 });

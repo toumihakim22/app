@@ -4,10 +4,12 @@
 //   s'il avait réussi (démonstration) ;
 // - partout ailleurs, production comprise : non configurée, chaque appel lève PlatformNotConfigured (aucune vérification
 //   accordée, aucune vue inventée). Aucune variable ne permet d'activer la simulation en production (simulation.ts).
-// Utilisé par la vérification des comptes sociaux (services/social.ts : fetchProfileBio) et par le relevé automatique des
-// vues (services/tracking.ts : fetchClipStats) ; les clients (jeton TikTok, Graph API de Meta, requête avec délai) sont communs.
+// Utilisé par la vérification des comptes sociaux (services/social.ts : fetchProfileBio), le contrôle de propriété des clips
+// à leur envoi (services/ownership.ts : fetchVideoInfo, fetchAccountId) et le relevé automatique des vues
+// (services/tracking.ts : fetchClipStats) ; les clients (jeton TikTok, Graph API de Meta, requête avec délai) sont communs.
+// Seules les API officielles sont appelées, avec les droits de l'application : rien n'est lu en contournant une plateforme.
 import { BRAND_NAME } from "../brand";
-import { videoIdOf } from "./rules";
+import { videoIdOf, type VideoFacts } from "./rules";
 import { simulationAllowed } from "./simulation";
 
 const TIMEOUT_MS = 10_000;
@@ -110,11 +112,25 @@ export async function tiktokResearch(path: string, fields: string, body: unknown
 export const graphGet = (path: string, params: Record<string, string>, token: string) =>
   requestJson(`${GRAPH}/${path}?${new URLSearchParams({ ...params, access_token: token })}`);
 
-/** Bio d'un compte : simulée (pas d'identifiants), lue, ou compte introuvable (inexistant, privé, non professionnel…). */
-export type BioResult = { status: "simulated" } | { status: "found"; bio: string } | { status: "not_found" };
+/**
+ * Bio d'un compte : simulée (pas d'identifiants), lue, ou compte introuvable (inexistant, privé, non professionnel…).
+ * Lue, avec l'identifiant stable du compte quand la plateforme en donne un (chaîne YouTube, page Facebook), gardé pour
+ * reconnaître l'auteur des vidéos (social_accounts.external_id).
+ */
+export type BioResult = { status: "simulated" } | { status: "found"; bio: string; externalId?: string | null } | { status: "not_found" };
 
 const failed = (platform: string, reply: JsonReply) =>
   new PlatformError(`${platform} : ${reply.status} ${String(dig(reply.data, "error", "message") ?? dig(reply.data, "error", "code") ?? "")}`.trim());
+const idText = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+// Erreurs Graph API d'un compte Instagram introuvable par la Business Discovery : inconnu, ou personnel (seuls les comptes
+// professionnels, créateur ou entreprise, sont visibles).
+const igUnknown = (reply: JsonReply) => dig(reply.data, "error", "code") === 110 || dig(reply.data, "error", "error_subcode") === 2207013;
+// Erreurs Graph API d'une page ou d'une vidéo Facebook introuvable : 803 (nom de page inconnu), 100/33 (objet inexistant ou
+// inaccessible).
+const fbUnknown = (reply: JsonReply) => {
+  const code = dig(reply.data, "error", "code");
+  return code === 803 || (code === 100 && dig(reply.data, "error", "error_subcode") === 33);
+};
 
 /**
  * Bio publique d'un compte (`handle` normalisé, sans « @ ») par l'API officielle de sa plateforme :
@@ -131,21 +147,18 @@ export async function fetchProfileBio(platform: string, handle: string): Promise
     const reply = await requestJson(`https://www.googleapis.com/youtube/v3/channels?${new URLSearchParams({ part: "snippet", forHandle: `@${handle}`, key: env("YOUTUBE_API_KEY") })}`);
     if (!reply.ok) throw failed(platform, reply);
     const item = dig(reply.data, "items", 0);
-    return item ? { status: "found", bio: String(dig(item, "snippet", "description") ?? "") } : { status: "not_found" };
+    return item ? { status: "found", bio: String(dig(item, "snippet", "description") ?? ""), externalId: idText(dig(item, "id")) } : { status: "not_found" };
   }
   if (platform === "Instagram") {
     const reply = await graphGet(env("INSTAGRAM_BUSINESS_ID"), { fields: `business_discovery.username(${handle}){biography}` }, env("INSTAGRAM_ACCESS_TOKEN"));
     if (reply.ok) return { status: "found", bio: String(dig(reply.data, "business_discovery", "biography") ?? "") };
-    // Compte inconnu, ou personnel (la Business Discovery ne voit que les comptes professionnels : créateur ou entreprise).
-    if (dig(reply.data, "error", "code") === 110 || dig(reply.data, "error", "error_subcode") === 2207013) return { status: "not_found" };
+    if (igUnknown(reply)) return { status: "not_found" };
     throw failed(platform, reply);
   }
   if (platform === "Facebook") {
-    const reply = await graphGet(encodeURIComponent(handle), { fields: "about,description" }, env("FACEBOOK_ACCESS_TOKEN"));
-    if (reply.ok) return { status: "found", bio: [dig(reply.data, "about"), dig(reply.data, "description")].filter(Boolean).join("\n") };
-    // 803 : nom de page inconnu ; 100/33 : objet inexistant ou inaccessible.
-    const code = dig(reply.data, "error", "code");
-    if (code === 803 || (code === 100 && dig(reply.data, "error", "error_subcode") === 33)) return { status: "not_found" };
+    const reply = await graphGet(encodeURIComponent(handle), { fields: "id,about,description" }, env("FACEBOOK_ACCESS_TOKEN"));
+    if (reply.ok) return { status: "found", bio: [dig(reply.data, "about"), dig(reply.data, "description")].filter(Boolean).join("\n"), externalId: idText(dig(reply.data, "id")) };
+    if (fbUnknown(reply)) return { status: "not_found" };
     throw failed(platform, reply);
   }
   if (platform === "TikTok") {
@@ -211,11 +224,10 @@ export async function fetchClipStats(platform: string, url: string, opts: { hand
     if (!opts.handle) return { status: "not_found" };
     const reply = await graphGet(env("INSTAGRAM_BUSINESS_ID"), { fields: `business_discovery.username(${opts.handle}){media.limit(50){permalink,like_count,view_count}}` }, env("INSTAGRAM_ACCESS_TOKEN"));
     if (!reply.ok) {
-      if (dig(reply.data, "error", "code") === 110 || dig(reply.data, "error", "error_subcode") === 2207013) return { status: "not_found" };
+      if (igUnknown(reply)) return { status: "not_found" };
       throw failed(platform, reply);
     }
-    const media = dig(reply.data, "business_discovery", "media", "data");
-    const post = Array.isArray(media) ? media.find((m) => videoIdOf("Instagram", String(dig(m, "permalink") ?? "")) === id) : undefined;
+    const post = igPost(reply, id);
     const views = count(dig(post, "view_count"));
     return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(post, "like_count")) };
   }
@@ -227,6 +239,87 @@ export async function fetchClipStats(platform: string, url: string, opts: { hand
     }
     const views = count(dig(reply.data, "views"));
     return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(reply.data, "likes", "summary", "total_count")) };
+  }
+  throw new PlatformError(`Plateforme inconnue : ${platform}`);
+}
+
+// ---------- Vidéo d'un clip : auteur et date de publication (contrôle de propriété à l'envoi) ----------
+
+/** Date d'une API (ISO 8601, « +0000 » de la Graph API compris) en millisecondes ; null si absente ou illisible. */
+export function apiDate(value: unknown): number | null {
+  if (typeof value !== "string" || !value) return null;
+  const at = Date.parse(value.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+  return Number.isFinite(at) ? at : null;
+}
+
+/** Publication Instagram d'identifiant `id` parmi celles d'une réponse Business Discovery (retrouvée par son lien). */
+function igPost(reply: JsonReply, id: string) {
+  const media = dig(reply.data, "business_discovery", "media", "data");
+  return Array.isArray(media) ? media.find((m) => videoIdOf("Instagram", String(dig(m, "permalink") ?? "")) === id) : undefined;
+}
+
+/**
+ * Identifiant stable d'un compte, pour reconnaître l'auteur d'une vidéo : chaîne YouTube (channels?forHandle) ou page
+ * Facebook (nœud de la page) ; null pour TikTok et Instagram, pour un compte introuvable, et en mode simulé. Sert aux
+ * comptes vérifiés avant que fetchProfileBio le donne (migration 0013). Lève PlatformError ou PlatformNotConfigured comme
+ * fetchProfileBio.
+ */
+export async function fetchAccountId(platform: string, handle: string): Promise<string | null> {
+  if (platform !== "YouTube" && platform !== "Facebook") return null;
+  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return null;
+  if (platform === "YouTube") {
+    const reply = await requestJson(`https://www.googleapis.com/youtube/v3/channels?${new URLSearchParams({ part: "id", forHandle: `@${handle}`, key: env("YOUTUBE_API_KEY") })}`);
+    if (!reply.ok) throw failed(platform, reply);
+    return idText(dig(reply.data, "items", 0, "id"));
+  }
+  const reply = await graphGet(encodeURIComponent(handle), { fields: "id" }, env("FACEBOOK_ACCESS_TOKEN"));
+  if (reply.ok) return idText(dig(reply.data, "id"));
+  if (fbUnknown(reply)) return null;
+  throw failed(platform, reply);
+}
+
+/**
+ * Auteur et date de publication de la vidéo d'un clip (`url`), l'auteur comparé au compte vérifié du clipper (`account` :
+ * son identifiant normalisé et, pour YouTube et Facebook, l'identifiant stable de sa chaîne ou de sa page) :
+ * - YouTube : videos?part=snippet (channelId comparé à la chaîne du compte, publishedAt) ;
+ * - Instagram : Business Discovery du compte vérifié, ses 50 dernières publications (une publication trouvée est la sienne ;
+ *   timestamp) ; introuvable si elle est plus ancienne, ou si le compte n'est pas professionnel ;
+ * - Facebook : nœud vidéo de la Graph API (from.id comparé à la page du compte, created_time) ;
+ * - TikTok : { status: "unsupported" }, aucune API utilisable pour ce contrôle. L'API Research, seule API TikTok branchée
+ *   ici, est réservée par TikTok à la recherche non commerciale : elle n'est pas appelée pour un contrôle de paiement.
+ * Sans identifiant de chaîne ou de page connu, l'auteur n'est pas comparé (owner : null). Lève PlatformError si l'API ne
+ * répond pas ou refuse la requête, PlatformNotConfigured si la plateforme n'a pas ses clés hors développement ;
+ * { status: "simulated" } seulement en développement et dans les tests.
+ */
+export async function fetchVideoInfo(platform: string, url: string, account: { handle: string; externalId: string | null }): Promise<VideoFacts> {
+  if (platform === "TikTok") return !platformConfigured(platform) && simulationAllowed() ? { status: "simulated" } : { status: "unsupported" };
+  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return { status: "simulated" };
+  const id = videoIdOf(platform, url);
+  if (!id) return { status: "not_found" };
+  const owner = (author: unknown) => (account.externalId && idText(author) ? author === account.externalId : null);
+  if (platform === "YouTube") {
+    const reply = await requestJson(`https://www.googleapis.com/youtube/v3/videos?${new URLSearchParams({ part: "snippet", id, key: env("YOUTUBE_API_KEY") })}`);
+    if (!reply.ok) throw failed(platform, reply);
+    const snippet = dig(reply.data, "items", 0, "snippet");
+    if (!snippet) return { status: "not_found" };
+    return { status: "found", owner: owner(dig(snippet, "channelId")), publishedAt: apiDate(dig(snippet, "publishedAt")) };
+  }
+  if (platform === "Instagram") {
+    const reply = await graphGet(env("INSTAGRAM_BUSINESS_ID"), { fields: `business_discovery.username(${account.handle}){media.limit(50){permalink,timestamp}}` }, env("INSTAGRAM_ACCESS_TOKEN"));
+    if (!reply.ok) {
+      if (igUnknown(reply)) return { status: "not_found" };
+      throw failed(platform, reply);
+    }
+    const post = igPost(reply, id);
+    return post ? { status: "found", owner: true, publishedAt: apiDate(dig(post, "timestamp")) } : { status: "not_found" };
+  }
+  if (platform === "Facebook") {
+    const reply = await graphGet(id, { fields: "from,created_time" }, env("FACEBOOK_ACCESS_TOKEN"));
+    if (!reply.ok) {
+      if (fbUnknown(reply)) return { status: "not_found" };
+      throw failed(platform, reply);
+    }
+    return { status: "found", owner: owner(dig(reply.data, "from", "id")), publishedAt: apiDate(dig(reply.data, "created_time")) };
   }
   throw new PlatformError(`Plateforme inconnue : ${platform}`);
 }

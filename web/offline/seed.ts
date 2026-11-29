@@ -8,7 +8,7 @@ import { DEMO_CONTENDERS, demoLastWeek } from "../../lib/server/demo-leaderboard
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../../lib/server/demo-referrals";
 import { demoThreads } from "../../lib/server/demo-messages";
 import { numberDocuments } from "../../lib/server/documents";
-import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
+import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
 import { DEFAULT_SETTINGS } from "../../lib/server/settings";
 import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTransaction, insertUser, newId, newRef, newSocialCode, type CampaignRow, type Store, type UserRow } from "./db";
@@ -57,7 +57,7 @@ export async function seed(): Promise<Store> {
   // en attente de vérification (code à coller dans sa bio). Les « @compte » des profils (handles) sont ceux-là.
   const social = (u: UserRow, platform: string, handle: string, verifiedDaysAgo: number | null) => db.social.push({
     id: newId(), userId: u.id, platform, handle, code: newSocialCode(db), status: verifiedDaysAgo === null ? "pending" : "verified",
-    verifiedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), checkedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo),
+    verifiedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), checkedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), externalId: null,
     createdAt: daysAgo(verifiedDaysAgo === null ? 0.2 : verifiedDaysAgo + 0.01),
   });
   social(yacine, "TikTok", "yacine.clips", 30); social(yacine, "Instagram", "yacine.clips", 12); social(yacine, "YouTube", "yacineclips", 12);
@@ -132,6 +132,8 @@ export async function seed(): Promise<Store> {
     insertPublication(db, {
       id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason ?? null, paid,
       approvedAt: p.status === "Validée" ? decidedAt : null, createdAt, likes: last?.likes ?? null, checkedAt: last?.at ?? null, riskScore: risk.score, riskFlags: risk.flags,
+      // Liens fictifs : propriété simulée (version autonome, toujours en mode simulé).
+      ownership: "simulated", ownershipNote: (ownershipDecision(p.platform, "", { status: "simulated" }, 0) as { note: string }).note, ownershipCheckedAt: createdAt,
     });
     for (const x of snaps) db.snapshots.push({ publicationId: id, day: x.day, views: x.views, likes: x.likes, recordedAt: x.at });
     const txId = newId();

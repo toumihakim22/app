@@ -48,6 +48,8 @@ export async function createCampaign(user: User, input: CampaignInput) {
       minPayout: input.minPayout, maxPayout: input.maxPayout, emoji: input.emoji,
       platforms: input.platforms, rules: input.rules, image, gradient: GRADIENTS[n % GRADIENTS.length],
       status: isAdmin ? "Active" : "En attente", commissionRate: isAdmin ? 0 : settings.commissionRate,
+      // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
+      startedAt: isAdmin ? new Date() : null,
     });
     if (isAdmin) {
       await notifyRole(tx, "clipper", "🎯", `Nouvelle campagne : ${title} (${input.rate} DA /1K).`, link.clipperCampaign(id));
@@ -158,6 +160,8 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     if (next === "Refusée") Object.assign(patch, { reviewNote: note, updatedAt: new Date() });
     if (isAdmin && c.status === "En attente" && next === "Active") {
       patch.reviewNote = null;
+      // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
+      patch.startedAt = c.startedAt ?? new Date();
       if (c.ownerId) {
         const cost = fundingCost(c.budget, c.commissionRate);
         const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, c.ownerId)).for("update");

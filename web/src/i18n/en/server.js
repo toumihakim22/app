@@ -128,6 +128,11 @@ Object.assign(I18N.en, {
   "Lien invalide": "Invalid link",
   "Clip introuvable": "Clip not found",
   "Le nombre de vues ne peut pas diminuer": "The view count cannot go down",
+  // Propriété de la vidéo d'un clip (contrôle à l'envoi, lib/server/rules.ts : ownershipDecision).
+  "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip": "The API didn't verify who owns this video: check that it comes from the clipper's verified account and was published after the campaign went live, then confirm it to approve this clip",
+  "La propriété de cette vidéo est déjà vérifiée": "Ownership of this video is already verified",
+  "Confirmez avoir vérifié la propriété de la vidéo": "Confirm that you checked who owns the video",
+  "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "Clip submitted before the ownership check: ownership to be checked by the team",
   "Relevé planifié désactivé : définissez CRON_SECRET": "Scheduled tracking disabled: set CRON_SECRET",
   "Ce clip a déjà été traité": "This clip has already been reviewed",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
@@ -216,6 +221,19 @@ I18N_RX.en.push(
   [/^Lien (.+) incomplet : collez le lien complet de la vidéo \(pas un lien court, de partage ou de profil\)$/, "Incomplete $1 link: paste the full link to the video (not a short, share or profile link)"],
   [/^Vérifiez d'abord votre compte (.+) \(Profil → Comptes sociaux\)$/, "First verify your $1 account (Profile → Social accounts)"],
   [/^Ce lien ne vient pas de votre compte (.+) vérifié \(@(.+)\)$/, "This link isn't from your verified $1 account (@$2)"],
+  [/^Cette vidéo n'a pas été publiée par votre compte (.+) vérifié \(@(.+)\)$/, "This video wasn't published by your verified $1 account (@$2)"],
+  [/^Cette vidéo a été publiée le (.+), avant la mise en ligne de la campagne le (.+) \(heure d'Alger\) : seules les vidéos publiées après sont acceptées$/, "This video was published on $1, before the campaign went live on $2 (Algiers time): only videos published afterwards are accepted"],
+  // Note du contrôle de propriété d'une vidéo (fiche d'examen d'un clip, admin).
+  [/^Mode simulé \(sans clés d'API (.+)\) : propriété non vérifiée$/, "Simulated mode (no $1 API keys): ownership not verified"],
+  [/^Clés d'API (.+) absentes : propriété à vérifier par l'équipe$/, "$1 API keys missing: ownership to be checked by the team"],
+  [/^API (.+) indisponible à l'envoi : propriété à vérifier par l'équipe$/, "$1 API unavailable at submission: ownership to be checked by the team"],
+  [/^Aucune API (.+) autorisée pour ce contrôle : propriété à vérifier par l'équipe$/, "No $1 API is authorized for this check: ownership to be checked by the team"],
+  [/^Vidéo introuvable par l'API (.+) : propriété à vérifier par l'équipe$/, "Video not found by the $1 API: ownership to be checked by the team"],
+  [/^L'API (.+) ne permet pas de comparer l'auteur de la vidéo au compte @(.+) : propriété à vérifier par l'équipe$/, "The $1 API can't compare the video's author with the account @$2: ownership to be checked by the team"],
+  [/^Date de publication non communiquée par l'API (.+) : propriété à vérifier par l'équipe$/, "Publication date not provided by the $1 API: ownership to be checked by the team"],
+  [/^Vérifiée par l'API (.+) : vidéo du compte @(.+), publiée le (.+) \(heure d'Alger\)$/, "Verified by the $1 API: video from the account @$2, published on $3 (Algiers time)"],
+  [/^Confirmée par (.+) après vérification manuelle \((.+)\)$/, "Confirmed by $1 after a manual check ($2)"],
+  [/^Confirmée par (.+) après vérification manuelle$/, "Confirmed by $1 after a manual check"],
   [/^Vous avez déjà un compte (.+) vérifié : retirez-le d'abord pour en changer$/, "You already have a verified $1 account: remove it first to change it"],
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "$1 account @$2 not found: check the username"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "Code $1 isn't in the bio of @$2: paste it, save, then try again"],
@@ -304,6 +322,7 @@ I18N_RX.en.push(
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "Your agency's verification badge has been removed: $1"],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "Settings changed by $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "$1 verified their $2 account @$3."],
+  [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "Ownership of the video “$1” confirmed by $2 (manual check)."],
   [/^(.+) a retiré son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "$1 removed their $2 account @$3."],
 
   // ---------- Libellés des opérations (transactions[].label) ----------

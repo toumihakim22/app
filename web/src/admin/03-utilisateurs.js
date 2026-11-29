@@ -261,7 +261,7 @@ function aUtilisateur() {
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
-    ${pubs.length ? admPubTable(publicationsTable(pubs, { actions: true, amountLabel: "Gain", tag: admRiskTag }), "xl") : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
+    ${pubs.length ? admPubTable(publicationsTable(pubs, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl") : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
     ${sectionHeader(t("Retraits"))}
     ${txs.length ? admTxList(txs) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
 }

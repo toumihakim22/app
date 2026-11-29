@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
 import { load, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
-import { weekClosedText, weekKey, weekNumber, weekStart } from "../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, weekClosedText, weekKey, weekNumber, weekStart } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
@@ -392,6 +392,80 @@ test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens
   const derby = (await state()).campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: derby.id, title: "Encore", links: [{ platform: "YouTube", url: "https://m.youtube.com/watch?v=legacyvid01&feature=share" }] }),
     { status: 400, data: { error: "Cette vidéo a déjà été soumise : https://m.youtube.com/watch?v=legacyvid01&feature=share" } });
+});
+
+test("ancienne copie du navigateur sans contrôle de propriété : clips à vérifier par l'équipe, ni validés, ni payés, ni classés avant confirmation", async () => {
+  type Pub = { id: string; title: string; status: string; views: number; paid: number; ownership?: string; ownershipNote?: string | null; ownershipCheckedAt?: string | null; ownershipToConfirm?: boolean };
+  await offlineApi.reset();
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const top = async () => (await state()).leaderboard.top.map((r: { userId: string }) => r.userId);
+  assert.ok((await top()).length >= 3);
+  // Copie d'avant le contrôle de propriété (comme une base d'avant la migration 0013) : ni mise en ligne des campagnes, ni
+  // propriété des clips, ni identifiant des comptes sociaux ; deux anciens clips de Yacine, l'un validé (gains en cours).
+  const store = JSON.parse(storage.get(STORAGE_KEY)!);
+  const model = store.publications.find((p: { status: string }) => p.status === "En attente");
+  const derby = store.campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
+  const yacine = store.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz");
+  const legacy = (id: string, title: string, key: string, extra: object) => ({
+    ...model, id, userId: yacine.id, campaignId: derby.id, title, platform: "YouTube", url: `https://youtu.be/${key}`, videoKey: `YouTube:${key}`, duplicateOf: null, batch: null, createdAt: Date.now() - 86_400_000, ...extra,
+  });
+  store.publications.push(
+    legacy("ancien1", "Ancien clip validé", "ancienvid01", { status: "Validée", views: 20_000, paid: 1_000, approvedAt: Date.now() - 3_600_000 }),
+    legacy("ancien2", "Ancien clip en attente", "ancienvid02", { status: "En attente", views: 20_000, paid: 0, approvedAt: null }),
+  );
+  for (const p of store.publications) for (const k of ["ownership", "ownershipNote", "ownershipCheckedAt"]) delete p[k];
+  for (const c of store.campaigns) delete c.startedAt;
+  for (const a of store.social) delete a.externalId;
+  storage.set(STORAGE_KEY, JSON.stringify(store));
+  let s = await state();
+  const adminName = s.me.name;
+  // Campagnes déjà en ligne (active, en pause, terminée) : mise en ligne à leur création ; jamais en ligne : aucune.
+  const created = new Map<string, number>(store.campaigns.map((c: { id: string; createdAt: number }) => [c.id, c.createdAt]));
+  assert.equal(s.campaigns.length, store.campaigns.length);
+  assert.ok(s.campaigns.some((c: { startedAt: string | null }) => c.startedAt === null) && s.campaigns.some((c: { startedAt: string | null }) => c.startedAt !== null));
+  for (const c of s.campaigns) assert.equal(c.startedAt, ["Active", "En pause", "Terminée"].includes(c.status) ? new Date(created.get(c.id)!).toISOString() : null, c.title);
+  // Tous les clips déjà enregistrés : vérification manuelle avec la note, validés compris ; plus aucun clipper classé.
+  assert.equal(s.publications.length, store.publications.length);
+  for (const p of s.publications as Pub[]) assert.deepEqual([p.ownership, p.ownershipNote, p.ownershipCheckedAt, p.ownershipToConfirm], ["manual", OWNERSHIP_LEGACY_NOTE, null, true], p.title);
+  assert.deepEqual(await top(), []);
+  const pub = async (id: string): Promise<Pub> => (await state()).publications.find((p: Pub) => p.id === id);
+
+  // Clip en attente : validation refusée sans confirmation de l'équipe, acceptée avec ; la confirmation est enregistrée.
+  assert.deepEqual(await call("POST", "/api/clips/ancien2/review", { approve: true }), { status: 400, data: { error: OWNERSHIP_UNCONFIRMED } });
+  assert.equal((await pub("ancien2")).status, "En attente");
+  assert.equal((await call("POST", "/api/clips/ancien2/review", { approve: true, confirmOwnership: true })).status, 200);
+  let p = await pub("ancien2");
+  assert.deepEqual([p.status, p.ownership, p.ownershipToConfirm, p.ownershipNote], ["Validée", "confirmed", false, `Confirmée par ${adminName} après vérification manuelle (${OWNERSHIP_LEGACY_NOTE})`]);
+  assert.ok(p.paid > 0 && p.ownershipCheckedAt);
+  // Clip validé avant le contrôle : nouvelles vues enregistrées, sans gain ni classement…
+  assert.equal((await call("POST", "/api/clips/ancien1/views", { views: 40_000 })).status, 200);
+  p = await pub("ancien1");
+  assert.deepEqual([p.views, p.paid], [40_000, 1_000]);
+  assert.deepEqual(await top(), []);
+  // … jusqu'à la confirmation : réservée à l'équipe, case cochée exigée, une seule fois ; ses vues sont ensuite payées.
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("POST", "/api/clips/ancien1/ownership", { confirm: true })).status, 403);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.deepEqual(await call("POST", "/api/clips/ancien1/ownership", {}), { status: 400, data: { error: "Confirmez avoir vérifié la propriété de la vidéo" } });
+  assert.deepEqual(await call("POST", "/api/clips/inconnu/ownership", { confirm: true }), { status: 404, data: { error: "Clip introuvable" } });
+  assert.equal((await call("POST", "/api/clips/ancien1/ownership", { confirm: true })).status, 200);
+  s = await state();
+  assert.equal(s.activity[0].text, `Propriété de la vidéo « Ancien clip validé » confirmée par ${adminName} (vérification manuelle).`);
+  assert.deepEqual(await call("POST", "/api/clips/ancien1/ownership", { confirm: true }), { status: 400, data: { error: "La propriété de cette vidéo est déjà vérifiée" } });
+  assert.deepEqual(await top(), [yacine.id]);
+  assert.equal((await call("POST", "/api/clips/ancien1/views", { views: 60_000 })).status, 200);
+  assert.ok((await pub("ancien1")).paid > 1_000);
+
+  // Nouveau clip : propriété simulée (version de démonstration, sans API), avec sa note ; contrôle invisible pour le clipper.
+  await login("yacine@clipboost.dz");
+  const sent = await call("POST", "/api/clips", { campaignId: derby.id, title: "Nouveau clip", links: [{ platform: "YouTube", url: "https://youtu.be/nouveauvid1" }] });
+  assert.equal(sent.status, 201);
+  const mine = (await state()).publications.find((x: Pub) => x.title === "Nouveau clip");
+  assert.deepEqual([mine.ownership, mine.ownershipNote, mine.ownershipToConfirm], [undefined, undefined, undefined]);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  p = await pub(mine.id);
+  assert.deepEqual([p.ownership, p.ownershipNote, p.ownershipToConfirm], ["simulated", "Mode simulé (sans clés d'API YouTube) : propriété non vérifiée", false]);
+  assert.ok(p.ownershipCheckedAt);
 });
 
 test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage plein : requête annulée", async () => {

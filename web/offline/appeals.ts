@@ -29,14 +29,14 @@ export function submitAppeal({ db }: Ctx, user: UserRow, publicationId: string, 
  * Décision de l'équipe, motif obligatoire. Accepté : le clip est validé comme à une validation normale (validateClip) ;
  * si c'est impossible, l'erreur est renvoyée et rien n'est enregistré (le recours reste en attente). Refusé : définitif.
  */
-export function reviewAppeal({ db }: Ctx, admin: UserRow, id: string, input: { approve: boolean; reason: string }) {
+export function reviewAppeal({ db }: Ctx, admin: UserRow, id: string, input: { approve: boolean; reason: string; confirmOwnership?: boolean }) {
   const a = db.appeals.find((x) => x.id === id);
   if (!a) throw notFound("Recours introuvable");
   if (a.status !== "En attente") throw badRequest("Ce recours a déjà été traité");
   const p = db.publications.find((x) => x.id === a.publicationId)!;
   const reason = input.reason.trim(), who = db.users.find((u) => u.id === a.userId)?.name ?? "";
   if (input.approve) {
-    const amount = validateClip(db, p, getSettings(db).holdDays);
+    const amount = validateClip(db, p, getSettings(db).holdDays, { admin, confirmOwnership: input.confirmOwnership });
     Object.assign(a, { status: "Acceptée", decisionNote: reason, decidedBy: admin.id, decidedAt: Date.now() } satisfies Partial<AppealRow>);
     notify(db, p.userId, "✅", `Recours accepté pour « ${p.title} » : le clip est validé. ${sentence(reason)}`, link.clip(p.id));
     logActivity(db, "✅", `Recours de ${who} sur « ${p.title} » accepté par ${admin.name} : clip validé (${fmt(amount)}).`);

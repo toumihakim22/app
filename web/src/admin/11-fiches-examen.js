@@ -168,8 +168,8 @@ function admClipPeople(p, c) {
 }
 
 // Fiche d'examen d'un clip : lien de la vidéo (ouvrir, copier), clipper (fiche), campagne (sa fiche), vues, seuil et
-// plafond, gain estimé ou crédité, risque de fraude et historique des vues, autres plateformes du même envoi, motif d'un
-// refus ; décision (valider, refuser).
+// plafond, gain estimé ou crédité, propriété de la vidéo, risque de fraude et historique des vues, autres plateformes du
+// même envoi, motif d'un refus ; décision (valider, refuser).
 function admClipSheet(m) {
   const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
   if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
@@ -231,7 +231,7 @@ function admClipSheet(m) {
 
   return modalShell({
     title: esc(p.title), description: `${platform} · ${esc(c.title)}`, size: "xl", footer,
-    body: `${linkBox}${status}${reason}${appealBox}${ended}${people}${payout}${admRiskPanel(p)}${batch}${rules}`,
+    body: `${linkBox}${status}${reason}${appealBox}${ended}${people}${payout}${admOwnershipPanel(p)}${admRiskPanel(p)}${batch}${rules}`,
   });
 }
 
@@ -277,6 +277,6 @@ function admAppealSheet(m) {
       <button type="button" data-action="adm-appeal-decide" data-id="${a.id}" data-value="approve" class="${btn("primary")}"${blocked ? ` disabled title="${esc(blocked)}"` : ""}>${icon("check")}${t("Accepter le recours")}</button>` : ""}`;
   return modalShell({
     title: t("Recours sur « {title} »", { title: `<bdi>${esc(p.title)}</bdi>` }), description: `${esc(u.name)} · ${esc(p.platform)} · ${esc(c.title)}`, size: "xl", footer,
-    body: `${admClipLinkBox(p)}${status}${decision}${admClipPeople(p, c)}${tiles}${refusal}${message}${proof}${admRiskPanel(p)}`,
+    body: `${admClipLinkBox(p)}${status}${decision}${admClipPeople(p, c)}${tiles}${refusal}${message}${proof}${admOwnershipPanel(p)}${admRiskPanel(p)}`,
   });
 }

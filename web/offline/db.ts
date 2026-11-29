@@ -4,7 +4,7 @@
 import type * as schema from "../../lib/server/db/schema";
 import { documentKindOf, numberDocuments } from "../../lib/server/documents";
 import { STARTER_LESSONS } from "../../lib/server/academy-lessons";
-import { referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/server/settings";
 import { seed } from "./seed";
 
@@ -12,9 +12,9 @@ import { seed } from "./seed";
 type Row<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? number | null : number };
 export type UserRow = Row<typeof schema.users.$inferSelect, "createdAt">;
 export type CodeRow = Row<typeof schema.emailCodes.$inferSelect, "createdAt" | "expiresAt">;
-export type CampaignRow = Row<typeof schema.campaigns.$inferSelect, "createdAt" | "updatedAt">;
+export type CampaignRow = Row<typeof schema.campaigns.$inferSelect, "createdAt" | "updatedAt" | "startedAt">;
 export type MemberRow = Row<typeof schema.campaignMembers.$inferSelect, "createdAt">;
-export type PubRow = Row<typeof schema.publications.$inferSelect, "createdAt" | "approvedAt" | "checkedAt">;
+export type PubRow = Row<typeof schema.publications.$inferSelect, "createdAt" | "approvedAt" | "checkedAt" | "ownershipCheckedAt">;
 export type TxRow = Row<typeof schema.transactions.$inferSelect, "createdAt" | "availableAt">;
 export type NotifRow = Row<typeof schema.notifications.$inferSelect, "createdAt">;
 export type ActivityRow = Row<typeof schema.activity.$inferSelect, "createdAt">;
@@ -127,6 +127,8 @@ function upgrade(s: Store): Store {
     c.image ??= null;
     c.reviewNote ??= null;
     c.updatedAt ??= c.createdAt;
+    // Base d'avant la mise en ligne datée (comme la migration 0013) : la création pour une campagne qui a été en ligne.
+    if (c.startedAt === undefined) c.startedAt = ["Active", "En pause", "Terminée"].includes(c.status) ? c.createdAt : null;
   }
   for (const t of s.transactions) {
     t.provider ??= null;
@@ -138,7 +140,10 @@ function upgrade(s: Store): Store {
     p.checkedAt ??= null;
     p.riskScore ??= 0;
     p.riskFlags ??= [];
+    // Base d'avant le contrôle de propriété (comme la migration 0013) : vérification manuelle par l'équipe, validés compris.
+    if (p.ownership === undefined) Object.assign(p, { ownership: "manual", ownershipNote: OWNERSHIP_LEGACY_NOTE, ownershipCheckedAt: null } satisfies Partial<PubRow>);
   }
+  for (const a of s.social) a.externalId ??= null;
   // Base d'avant la clé de vidéo (comme la migration 0012) : clé tirée du lien ; la même vidéo soumise sous plusieurs liens
   // garde son premier clip, les suivants deviennent des doublons (ni validés ni payés, signal « Vidéo déjà soumise »).
   if (s.publications.some((p) => p.videoKey === undefined)) {
@@ -299,16 +304,18 @@ export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" |
   return row;
 }
 
-type CampaignInsert = Omit<CampaignRow, "spent" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt"> & Partial<CampaignRow>;
+type CampaignInsert = Omit<CampaignRow, "spent" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt" | "startedAt"> & Partial<CampaignRow>;
+/** Campagne : mise en ligne (startedAt) à sa création si elle est en ligne, sauf valeur donnée. */
 export function insertCampaign(db: Store, v: CampaignInsert) {
-  const createdAt = v.createdAt ?? Date.now();
-  const row: CampaignRow = { spent: 0, commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, ...v };
+  const createdAt = v.createdAt ?? Date.now(), live = v.status === "Active" || v.status === "En pause" || v.status === "Terminée";
+  const row: CampaignRow = { spent: 0, commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, startedAt: live ? createdAt : null, ...v };
   db.campaigns.push(row);
   return row;
 }
 
 export function insertPublication(db: Store, v: Pick<PubRow, "id" | "userId" | "campaignId" | "title" | "platform" | "url"> & Partial<PubRow>) {
-  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, createdAt: Date.now(), ...v };
+  // Propriété « manual » par défaut, comme la colonne SQL : jamais présumée vérifiée.
+  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, ownership: "manual", ownershipNote: null, ownershipCheckedAt: null, createdAt: Date.now(), ...v };
   db.publications.push(row);
   return row;
 }

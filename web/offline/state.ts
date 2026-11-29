@@ -4,7 +4,7 @@ import { balances } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { PLATFORMS } from "../../lib/server/gradients";
-import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
+import { dailyGains, isTeamCampaign, messageThreads, ownershipPayable, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -134,14 +134,17 @@ export function stateFor(db: Store, user: UserRow) {
       id: c.id, ownerId: c.ownerId, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent,
       minPayout: c.minPayout, maxPayout: c.maxPayout, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
       emoji: c.emoji, gradient: c.gradient, platforms: c.platforms, rules: c.rules, image: c.image, reviewNote: c.reviewNote,
-      createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
+      createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), startedAt: c.startedAt === null ? null : new Date(c.startedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
     })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux et historique : pour l'admin seulement.
+    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe) : pour l'admin seulement.
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt === null ? null : new Date(p.checkedAt).toISOString(), status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf } : {}),
+      ...(isAdmin ? {
+        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
+        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt === null ? null : new Date(p.ownershipCheckedAt).toISOString(), ownershipToConfirm: !ownershipPayable(p.ownership, true),
+      } : {}),
     })),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,

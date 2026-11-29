@@ -132,6 +132,11 @@ Object.assign(I18N.ar, {
   "Lien invalide": "رابط غير صالح",
   "Clip introuvable": "المقطع غير موجود",
   "Le nombre de vues ne peut pas diminuer": "لا يمكن أن ينخفض عدد المشاهدات",
+  // Propriété de la vidéo d'un clip (contrôle à l'envoi, lib/server/rules.ts : ownershipDecision).
+  "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip": "لم تتحقق واجهة API من ملكية الفيديو: تأكّد أنه من الحساب الموثّق لصانع المقطع وأنه نُشر بعد إطلاق الحملة، ثم أكّد ذلك لقبول هذا المقطع",
+  "La propriété de cette vidéo est déjà vérifiée": "ملكية هذا الفيديو متحقَّق منها بالفعل",
+  "Confirmez avoir vérifié la propriété de la vidéo": "أكّد أنك تحققت من ملكية الفيديو",
+  "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "مقطع أُرسل قبل التحقق من الملكية: يتحقق الفريق من الملكية",
   "Relevé planifié désactivé : définissez CRON_SECRET": "الرصد المجدول معطَّل: عرِّف CRON_SECRET",
   "Ce clip a déjà été traité": "سبقت مراجعة هذا المقطع",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
@@ -224,6 +229,19 @@ I18N_RX.ar.push(
   // « @compte » isolé (U+2066…U+2069) : l'arobase reste devant l'identifiant dans une phrase en arabe.
   [/^Vérifiez d'abord votre compte (.+) \(Profil → Comptes sociaux\)$/, "وثّق أولًا حسابك على $1 (الملف الشخصي ← حسابات التواصل الاجتماعي)"],
   [/^Ce lien ne vient pas de votre compte (.+) vérifié \(@(.+)\)$/, "هذا الرابط ليس من حسابك الموثّق على $1 (⁦@$2⁩)"],
+  [/^Cette vidéo n'a pas été publiée par votre compte (.+) vérifié \(@(.+)\)$/, "لم يُنشر هذا الفيديو من حسابك الموثّق على $1 (⁦@$2⁩)"],
+  [/^Cette vidéo a été publiée le (.+), avant la mise en ligne de la campagne le (.+) \(heure d'Alger\) : seules les vidéos publiées après sont acceptées$/, "نُشر هذا الفيديو في ⁦$1⁩، قبل إطلاق الحملة في ⁦$2⁩ (بتوقيت الجزائر): تُقبل فقط الفيديوهات المنشورة بعده"],
+  // Note du contrôle de propriété d'une vidéo (fiche d'examen d'un clip, admin).
+  [/^Mode simulé \(sans clés d'API (.+)\) : propriété non vérifiée$/, "وضع المحاكاة (بدون مفاتيح API لـ $1): الملكية غير متحقَّق منها"],
+  [/^Clés d'API (.+) absentes : propriété à vérifier par l'équipe$/, "مفاتيح API لـ $1 غير موجودة: يتحقق الفريق من الملكية"],
+  [/^API (.+) indisponible à l'envoi : propriété à vérifier par l'équipe$/, "واجهة API لـ $1 غير متاحة عند الإرسال: يتحقق الفريق من الملكية"],
+  [/^Aucune API (.+) autorisée pour ce contrôle : propriété à vérifier par l'équipe$/, "لا توجد واجهة API مسموح بها من $1 لهذا التحقق: يتحقق الفريق من الملكية"],
+  [/^Vidéo introuvable par l'API (.+) : propriété à vérifier par l'équipe$/, "لم تعثر واجهة API لـ $1 على الفيديو: يتحقق الفريق من الملكية"],
+  [/^L'API (.+) ne permet pas de comparer l'auteur de la vidéo au compte @(.+) : propriété à vérifier par l'équipe$/, "لا تسمح واجهة API لـ $1 بمقارنة ناشر الفيديو بالحساب ⁦@$2⁩: يتحقق الفريق من الملكية"],
+  [/^Date de publication non communiquée par l'API (.+) : propriété à vérifier par l'équipe$/, "لم تُعطِ واجهة API لـ $1 تاريخ النشر: يتحقق الفريق من الملكية"],
+  [/^Vérifiée par l'API (.+) : vidéo du compte @(.+), publiée le (.+) \(heure d'Alger\)$/, "تحققت منها واجهة API لـ $1: فيديو من الحساب ⁦@$2⁩، نُشر في ⁦$3⁩ (بتوقيت الجزائر)"],
+  [/^Confirmée par (.+) après vérification manuelle \((.+)\)$/, "أكّدها $1 بعد تحقق يدوي ($2)"],
+  [/^Confirmée par (.+) après vérification manuelle$/, "أكّدها $1 بعد تحقق يدوي"],
   [/^Vous avez déjà un compte (.+) vérifié : retirez-le d'abord pour en changer$/, "لديك بالفعل حساب موثّق على $1: أزِله أولًا لتغييره"],
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "لم يُعثر على حساب $1 ⁦@$2⁩: تحقّق من اسم المستخدم"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "الرمز ⁦$1⁩ غير موجود في نبذة ⁦@$2⁩: الصقه واحفظ ثم أعد المحاولة"],
@@ -314,6 +332,7 @@ I18N_RX.ar.push(
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "سُحبت شارة التوثيق من وكالتك: $1"],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "تم تعديل الإعدادات بواسطة $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "وثّق $1 حسابه على $2 ⁦@$3⁩."],
+  [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "أكّد $2 ملكية الفيديو « $1 » (تحقق يدوي)."],
   [/^(.+) a retiré son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "أزال $1 حسابه على $2 ⁦@$3⁩."],
 
   // ---------- Libellés des opérations (transactions[].label) ----------

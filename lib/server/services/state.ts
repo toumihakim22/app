@@ -11,6 +11,7 @@ import { OAUTH_PROVIDERS } from "../validation";
 import { PLATFORMS } from "../gradients";
 import { documentNumbers } from "./documents";
 import { socialView } from "./social";
+import { isOwnershipPayable } from "./ownership";
 import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../rules";
 import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
@@ -161,13 +162,17 @@ export async function stateFor(user: User) {
       ...(isAdmin ? fullUser(u) : u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && (isAdmin || u.id === user.id) ? { socialAccounts: socialOf(u.id) } : {}),
     })),
-    campaigns: campaignRows.map((c) => ({ ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), clippers: clippersOf.get(c.id) ?? 0 })),
+    campaigns: campaignRows.map((c) => ({ ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0 })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux et historique : pour l'admin seulement.
+    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe avant
+    // validation ou paiement, isOwnershipPayable) : pour l'admin seulement.
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt?.toISOString() ?? null, status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf } : {}),
+      ...(isAdmin ? {
+        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
+        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt?.toISOString() ?? null, ownershipToConfirm: !isOwnershipPayable(p.ownership),
+      } : {}),
     })),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,

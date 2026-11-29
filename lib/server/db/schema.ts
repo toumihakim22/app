@@ -70,6 +70,12 @@ export const socialAccounts = pgTable("social_accounts", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   /** Dernière tentative de vérification (réussie ou non). */
   checkedAt: timestamp("checked_at", { withTimezone: true }),
+  /**
+   * Identifiant stable du compte chez la plateforme, pour reconnaître l'auteur d'une vidéo (contrôle de propriété des
+   * clips) : chaîne YouTube (« UC… »), page Facebook. Lu à la vérification ; null pour TikTok et Instagram, et pour un
+   * compte vérifié avant la migration 0013 (lu au premier clip, services/ownership.ts).
+   */
+  externalId: text("external_id"),
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("social_accounts_user_platform_idx").on(t.userId, t.platform),
@@ -136,6 +142,12 @@ export const campaigns = pgTable("campaigns", {
   image: text("image"),
   /** Motif du dernier refus par l'équipe (effacé quand l'agence relance la campagne). */
   reviewNote: text("review_note"),
+  /**
+   * Mise en ligne de la campagne (première approbation, ou création par l'équipe) : seules les vidéos publiées après sont
+   * acceptées (contrôle de propriété des clips). null tant qu'elle n'a jamais été en ligne ; pour une campagne en ligne
+   * avant la migration 0013, sa date de création (plus tôt que l'approbation : aucune vidéo valable n'est refusée).
+   */
+  startedAt: timestamp("started_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("campaigns_owner_idx").on(t.ownerId), index("campaigns_status_idx").on(t.status)]);
@@ -149,6 +161,13 @@ export const campaignMembers = pgTable("campaign_members", {
 }, (t) => [primaryKey({ columns: [t.campaignId, t.userId] })]);
 
 export type PublicationStatus = "En attente" | "Validée" | "Refusée";
+/**
+ * Propriété de la vidéo d'un clip, contrôlée à l'envoi par l'API de la plateforme (ownershipDecision, lib/server/rules.ts) :
+ * verified (l'API confirme le compte et la date), manual (l'API n'a pas pu le vérifier : l'équipe le vérifie et le confirme
+ * avant toute validation ou tout paiement), confirmed (confirmée à la main par l'équipe), simulated (mode simulé, sans clés
+ * d'API, en développement et dans les tests : rien n'a été vérifié).
+ */
+export type Ownership = "verified" | "manual" | "confirmed" | "simulated";
 
 export const publications = pgTable("publications", {
   id: id(),
@@ -183,6 +202,15 @@ export const publications = pgTable("publications", {
    * Un doublon n'est ni validé ni payé (signal de risque « Vidéo déjà soumise »). null pour tous les autres clips.
    */
   duplicateOf: text("duplicate_of"),
+  /**
+   * Propriété de la vidéo (Ownership) et sa trace : note expliquant le résultat (lue par l'équipe) et date du contrôle ou
+   * de la confirmation. Sans « verified » ni « confirmed », le clip n'est ni validé sans confirmation de l'équipe ni payé.
+   * Par défaut « manual » : un clip enregistré avant la migration 0013, ou par un chemin qui omet le contrôle, n'est jamais
+   * présumé vérifié.
+   */
+  ownership: text("ownership").$type<Ownership>().notNull().default("manual"),
+  ownershipNote: text("ownership_note"),
+  ownershipCheckedAt: timestamp("ownership_checked_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [
   index("publications_user_idx").on(t.userId), index("publications_campaign_idx").on(t.campaignId), uniqueIndex("publications_url_idx").on(t.url),

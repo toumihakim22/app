@@ -3,7 +3,7 @@
 // (closeWeek) : les 10 premiers reçoivent la prime de leur rang (réglage weeklyPrizes), payée par ClipBoost comme un gain
 // (rétention de holdDays jours). La clôture est lancée par le relevé des vues (trackViews) : aucune tâche planifiée en plus.
 // La dernière semaine clôturée est gardée dans job_runs (tâche « weekly »).
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
 import { logActivity, notify, type Tx } from "../events";
@@ -12,6 +12,7 @@ import { newId, newRef } from "../ids";
 import { link } from "../links";
 import { PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../rules";
 import { getSettings } from "../settings";
+import { payableOwnershipValues } from "./ownership";
 
 /** Nom de la tâche du classement dans job_runs : son bilan garde la dernière semaine clôturée (`week`). */
 export const WEEKLY_JOB = "weekly";
@@ -22,10 +23,13 @@ const P = schema.publications, V = schema.viewSnapshots, W = schema.weeklyAwards
 
 /**
  * Classement d'une semaine [start, end[ (weeklyRanking, lib/server/rules.ts) : pour chaque clip validé, son dernier relevé
- * avant le début et son dernier relevé avant la fin suffisent (weekGains) ; clippers suspendus exclus.
+ * avant le début et son dernier relevé avant la fin suffisent (weekGains) ; clippers suspendus exclus. Les primes sont un
+ * paiement : un doublon de vidéo (migration 0012) et un clip dont la propriété n'est ni vérifiée ni confirmée (migration
+ * 0013) ne comptent pas.
  */
 async function rankingOf(db: Tx, start: number, end: number, prizes: number[]) {
-  const clips = await db.select({ id: P.id, userId: P.userId, status: P.status }).from(P).where(eq(P.status, "Validée"));
+  const clips = await db.select({ id: P.id, userId: P.userId, status: P.status }).from(P)
+    .where(and(eq(P.status, "Validée"), isNull(P.duplicateOf), inArray(P.ownership, payableOwnershipValues())));
   if (!clips.length) return [];
   const lastBefore = (bound: number) => db.selectDistinctOn([V.publicationId], { publicationId: V.publicationId, views: V.views, at: V.recordedAt })
     .from(V).innerJoin(P, eq(P.id, V.publicationId)).where(and(eq(P.status, "Validée"), lt(V.recordedAt, new Date(bound)))).orderBy(V.publicationId, desc(V.recordedAt));

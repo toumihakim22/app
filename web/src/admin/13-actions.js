@@ -85,7 +85,13 @@ function handleAdminAction(action, el) {
     }
     case "adm-new-campaign": state.modal = { type: "new-campaign" }; return render();
     // Décisions sur un clip (tableaux et fiche) : la fiche est refermée après une décision réussie.
-    case "adm-validate": return act("POST", `/api/clips/${id}/review`, { approve: true }, t("Clip validé, gains crédités au clipper"), () => admPop(["adm-clip"], id));
+    // Propriété de la vidéo non vérifiée par l'API : l'équipe confirme d'abord l'avoir vérifiée (le serveur l'exige aussi).
+    case "adm-validate": {
+      const p = db.publications.find((x) => x.id === id);
+      if (p && p.ownershipToConfirm) return admOpen({ type: "adm-ownership", id, validate: true });
+      return act("POST", `/api/clips/${id}/review`, { approve: true }, t("Clip validé, gains crédités au clipper"), () => admPop(["adm-clip"], id));
+    }
+    case "adm-ownership": return admOpen({ type: "adm-ownership", id, validate: false });
     case "adm-reject": return admOpen({ type: "reject", id });
     case "adm-views": return admOpen({ type: "views", id });
     // Badge de vérification des agences.
@@ -170,6 +176,13 @@ function handleAdminSubmit(form, data) {
       toast(t("Export CSV téléchargé"));
     });
   }
+  // Propriété d'une vidéo vérifiée par l'équipe : validation du clip, ou clip déjà validé (vues supplémentaires de nouveau payées).
+  if (form === "adm-ownership") {
+    if (data.confirmOwnership !== "on") return admInvalid(form, "confirmOwnership", t("Cochez la case pour confirmer votre vérification."));
+    return m.validate
+      ? act("POST", `/api/clips/${m.id}/review`, { approve: true, confirmOwnership: true }, t("Clip validé, gains crédités au clipper"), () => admPop(["adm-ownership", "adm-clip"], m.id))
+      : act("POST", `/api/clips/${m.id}/ownership`, { confirm: true }, t("Propriété de la vidéo confirmée"), () => admPop(["adm-ownership"], m.id));
+  }
   if (form === "adm-reject") {
     return act("POST", `/api/clips/${m.id}/review`, { approve: false, reason: data.reason }, t("Clip refusé, le clipper est notifié"), () => admPop(["reject", "adm-clip"], m.id));
   }
@@ -186,7 +199,10 @@ function handleAdminSubmit(form, data) {
   if (form === "adm-appeal-decide") {
     const reason = String(data.reason || "").trim(), approve = m.decision === "approve";
     if (reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif de votre décision (3 caractères minimum)."));
-    return act("POST", `/api/appeals/${encodeURIComponent(m.id)}/review`, { approve, reason },
+    // Propriété de la vidéo non vérifiée par l'API : case cochée obligatoire (le serveur l'exige aussi).
+    const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId), confirm = approve && !!(p && p.ownershipToConfirm);
+    if (confirm && data.confirmOwnership !== "on") return admInvalid(form, "confirmOwnership", t("Cochez la case pour confirmer votre vérification."));
+    return act("POST", `/api/appeals/${encodeURIComponent(m.id)}/review`, { approve, reason, ...(confirm ? { confirmOwnership: true } : {}) },
       approve ? t("Recours accepté : clip validé, le clipper est prévenu") : t("Recours refusé, le clipper est prévenu"), () => admPop(["adm-appeal-decide", "adm-proof", "adm-appeal"], m.id));
   }
   // Refus d'une campagne : motif obligatoire (3 à 300 caractères), transmis à l'agence.

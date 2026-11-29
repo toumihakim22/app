@@ -79,6 +79,6 @@ function aApercu() {
       ${acts.length ? card(activity, "flex flex-col p-5") : ""}
     </div>
     ${sectionHeader(t("Clips en attente"), pubs.length ? "#/admin/moderation" : "")}
-    ${pubs.length ? admPubTable(publicationsTable(pubs.slice(0, 3), { showUser: true, actions: true, tag: admRiskTag }))
+    ${pubs.length ? admPubTable(publicationsTable(pubs.slice(0, 3), { showUser: true, actions: true, tag: admClipTags }))
       : emptyState("check", t("Aucun clip en attente"), t("Les nouveaux clips soumis par les clippers apparaîtront ici."))}`;
 }

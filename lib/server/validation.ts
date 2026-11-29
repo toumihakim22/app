@@ -102,10 +102,16 @@ export const clipSchema = z.object({
     .refine((l) => new Set(l.map((x) => x.platform)).size === l.length, "Un seul lien par plateforme")
     .refine((l) => new Set(l.map((x) => x.url.trim())).size === l.length, "Le même lien est indiqué deux fois"),
 });
+/**
+ * Décision de l'équipe sur un clip. Validation d'un clip dont la propriété de la vidéo n'a pas été vérifiée par l'API :
+ * confirmOwnership (l'équipe l'a vérifiée elle-même), sinon le serveur refuse la validation (validateClip).
+ */
 export const reviewClipSchema = z.discriminatedUnion("approve", [
-  z.object({ approve: z.literal(true) }),
+  z.object({ approve: z.literal(true), confirmOwnership: z.boolean().optional() }),
   z.object({ approve: z.literal(false), reason: text("Motif", 200) }),
 ]);
+/** Propriété de la vidéo d'un clip confirmée à la main par l'équipe (clip validé avant le contrôle de propriété). */
+export const ownershipSchema = z.object({ confirm: z.literal(true, { error: "Confirmez avoir vérifié la propriété de la vidéo" }) });
 /**
  * Recours d'un clipper contre le refus d'un clip : son explication (20 à 1 000 caractères) et une preuve obligatoire,
  * une capture d'écran envoyée en data URL JPEG, PNG ou WebP (réduite dans le navigateur, sans recadrage).
@@ -116,9 +122,13 @@ export const appealSchema = z.object({
   proof: z.string({ error: "Ajoutez une capture d'écran comme preuve" }).min(1, "Ajoutez une capture d'écran comme preuve")
     .max(MAX_IMAGE_CHARS, "Image trop lourde (1,5 Mo maximum)").refine((v) => IMAGE_DATA_URL.test(v), "Image invalide (JPEG, PNG ou WebP)"),
 });
-/** Décision de l'équipe sur un recours : acceptation (le clip est validé) ou refus, motif obligatoire dans les deux cas. */
+/**
+ * Décision de l'équipe sur un recours : acceptation (le clip est validé) ou refus, motif obligatoire dans les deux cas.
+ * confirmOwnership : comme pour une validation (reviewClipSchema).
+ */
 export const reviewAppealSchema = z.object({
   approve: z.boolean({ error: "Indiquez votre décision" }),
+  confirmOwnership: z.boolean().optional(),
   reason: z.string({ error: "Motif manquant" }).trim()
     .min(3, "Indiquez le motif de votre décision (3 caractères minimum)").max(300, "Motif trop long (300 caractères maximum)"),
 });

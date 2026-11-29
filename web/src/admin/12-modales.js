@@ -64,6 +64,17 @@ function adminModal() {
   if (m.type === "adm-camp") return admCampSheet(m);
   if (m.type === "adm-export") return admExportModal(m);
   if (m.type === "adm-clip") return admClipSheet(m);
+  // Propriété d'une vidéo que l'API n'a pas vérifiée : confirmée par l'équipe à la validation du clip (validate), ou pour
+  // un clip déjà validé. Le serveur refuse sans cette confirmation (validateClip, confirmClipOwnership).
+  if (m.type === "adm-ownership") {
+    const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
+    if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+    return modalShell({
+      title: m.validate ? t("Valider le clip") : t("Confirmer la propriété de la vidéo"), description: `${admQuoted(p.title)} · ${esc(admUser(p.userId).name)}`, form: "adm-ownership",
+      body: admOwnershipCheck(p, c),
+      footer: `${cancel()}<button type="submit" class="${btn("primary")}">${icon("check")}${m.validate ? t("Confirmer et valider") : t("Confirmer la propriété")}</button>`,
+    });
+  }
   if (m.type === "adm-appeal") return admAppealSheet(m);
   // Preuve d'un recours en grand (image entière, proportions gardées).
   if (m.type === "adm-proof") {
@@ -79,7 +90,7 @@ function adminModal() {
   if (m.type === "adm-appeal-decide") {
     const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId), c = p && campaignById(p.campaign);
     if (!a || !p || !c) return admGone(t("Recours introuvable"), t("Ce recours n'existe plus."));
-    const approve = m.decision === "approve", { est, blocked } = admAppealCheck(p, c);
+    const approve = m.decision === "approve", { est, blocked } = admAppealCheck(p, c), ownership = approve && !blocked && p.ownershipToConfirm;
     const note = approve
       ? blocked ? alertBox("warning", esc(blocked))
         : alertBox("info", est ? t("Le clip passe en « Validée » et {amount} sont crédités au clipper, comme pour une validation normale.", { amount: `<strong class="font-semibold">${da(est)}</strong>` })
@@ -90,7 +101,7 @@ function adminModal() {
       body: `${admReasonField("adm-appeal-reason", t("Motif de la décision"), 300, true,
           approve ? t("Ex. Licence de la musique vérifiée : le son est libre de droits.") : t("Ex. La capture ne montre pas la licence du son utilisé."),
           t("Entre 3 et 300 caractères. Le clipper le lit dans sa notification."))}
-        <div class="mt-5">${note}</div>`,
+        <div class="mt-5">${note}</div>${ownership ? `<div class="mt-5">${admOwnershipCheck(p, c)}</div>` : ""}`,
       footer: `${cancel()}<button type="submit" class="${btn(approve ? "primary" : "danger")}"${approve && blocked ? " disabled" : ""}>${approve ? `${icon("check")}${t("Accepter et valider le clip")}` : t("Refuser le recours")}</button>`,
     });
   }

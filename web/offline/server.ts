@@ -4,7 +4,7 @@
 import { z, ZodError, type ZodType } from "zod";
 import {
   amountSchema, appealSchema, approveSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
-  loginSchema, membershipSchema, oauthDemoSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, settingsSchema, signupSchema, simulatePaymentSchema,
+  loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
 } from "../../lib/server/validation";
 import { csvFilename } from "../../lib/server/documents";
@@ -198,6 +198,15 @@ const routes: Record<string, Record<string, Handler>> = {
     POST: (req) => {
       const admin = svc.requireUser(req.db, "admin");
       svc.reviewClip(req, admin, req.params.id, body(req, reviewClipSchema));
+      return ok();
+    },
+  },
+  // Propriété de la vidéo d'un clip confirmée à la main par l'équipe (clip validé avant le contrôle de propriété).
+  "/api/clips/:id/ownership": {
+    POST: (req) => {
+      const admin = svc.requireUser(req.db, "admin");
+      body(req, ownershipSchema);
+      svc.confirmClipOwnership(req, admin, req.params.id);
       return ok();
     },
   },

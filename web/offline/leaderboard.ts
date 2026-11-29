@@ -2,7 +2,7 @@
 // mêmes textes, mêmes effets). Sans tâche planifiée, les semaines terminées sont clôturées par GET /api/state (runDueJobs,
 // tracking.ts) et à chaque relevé des vues.
 import { link } from "../../lib/server/links";
-import { PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../../lib/server/rules";
+import { ownershipPayable, PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../../lib/server/rules";
 import { badRequest, getSettings, insertTransaction, logActivity, newId, newRef, notify, type Store, type UserRow, type WeeklyAwardRow } from "./db";
 import type { Ctx } from "./services";
 
@@ -10,9 +10,12 @@ import type { Ctx } from "./services";
 export const WEEKLY_JOB = "weekly";
 const HISTORY_WEEKS = 12;
 
-/** Classement d'une semaine [start, end[ : relevés des clips validés (weekGains), clippers suspendus exclus. */
+/**
+ * Classement d'une semaine [start, end[ : relevés des clips validés (weekGains), clippers suspendus exclus ; ni doublon de
+ * vidéo, ni clip dont la propriété n'est ni vérifiée ni confirmée (les primes sont un paiement).
+ */
 function rankingOf(db: Store, start: number, end: number, prizes: number[]) {
-  const clips = db.publications.filter((p) => p.status === "Validée");
+  const clips = db.publications.filter((p) => p.status === "Validée" && !p.duplicateOf && ownershipPayable(p.ownership, true));
   const ids = new Set(clips.map((p) => p.id));
   const gains = weekGains(db.snapshots.filter((x) => ids.has(x.publicationId)).map((x) => ({ publicationId: x.publicationId, views: x.views, at: x.recordedAt })), start, end);
   return weeklyRanking(clips, gains, db.users.filter((u) => u.role === "clipper"), prizes);

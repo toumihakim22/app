@@ -5,6 +5,7 @@ import {
   RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
+  algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
 } from "../lib/server/rules";
 import { BRAND_NAME } from "../lib/brand";
 
@@ -332,4 +333,48 @@ test("parrainage : codes, parrain accepté, décision de la prime et textes", ()
   assert.equal(referralLabel("Karim Belkacem"), "Parrainage · premier retrait de Karim Belkacem");
   assert.equal(referralNotice("Karim Belkacem", 1000), "Karim Belkacem a fait son premier retrait : +1 000 DA de parrainage");
   assert.equal(referralRefusedText("Yacine Benali", "Lina Mansouri", "suspended"), "Prime de parrainage non versée : Yacine Benali, parrain de Lina Mansouri, est suspendu.");
+});
+
+test("propriété de la vidéo d'un clip : refus, vérifiée, vérification manuelle, simulée, et propriétés payables", () => {
+  // Campagne mise en ligne le 10/03/2026 à 09:00, heure d'Alger (08:00 UTC).
+  const start = Date.parse("2026-03-10T08:00:00Z"), after = Date.parse("2026-03-12T17:30:00Z"), before = Date.parse("2026-03-09T23:15:00Z");
+  assert.equal(algiersDateTime(start), "10/03/2026 09:00");
+  // Minuit passé à Alger, pas encore en UTC : le jour d'Alger.
+  assert.equal(algiersDateTime(before), "10/03/2026 00:15");
+  const found = (owner: boolean | null, publishedAt: number | null) => ({ status: "found" as const, owner, publishedAt });
+  // Vidéo d'un autre compte : refusée, même si sa date est acceptable ou inconnue.
+  for (const at of [after, before, null]) {
+    assert.deepEqual(ownershipDecision("YouTube", "yacineclips", found(false, at), start), { refuse: "Cette vidéo n'a pas été publiée par votre compte YouTube vérifié (@yacineclips)" });
+  }
+  // Publiée avant la mise en ligne de la campagne : refusée, que l'auteur soit confirmé ou inconnu ; à l'heure exacte : acceptée.
+  for (const owner of [true, null]) {
+    assert.deepEqual(ownershipDecision("Facebook", "dzsketchs", found(owner, before), start), {
+      refuse: "Cette vidéo a été publiée le 10/03/2026 00:15, avant la mise en ligne de la campagne le 10/03/2026 09:00 (heure d'Alger) : seules les vidéos publiées après sont acceptées",
+    });
+  }
+  assert.deepEqual(ownershipDecision("YouTube", "yacineclips", found(true, start), start), { ownership: "verified", note: "Vérifiée par l'API YouTube : vidéo du compte @yacineclips, publiée le 10/03/2026 09:00 (heure d'Alger)" });
+  assert.deepEqual(ownershipDecision("Instagram", "amira.style", found(true, after), start), { ownership: "verified", note: "Vérifiée par l'API Instagram : vidéo du compte @amira.style, publiée le 12/03/2026 18:30 (heure d'Alger)" });
+  // Réponse incomplète : jamais vérifiée, vérification manuelle avec la raison.
+  assert.deepEqual(ownershipDecision("Facebook", "dzsketchs", found(null, after), start), { ownership: "manual", note: "L'API Facebook ne permet pas de comparer l'auteur de la vidéo au compte @dzsketchs : propriété à vérifier par l'équipe" });
+  assert.deepEqual(ownershipDecision("YouTube", "yacineclips", found(true, null), start), { ownership: "manual", note: "Date de publication non communiquée par l'API YouTube : propriété à vérifier par l'équipe" });
+  const manual = (status: "unconfigured" | "failed" | "unsupported" | "not_found") => ownershipDecision("TikTok", "yacine.clips", { status }, start);
+  assert.deepEqual(manual("unconfigured"), { ownership: "manual", note: "Clés d'API TikTok absentes : propriété à vérifier par l'équipe" });
+  assert.deepEqual(manual("failed"), { ownership: "manual", note: "API TikTok indisponible à l'envoi : propriété à vérifier par l'équipe" });
+  assert.deepEqual(manual("unsupported"), { ownership: "manual", note: "Aucune API TikTok autorisée pour ce contrôle : propriété à vérifier par l'équipe" });
+  assert.deepEqual(manual("not_found"), { ownership: "manual", note: "Vidéo introuvable par l'API TikTok : propriété à vérifier par l'équipe" });
+  assert.deepEqual(ownershipDecision("YouTube", "yacineclips", { status: "simulated" }, start), { ownership: "simulated", note: "Mode simulé (sans clés d'API YouTube) : propriété non vérifiée" });
+  // Payable : vérifiée ou confirmée ; simulée seulement en mode simulé ; jamais à vérifier (ni une valeur inconnue).
+  assert.deepEqual(payableOwnerships(false), ["verified", "confirmed"]);
+  assert.deepEqual(payableOwnerships(true), ["verified", "confirmed", "simulated"]);
+  for (const [ownership, prod, sim] of [["verified", true, true], ["confirmed", true, true], ["simulated", false, true], ["manual", false, false], ["", false, false]] as const) {
+    assert.equal(ownershipPayable(ownership, false), prod, ownership);
+    assert.equal(ownershipPayable(ownership, true), sim, ownership);
+  }
+  // Trace de la confirmation par l'équipe : la raison de la vérification manuelle est gardée.
+  assert.equal(ownershipConfirmedNote("Samia Admin", "Vidéo introuvable par l'API Facebook : propriété à vérifier par l'équipe"),
+    "Confirmée par Samia Admin après vérification manuelle (Vidéo introuvable par l'API Facebook : propriété à vérifier par l'équipe)");
+  assert.equal(ownershipConfirmedNote("Samia Admin", null), "Confirmée par Samia Admin après vérification manuelle");
+  assert.equal(ownershipConfirmedText("Derby en 30 s", "Samia Admin"), "Propriété de la vidéo « Derby en 30 s » confirmée par Samia Admin (vérification manuelle).");
+  assert.match(OWNERSHIP_UNCONFIRMED, /confirmez-le pour valider ce clip$/);
+  assert.equal(OWNERSHIP_LEGACY_NOTE, "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe");
 });

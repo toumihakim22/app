@@ -61,7 +61,7 @@ export async function addSocialAccount(user: User, input: { platform: string; ha
       const [mine] = await tx.select().from(S).where(and(eq(S.userId, user.id), eq(S.platform, input.platform)));
       if (mine?.status === "verified") throw badRequest(`Vous avez déjà un compte ${input.platform} vérifié : retirez-le d'abord pour en changer`);
       if (mine) {
-        await tx.update(S).set({ handle, checkedAt: null }).where(eq(S.id, mine.id));
+        await tx.update(S).set({ handle, checkedAt: null, externalId: null }).where(eq(S.id, mine.id));
         return { id: mine.id, code: mine.code };
       }
       const id = newId(), code = await freeCode(tx);
@@ -76,7 +76,8 @@ export async function addSocialAccount(user: User, input: { platform: string; ha
 
 /**
  * Vérification : la bio du compte doit contenir son code (casse indifférente). Chaque tentative est datée (checkedAt).
- * Réussie, le compte est vérifié et devient le « @compte » de la plateforme dans le profil du clipper (users.handles).
+ * Réussie, le compte est vérifié et devient le « @compte » de la plateforme dans le profil du clipper (users.handles) ;
+ * l'identifiant stable de sa chaîne YouTube ou de sa page Facebook est gardé (externalId : auteur des vidéos de ses clips).
  * Renvoie simulated : true quand la plateforme n'a pas d'identifiants, en développement et dans les tests seulement (aucun
  * appel, vérification accordée). Ailleurs, une plateforme sans identifiants refuse la vérification (503, compte en attente),
  * comme une API en panne (502) : aucune erreur, aucun délai dépassé, aucune réponse invalide ne vaut une réussite.
@@ -108,7 +109,8 @@ export async function verifySocialAccount(user: User, id: string) {
       const [me] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id)).for("update");
       const now = new Date();
       // Seulement si le compte n'a pas changé pendant l'appel à la plateforme (identifiant remplacé, compte retiré).
-      const done = await tx.update(S).set({ status: "verified", verifiedAt: now, checkedAt: now })
+      const externalId = bio.status === "found" ? bio.externalId ?? null : null;
+      const done = await tx.update(S).set({ status: "verified", verifiedAt: now, checkedAt: now, externalId })
         .where(and(eq(S.id, a.id), eq(S.handle, a.handle), eq(S.status, "pending"))).returning({ id: S.id });
       if (!done.length) throw badRequest(CHANGED);
       await tx.update(schema.users).set({ handles: { ...me.handles, [handleKey(a.platform)]: `@${a.handle}` } }).where(eq(schema.users.id, me.id));

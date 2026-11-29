@@ -1,6 +1,7 @@
 // Règles métier pures (sans base de données), partagées par l'API et les tests.
 import { PLATFORM_HOSTS } from "./gradients";
 import { BRAND_NAME } from "../brand";
+import type { Ownership } from "./db/schema";
 
 export type PayoutCampaign = { rate: number; minPayout: number; maxPayout: number };
 
@@ -182,6 +183,71 @@ export function videoKeyOf(platform: string, url: string): string | null {
   const id = videoIdOf(platform, url);
   return id ? `${platform}:${id}` : null;
 }
+
+// ---------- Propriété de la vidéo d'un clip : contrôlée à l'envoi par l'API de la plateforme ----------
+
+/**
+ * Ce que l'API d'une plateforme dit de la vidéo d'un clip (fetchVideoInfo, lib/server/platforms.ts), ou pourquoi elle ne dit
+ * rien : simulée (développement et tests, sans clés), clés absentes, API en erreur, aucune API autorisée pour ce contrôle,
+ * vidéo introuvable ; ou trouvée, avec son auteur comparé au compte vérifié du clipper (owner : null quand l'API ne permet
+ * pas la comparaison) et sa date de publication (ms, null si l'API ne la donne pas).
+ */
+export type VideoFacts =
+  | { status: "simulated" | "unconfigured" | "failed" | "unsupported" | "not_found" }
+  | { status: "found"; owner: boolean | null; publishedAt: number | null };
+
+/** Résultat du contrôle : clip refusé (message pour le clipper), ou propriété enregistrée avec sa trace (note pour l'équipe). */
+export type OwnershipCheck = { refuse: string } | { ownership: Ownership; note: string };
+
+/** Note des clips enregistrés avant le contrôle de propriété (migration 0013 ; même texte en SQL). */
+export const OWNERSHIP_LEGACY_NOTE = "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe";
+/** Validation refusée tant que l'équipe n'a pas confirmé la propriété d'une vidéo que l'API n'a pas vérifiée. */
+export const OWNERSHIP_UNCONFIRMED = "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip";
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** Date et heure d'Alger, « 15/03/2026 09:12 » (textes du contrôle de propriété). */
+export function algiersDateTime(at: number) {
+  const d = new Date(at + ALGIERS_OFFSET_MS);
+  return `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
+
+const TO_CHECK = "propriété à vérifier par l'équipe";
+
+/**
+ * Décision sur la propriété de la vidéo d'un clip, à son envoi. Refusée : vidéo publiée par un autre compte que le compte
+ * vérifié du clipper sur la plateforme (`handle`), ou publiée avant la mise en ligne de la campagne (`startedAt`, ms).
+ * Vérifiée : l'API confirme les deux. Sans réponse complète de l'API, rien n'est présumé : vérification manuelle par
+ * l'équipe (« manual »), avec la raison dans la note ; simulée en développement et dans les tests (« simulated »).
+ */
+export function ownershipDecision(platform: string, handle: string, facts: VideoFacts, startedAt: number): OwnershipCheck {
+  switch (facts.status) {
+    case "simulated": return { ownership: "simulated", note: `Mode simulé (sans clés d'API ${platform}) : propriété non vérifiée` };
+    case "unconfigured": return { ownership: "manual", note: `Clés d'API ${platform} absentes : ${TO_CHECK}` };
+    case "failed": return { ownership: "manual", note: `API ${platform} indisponible à l'envoi : ${TO_CHECK}` };
+    case "unsupported": return { ownership: "manual", note: `Aucune API ${platform} autorisée pour ce contrôle : ${TO_CHECK}` };
+    case "not_found": return { ownership: "manual", note: `Vidéo introuvable par l'API ${platform} : ${TO_CHECK}` };
+  }
+  if (facts.owner === false) return { refuse: `Cette vidéo n'a pas été publiée par votre compte ${platform} vérifié (@${handle})` };
+  if (facts.publishedAt !== null && facts.publishedAt < startedAt) {
+    return { refuse: `Cette vidéo a été publiée le ${algiersDateTime(facts.publishedAt)}, avant la mise en ligne de la campagne le ${algiersDateTime(startedAt)} (heure d'Alger) : seules les vidéos publiées après sont acceptées` };
+  }
+  if (facts.owner === null) return { ownership: "manual", note: `L'API ${platform} ne permet pas de comparer l'auteur de la vidéo au compte @${handle} : ${TO_CHECK}` };
+  if (facts.publishedAt === null) return { ownership: "manual", note: `Date de publication non communiquée par l'API ${platform} : ${TO_CHECK}` };
+  return { ownership: "verified", note: `Vérifiée par l'API ${platform} : vidéo du compte @${handle}, publiée le ${algiersDateTime(facts.publishedAt)} (heure d'Alger)` };
+}
+
+/**
+ * Propriétés qui permettent de valider sans confirmation et de payer un clip (vues supplémentaires, classement) : vérifiée
+ * par l'API ou confirmée par l'équipe ; simulée seulement en mode simulé (`simulation` : simulationAllowed() sur le serveur,
+ * toujours vrai dans la version autonome).
+ */
+export const payableOwnerships = (simulation: boolean): Ownership[] => (simulation ? ["verified", "confirmed", "simulated"] : ["verified", "confirmed"]);
+export const ownershipPayable = (ownership: string, simulation: boolean) => (payableOwnerships(simulation) as string[]).includes(ownership);
+
+/** Trace d'une propriété confirmée à la main par l'équipe : la raison de la vérification manuelle (note précédente) est gardée. */
+export const ownershipConfirmedNote = (adminName: string, previous: string | null) => `Confirmée par ${adminName} après vérification manuelle${previous ? ` (${previous})` : ""}`;
+/** Journal d'activité : propriété confirmée par l'équipe. */
+export const ownershipConfirmedText = (title: string, adminName: string) => `Propriété de la vidéo « ${title} » confirmée par ${adminName} (vérification manuelle).`;
 
 // ---------- Relevé des vues : historique jour par jour, score de risque de fraude, mode simulé ----------
 
