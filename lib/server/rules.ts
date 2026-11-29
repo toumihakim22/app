@@ -676,26 +676,54 @@ export function normalizeReferralCode(value: unknown): string | null {
 export const referralFirstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 /**
- * Parrain retenu à l'inscription d'un clipper : un clipper actif, autre que le compte inscrit. Sinon null : un code
- * inconnu ou refusé n'empêche jamais l'inscription, il est simplement ignoré.
+ * Boîte mail d'une adresse, pour reconnaître deux comptes d'une même personne : en minuscules, sans la sous-adresse
+ * « +étiquette » (acceptée par la plupart des messageries) ; pour Gmail, sans les points, que Gmail ignore
+ * (googlemail.com est gmail.com). « Y.acine+2@Gmail.com » et « yacine@gmail.com » sont la même boîte.
  */
-export function acceptedReferrer<U extends { id: string; role: string; status: string }>(referrer: U | null | undefined, signup: { id: string; role: string }): U | null {
+export function mailboxKey(email: string) {
+  const value = email.trim().toLowerCase(), at = value.lastIndexOf("@");
+  if (at < 0) return value;
+  let local = value.slice(0, at).split("+")[0], domain = value.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
+/**
+ * Parrain retenu à l'inscription d'un clipper : un clipper actif, autre que le compte inscrit, et qui n'a pas la même
+ * boîte mail (mailboxKey : un second compte de la même personne). Sinon null : un code inconnu ou refusé n'empêche
+ * jamais l'inscription, il est simplement ignoré.
+ */
+export function acceptedReferrer<U extends { id: string; role: string; status: string; email: string }>(referrer: U | null | undefined, signup: { id: string; role: string; email: string }): U | null {
   if (!referrer || signup.role !== "clipper" || referrer.role !== "clipper" || referrer.status !== "Actif" || referrer.id === signup.id) return null;
+  if (mailboxKey(referrer.email) === mailboxKey(signup.email)) return null;
   return referrer;
 }
 
 /** Compte de retrait comparé sans espaces, tirets ni points, et sans tenir compte des majuscules (« 0021234567 clé 89 »). */
 export const payoutKey = (account: string | null | undefined) => (account ?? "").toLowerCase().replace(/[\s.\-_/]+/g, "");
 
+/** Raison d'une prime de parrainage non versée (referralDecision). */
+export type ReferralRefusal = "suspended" | "referee-suspended" | "same-account" | "same-email" | "risky-clips";
+
 /**
- * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), « suspended » (parrain
- * suspendu) ou « same-account » (le filleul retire vers le même compte que son parrain : même personne probable).
- * Les cas sans prime du tout (pas de parrain, retrait qui n'est pas le premier, prime déjà versée) sont écartés avant.
+ * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), sinon la raison du
+ * refus : parrain suspendu (« suspended ») ou filleul suspendu (« referee-suspended ») ; même personne probable, quand le
+ * filleul retire vers le même compte que son parrain (« same-account ») ou a la même boîte mail (« same-email »,
+ * mailboxKey) ; filleul dont des clips validés sont à risque élevé (`riskyClips` de withdrawalRisks : vues suspectes,
+ * « risky-clips »), même si l'équipe a accepté ce risque pour payer le retrait. Les cas sans prime du tout (pas de
+ * parrain, retrait qui n'est pas le premier, prime déjà traitée) sont écartés avant.
  */
-export function referralDecision(referrer: { status: string; payoutAccount: string | null }, referee: { payoutAccount: string | null }): "pay" | "suspended" | "same-account" {
+export function referralDecision(
+  referrer: { status: string; payoutAccount: string | null; email: string },
+  referee: { status: string; payoutAccount: string | null; email: string; riskyClips: number },
+): "pay" | ReferralRefusal {
   if (referrer.status !== "Actif") return "suspended";
+  if (referee.status !== "Actif") return "referee-suspended";
   const a = payoutKey(referee.payoutAccount);
   if (a && a === payoutKey(referrer.payoutAccount)) return "same-account";
+  if (mailboxKey(referee.email) === mailboxKey(referrer.email)) return "same-email";
+  if (referee.riskyClips > 0) return "risky-clips";
   return "pay";
 }
 
@@ -705,7 +733,10 @@ export const referralLabel = (refereeName: string) => `Parrainage · premier ret
 export const referralNotice = (refereeName: string, amount: number) => `${refereeName} a fait son premier retrait : +${amountText(amount)} de parrainage`;
 /** Lignes du journal d'activité : prime versée, ou refusée avec sa raison. */
 export const referralPaidText = (referrerName: string, refereeName: string, amount: number) => `Prime de parrainage de ${amountText(amount)} versée à ${referrerName} (premier retrait de ${refereeName}).`;
-export const referralRefusedText = (referrerName: string, refereeName: string, reason: "suspended" | "same-account") =>
-  reason === "suspended"
-    ? `Prime de parrainage non versée : ${referrerName}, parrain de ${refereeName}, est suspendu.`
-    : `Prime de parrainage non versée : ${refereeName} retire vers le même compte que son parrain ${referrerName}.`;
+export const referralRefusedText = (referrerName: string, refereeName: string, reason: ReferralRefusal) => ({
+  suspended: `Prime de parrainage non versée : ${referrerName}, parrain de ${refereeName}, est suspendu.`,
+  "referee-suspended": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, est suspendu.`,
+  "same-account": `Prime de parrainage non versée : ${refereeName} retire vers le même compte que son parrain ${referrerName}.`,
+  "same-email": `Prime de parrainage non versée : ${refereeName} utilise la même boîte mail que son parrain ${referrerName}.`,
+  "risky-clips": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, a des clips validés à risque élevé.`,
+})[reason];

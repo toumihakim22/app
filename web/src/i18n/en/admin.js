@@ -743,7 +743,7 @@ Object.assign(I18N.en, {
   "Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.": "Suspended account: check why it was suspended before paying this withdrawal.",
   "{clips} à risque élevé, dont les gains sont dans ce solde :": "{clips} at high risk, whose earnings are in this balance:",
   "Aucun compte de retrait enregistré : le clipper doit d'abord en indiquer un dans son profil.": "No payout account saved: the clipper must first add one in their profile.",
-  "Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf s'il est suspendu ou si ce retrait est versé sur le même compte que le sien.": "First withdrawal by a referred clipper: their referrer, {name}, will get the {amount} referral bonus, unless {name} is suspended or this withdrawal goes to the same account as theirs.",
+  "Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.": "First withdrawal by a referred clipper: their referrer, {name}, will get the {amount} referral bonus, unless either of them is suspended, they share the same payout account or mailbox, or this clipper has approved high-risk clips.",
   "Confirmer le virement": "Confirm the transfer",
   "Rejeter le retrait": "Decline withdrawal",
   "Retrait de {amount}": "{amount} withdrawal",

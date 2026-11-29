@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
-import { load, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
+import { insertPublication, insertTransaction, load, newId, newRef, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
 import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
@@ -1211,6 +1211,67 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   // Un autre rôle ne reçoit pas de parrainage dans son état.
   await login("agence@clipboost.dz");
   assert.equal((await state()).referral, undefined);
+});
+
+test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour un filleul suspendu, de la même boîte mail ou à clips à risque élevé", async () => {
+  type User = { id: string; email: string; name: string; referredBy: string | null };
+  type Tx = { id: string; userId: string; type: string; status: string; amount: number; label: string };
+  await offlineApi.reset();
+  await call("GET", "/api/state");
+  const signup = async (name: string, email: string, ref: unknown) => {
+    await call("POST", "/api/auth/logout");
+    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
+    assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
+    return (await state()).me as User;
+  };
+  // Auto-parrainage : le code de Yacine sur un second compte de sa boîte mail (sous-adresse, majuscules) est ignoré, à
+  // l'inscription par email comme avec la connexion Google simulée ; le compte est créé normalement.
+  const bis = await signup("Yacine Bis", "Yacine+Bis@ClipBoost.dz", "YACINE26");
+  assert.deepEqual([bis.email, bis.referredBy], ["yacine+bis@clipboost.dz", null]);
+  await call("POST", "/api/auth/logout");
+  assert.equal((await call("POST", "/api/auth/oauth/demo", { provider: "google", name: "Yacine Ter", email: "yacine+google@clipboost.dz", role: "clipper", mode: "signup", ref: "YACINE26" })).status, 200);
+  assert.equal((await state()).me.referredBy, null);
+  const sami = await signup("Sami Ouali", "sami@test.dz", "YACINE26"), rania = await signup("Rania Saadi", "rania@test.dz", "YACINE26");
+  const yacineId = sami.referredBy!;
+  assert.equal(rania.referredBy, yacineId);
+
+  // Données : 5 000 DA retirables pour chacun ; un clip validé à risque élevé pour Rania ; Yacine Bis filleul de Yacine,
+  // comme un compte parrainé avant ce contrôle.
+  const db = await load();
+  for (const u of [sami, rania, bis]) insertTransaction(db, { id: newId(), ref: newRef(), userId: u.id, type: "gain", label: "Gain de test", amount: 5000, status: "Validé", availableAt: Date.now() - 60_000 });
+  insertPublication(db, {
+    id: newId(), userId: rania.id, campaignId: db.campaigns[0].id, title: "Clip aux vues suspectes", platform: "TikTok", url: "https://www.tiktok.com/@rania/video/7351234567000000001",
+    status: "Validée", approvedAt: Date.now(), riskScore: 85, riskFlags: ["Pic de vues inhabituel"],
+  });
+  db.users.find((u) => u.id === bis.id)!.referredBy = yacineId;
+  save(db);
+  // Chacun demande un retrait de 2 000 DA vers un compte à lui (différent de celui de Yacine).
+  for (const [u, account] of [[sami, "0021111111 clé 11"], [rania, "0022222222 clé 22"], [bis, "0023333333 clé 33"]] as const) {
+    assert.equal((await login(u.email, "Filleul2026")).status, 200, u.email);
+    assert.equal((await call("PATCH", "/api/me", { payoutMethod: "CCP", payoutAccount: account })).status, 200);
+    assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
+  }
+
+  // L'équipe suspend Sami, puis paie les trois retraits (alertes de risque acceptées) : aucune prime, la raison au journal.
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("PATCH", `/api/admin/users/${sami.id}`, { status: "Suspendu" })).status, 200);
+  for (const u of [sami, rania, bis]) {
+    const wd = ((await state()).transactions as Tx[]).find((t) => t.userId === u.id && t.type === "retrait" && t.status === "En cours")!;
+    assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true, expectedAmount: 2000, confirmRisk: true })).status, 200, u.name);
+  }
+  const texts = ((await state()).activity as { text: string }[]).map((a) => a.text);
+  for (const text of [
+    "Prime de parrainage non versée : Sami Ouali, filleul de Yacine Benali, est suspendu.",
+    "Prime de parrainage non versée : Rania Saadi, filleul de Yacine Benali, a des clips validés à risque élevé.",
+    "Prime de parrainage non versée : Yacine Bis utilise la même boîte mail que son parrain Yacine Benali.",
+  ]) assert.ok(texts.includes(text), text);
+  assert.ok(!texts.some((t) => t.startsWith("Prime de parrainage de ") && /Sami|Rania|Bis/.test(t)));
+  // Yacine : trois filleuls de plus, trois premiers retraits de plus, aucune prime de plus (1 000 DA : celle de Karim).
+  await login("yacine@clipboost.dz");
+  const st = await state();
+  assert.deepEqual(st.referral.stats, { referees: 6, firstWithdrawals: 4, bonus: 1000 });
+  assert.deepEqual((st.transactions as Tx[]).filter((t) => t.label.startsWith("Parrainage · premier retrait de ")).map((t) => t.label), ["Parrainage · premier retrait de Karim Belkacem"]);
 });
 
 test("académie : leçons publiées pour les clippers, création, modification, ordre et suppression par l'admin", async () => {

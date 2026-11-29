@@ -1,7 +1,7 @@
 // Parrainage des clippers, version autonome : la copie de lib/server/services/referrals.ts (mêmes règles, mêmes textes,
 // mêmes effets). Le code d'un clipper est créé avec son compte (insertUser, db.ts).
 import { link } from "../../lib/server/links";
-import { acceptedReferrer, normalizeReferralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText } from "../../lib/server/rules";
+import { acceptedReferrer, normalizeReferralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText, withdrawalRisks } from "../../lib/server/rules";
 import type { Settings } from "../../lib/server/settings";
 import { insertTransaction, logActivity, newId, newRef, notFound, notify, newestFirst, type Store, type TxRow, type UserRow } from "./db";
 
@@ -12,8 +12,11 @@ function referrerByCode(db: Store, value: unknown) {
   return row && row.role === "clipper" && row.status === "Actif" ? row : null;
 }
 
-/** Parrain d'un compte créé (inscription par email ou connexion simulée) : null si le code n'est pas valable (ignoré). */
-export function referrerFor(db: Store, signup: { id: string; role: "clipper" | "agence" }, ref: unknown) {
+/**
+ * Parrain d'un compte créé (inscription par email ou connexion simulée) : null si le code n'est pas valable, ou s'il est
+ * celui d'un compte de la même boîte mail (ignoré, comme sur le serveur).
+ */
+export function referrerFor(db: Store, signup: { id: string; role: "clipper" | "agence"; email: string }, ref: unknown) {
   return signup.role === "clipper" ? acceptedReferrer(referrerByCode(db, ref), signup)?.id ?? null : null;
 }
 
@@ -26,8 +29,9 @@ export function lookupReferral(db: Store, value: string) {
 
 /**
  * Prime de parrainage au premier retrait validé d'un filleul (t : le retrait, déjà « Validé »), comme rewardReferral du
- * serveur : rien sans parrain, si ce n'est pas le premier retrait validé ou si la prime est déjà traitée ; parrain
- * suspendu ou même compte de retrait : une ligne au journal ; sinon gain du parrain, notification et journal.
+ * serveur : rien sans parrain, si ce n'est pas le premier retrait validé ou si la prime est déjà traitée ; prime refusée
+ * par referralDecision (parrain ou filleul suspendu, même compte de retrait, même boîte mail, clips validés du filleul à
+ * risque élevé) : la raison au journal ; sinon gain du parrain, notification et journal.
  */
 export function rewardReferral(db: Store, t: TxRow, settings: Settings) {
   if (t.type !== "retrait") return;
@@ -36,7 +40,8 @@ export function rewardReferral(db: Store, t: TxRow, settings: Settings) {
   if (db.transactions.some((x) => x.userId === referee.id && x.type === "retrait" && x.status === "Validé" && x.id !== t.id)) return;
   const referrer = db.users.find((u) => u.id === referee.referredBy);
   if (!referrer || db.referralRewards.some((r) => r.refereeId === referee.id)) return;
-  const decision = referralDecision(referrer, referee);
+  const riskyClips = withdrawalRisks(referee, db.publications.filter((p) => p.userId === referee.id)).riskyClips;
+  const decision = referralDecision(referrer, { ...referee, riskyClips });
   if (decision !== "pay") return logActivity(db, "🎁", referralRefusedText(referrer.name, referee.name, decision));
   const amount = settings.referralBonus, now = Date.now();
   let transactionId: string | null = null;

@@ -391,6 +391,9 @@ I18N_RX.en.push(
   [/^Prime de parrainage de ([\d\s]+ DA) versée à (.+) \(premier retrait de (.+)\)\.$/, "Referral bonus of $1 paid to $2 (first withdrawal by $3)."],
   [/^Prime de parrainage non versée : (.+), parrain de (.+), est suspendu\.$/, "Referral bonus not paid: $1, who referred $2, is suspended."],
   [/^Prime de parrainage non versée : (.+) retire vers le même compte que son parrain (.+)\.$/, "Referral bonus not paid: $1 withdraws to the same account as their referrer $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), est suspendu\.$/, "Referral bonus not paid: $1, referred by $2, is suspended."],
+  [/^Prime de parrainage non versée : (.+) utilise la même boîte mail que son parrain (.+)\.$/, "Referral bonus not paid: $1 uses the same mailbox as their referrer $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), a des clips validés à risque élevé\.$/, "Referral bonus not paid: $1, referred by $2, has approved high-risk clips."],
 );
 
 // Académie (lib/server/validation.ts : lessonSchema, lessonMoveSchema ; academy.ts : journal d'activité). « Leçon

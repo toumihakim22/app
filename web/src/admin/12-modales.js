@@ -130,7 +130,7 @@ function admTxModal(m, cancel) {
       risk.clips.length ? ["danger", `<p>${t("{clips} à risque élevé, dont les gains sont dans ce solde :", { clips: plural(risk.clips.length, "clip validé", "clips validés") })}</p><ul class="mt-1 grid gap-0.5">${clipLinks}</ul>`] : null,
       acc ? null : ["danger", t("Aucun compte de retrait enregistré : le clipper doit d'abord en indiquer un dans son profil.")],
       approve && referrer && first && db.settings.referralBonus > 0
-        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf s'il est suspendu ou si ce retrait est versé sur le même compte que le sien.", { name: esc(referrer.name), amount: da(db.settings.referralBonus) })] : null,
+        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: esc(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];
     return modalShell({
       title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${esc(u.name)}`, form: "adm-tx",

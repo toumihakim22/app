@@ -405,6 +405,9 @@ I18N_RX.ar.push(
   [/^Prime de parrainage de ([\d\s]+ DA) versée à (.+) \(premier retrait de (.+)\)\.$/, "صُرفت مكافأة إحالة بقيمة $1 إلى $2 (أول سحب لـ $3)."],
   [/^Prime de parrainage non versée : (.+), parrain de (.+), est suspendu\.$/, "لم تُصرف مكافأة الإحالة: $1، صاحب دعوة $2، موقوف."],
   [/^Prime de parrainage non versée : (.+) retire vers le même compte que son parrain (.+)\.$/, "لم تُصرف مكافأة الإحالة: يسحب $1 إلى الحساب نفسه الذي يستعمله صاحب دعوته $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), est suspendu\.$/, "لم تُصرف مكافأة الإحالة: $1، المدعوّ من طرف $2، موقوف."],
+  [/^Prime de parrainage non versée : (.+) utilise la même boîte mail que son parrain (.+)\.$/, "لم تُصرف مكافأة الإحالة: يستعمل $1 صندوق البريد نفسه الذي يستعمله صاحب دعوته $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), a des clips validés à risque élevé\.$/, "لم تُصرف مكافأة الإحالة: لدى $1، المدعوّ من طرف $2، مقاطع مقبولة بخطورة عالية."],
 );
 
 // Académie (lib/server/validation.ts : lessonSchema, lessonMoveSchema ; academy.ts : journal d'activité). « Leçon

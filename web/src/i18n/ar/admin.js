@@ -744,7 +744,7 @@ Object.assign(I18N.ar, {
   "Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.": "الحساب موقوف: تحقّق من سبب الإيقاف قبل دفع هذا السحب.",
   "{clips} à risque élevé, dont les gains sont dans ce solde :": "{clips} بخطورة عالية، والأرباح المعنية ضمن هذا الرصيد:",
   "Aucun compte de retrait enregistré : le clipper doit d'abord en indiquer un dans son profil.": "لا يوجد حساب سحب مسجّل: على صانع المقاطع أن يضيف حسابًا في ملفه الشخصي أولًا.",
-  "Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf s'il est suspendu ou si ce retrait est versé sur le même compte que le sien.": "أول سحب لمدعوّ: سيحصل صاحب الدعوة، {name}، على مكافأة الإحالة البالغة {amount}، ما لم يكن موقوفًا أو كان هذا السحب يُحوَّل إلى حسابه نفسه.",
+  "Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.": "أول سحب لمدعوّ: سيحصل صاحب الدعوة، {name}، على مكافأة الإحالة البالغة {amount}، ما لم يكن أحدهما موقوفًا، أو كان لهما حساب السحب نفسه أو صندوق البريد نفسه، أو كانت لهذا المدعوّ مقاطع مقبولة بخطورة عالية.",
   "Confirmer le virement": "تأكيد التحويل",
   "Rejeter le retrait": "رفض السحب",
   "Retrait de {amount}": "سحب بقيمة {amount}",

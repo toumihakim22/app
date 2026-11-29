@@ -100,7 +100,8 @@ function cParrainage() {
     t("Votre filleul s'inscrit comme clipper avec votre lien, par email ou avec Google, Apple ou Discord."),
     t("Dès que son premier retrait est validé par l'équipe, vous recevez la prime : une seule fois par filleul."),
     t("Comme vos autres gains, la prime reste en rétention {days} avant d'être retirable.", { days: plural(hold, "jour", "jours") }),
-    t("Pas de prime si votre filleul retire vers le même compte que vous, ou si votre compte est suspendu."),
+    t("Parrainer l'un de vos propres comptes est interdit : pas de prime si votre filleul a la même boîte mail ou le même compte de retrait que vous."),
+    t("Pas de prime non plus si votre compte ou celui de votre filleul est suspendu, ou si des clips validés de votre filleul sont à risque élevé."),
   ];
   const rulesCard = card(`${cardHeader(t("Comment ça marche"))}<ul class="mt-3 grid gap-2.5">${rules.map((x) => `<li class="flex gap-2.5 text-small text-fg-muted">${icon("check", "mt-0.5 size-4 shrink-0 text-income")}<span>${x}</span></li>`).join("")}</ul>`, "p-5");
 

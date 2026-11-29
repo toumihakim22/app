@@ -136,7 +136,7 @@ export async function verifySignup(ctx: Ctx, emailInput: string, code: string) {
   if (emailTaken(db, email)) throw badRequest("Un compte existe déjà avec cet email");
   const id = newId();
   // Clipper : son code de parrainage (insertUser) et son parrain si le code du lien est valable (sinon ignoré).
-  insertUser(db, { id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, referredBy: referrerFor(db, { id, role: p.role }, p.ref) });
+  insertUser(db, { id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, referredBy: referrerFor(db, { id, role: p.role, email }, p.ref) });
   logActivity(db, p.role === "agence" ? "🏢" : "👤", `${p.name} s'est inscrit${p.role === "agence" ? " (agence)" : ""}.`);
   createSession(db, id);
   return id;
@@ -205,7 +205,7 @@ export function oauthDemo({ db }: Ctx, input: { provider: OAuthProvider; name: s
     if (!settings.signupsOpen) throw forbidden("Les inscriptions sont fermées pour le moment.");
     // Aucun mot de passe (passwordHash vide) : l'utilisateur pourra en définir un dans ses paramètres.
     const id = newId();
-    user = insertUser(db, { id, role: input.role, email, passwordHash: "", name: input.name.trim(), country: "Algérie", referredBy: referrerFor(db, { id, role: input.role }, input.ref) });
+    user = insertUser(db, { id, role: input.role, email, passwordHash: "", name: input.name.trim(), country: "Algérie", referredBy: referrerFor(db, { id, role: input.role, email }, input.ref) });
     logActivity(db, input.role === "agence" ? "🏢" : "👤", `${user.name} s'est inscrit${input.role === "agence" ? " (agence)" : ""}.`);
   }
   if (!linked || linked.userId !== user.id) {

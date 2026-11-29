@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, dailyGains, fraudRisk, fundingCost, handleInUrl, instantFee, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
   RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
-  acceptedReferrer, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
+  acceptedReferrer, mailboxKey, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
   algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
   amountChangedText, fundingChangedText, hasWithdrawalRisk, isHighRisk, riskAcceptedText, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
@@ -374,22 +374,46 @@ test("parrainage : codes, parrain accepté, décision de la prime et textes", ()
   assert.match(referralCode(Array.from({ length: 8 }, (_, i) => i * 37)), /^[A-HJ-NP-Z2-9]{8}$/);
   assert.deepEqual(["  yacine26 ", "1A2B3C4D", "abc", "x".repeat(17), "YAC-INE", 42, null].map(normalizeReferralCode), ["YACINE26", "1A2B3C4D", null, null, null, null, null]);
   assert.equal(referralFirstName("  Nour El Houda Saidi "), "Nour");
-  const yacine = { id: "y", role: "clipper", status: "Actif" };
-  assert.equal(acceptedReferrer(yacine, { id: "n", role: "clipper" }), yacine);
-  assert.equal(acceptedReferrer(yacine, { id: "n", role: "agence" }), null);
-  assert.equal(acceptedReferrer(yacine, { id: "y", role: "clipper" }), null);
-  assert.equal(acceptedReferrer({ ...yacine, status: "Suspendu" }, { id: "n", role: "clipper" }), null);
-  assert.equal(acceptedReferrer({ ...yacine, role: "agence" }, { id: "n", role: "clipper" }), null);
-  assert.equal(acceptedReferrer(null, { id: "n", role: "clipper" }), null);
+  // Boîte mail : majuscules, sous-adresse « +étiquette », points de Gmail (et googlemail.com) ignorés ; ailleurs les points comptent.
+  assert.deepEqual(
+    [" Y.acine+Parrain2@Gmail.com ", "yacine@googlemail.com", "ya.cine+x@clipboost.dz", "yacine@clipboost.dz", "sans-arobase"].map(mailboxKey),
+    ["yacine@gmail.com", "yacine@gmail.com", "ya.cine@clipboost.dz", "yacine@clipboost.dz", "sans-arobase"],
+  );
+  const yacine = { id: "y", role: "clipper", status: "Actif", email: "yacine@gmail.com" };
+  const nour = (v: Partial<{ id: string; role: string; email: string }> = {}) => ({ id: "n", role: "clipper", email: "nour@gmail.com", ...v });
+  assert.equal(acceptedReferrer(yacine, nour()), yacine);
+  assert.equal(acceptedReferrer(yacine, nour({ role: "agence" })), null);
+  assert.equal(acceptedReferrer(yacine, nour({ id: "y" })), null);
+  assert.equal(acceptedReferrer({ ...yacine, status: "Suspendu" }, nour()), null);
+  assert.equal(acceptedReferrer({ ...yacine, role: "agence" }, nour()), null);
+  assert.equal(acceptedReferrer(null, nour()), null);
+  // Auto-parrainage : un second compte de la même boîte mail que le parrain n'est pas son filleul.
+  assert.equal(acceptedReferrer(yacine, nour({ email: "ya.cine+2@gmail.com" })), null);
+  assert.equal(acceptedReferrer(yacine, nour({ email: "YACINE@googlemail.com" })), null);
   assert.equal(payoutKey(" 0021234567 Clé-89 "), payoutKey("0021234567clé89"));
-  assert.equal(referralDecision({ status: "Actif", payoutAccount: "0021234567 clé 89" }, { payoutAccount: "00799999001234567890" }), "pay");
-  assert.equal(referralDecision({ status: "Actif", payoutAccount: "0021234567 clé 89" }, { payoutAccount: "0021234567 CLÉ 89" }), "same-account");
-  assert.equal(referralDecision({ status: "Suspendu", payoutAccount: null }, { payoutAccount: "1" }), "suspended");
+  const parrain = (v: Partial<{ status: string; payoutAccount: string | null; email: string }> = {}) => ({ status: "Actif", payoutAccount: "0021234567 clé 89", email: "yacine@gmail.com", ...v });
+  const filleul = (v: Partial<{ status: string; payoutAccount: string | null; email: string; riskyClips: number }> = {}) =>
+    ({ status: "Actif", payoutAccount: "00799999001234567890", email: "nour@gmail.com", riskyClips: 0, ...v });
+  assert.equal(referralDecision(parrain(), filleul()), "pay");
+  assert.equal(referralDecision(parrain(), filleul({ payoutAccount: "0021234567 CLÉ 89" })), "same-account");
+  assert.equal(referralDecision(parrain({ status: "Suspendu", payoutAccount: null }), filleul({ payoutAccount: "1" })), "suspended");
+  assert.equal(referralDecision(parrain(), filleul({ status: "Suspendu" })), "referee-suspended");
+  assert.equal(referralDecision(parrain(), filleul({ email: "y.a.c.i.n.e+filleul@gmail.com" })), "same-email");
+  assert.equal(referralDecision(parrain(), filleul({ riskyClips: 2 })), "risky-clips");
+  // Ordre des raisons : la suspension d'abord, puis le même compte, la même boîte mail, enfin les clips à risque élevé.
+  assert.equal(referralDecision(parrain({ status: "Suspendu" }), filleul({ status: "Suspendu", riskyClips: 1 })), "suspended");
+  assert.equal(referralDecision(parrain(), filleul({ payoutAccount: "0021234567clé89", email: "yacine+2@gmail.com", riskyClips: 1 })), "same-account");
   // Comptes vides : jamais « le même compte ».
-  assert.equal(referralDecision({ status: "Actif", payoutAccount: null }, { payoutAccount: "" }), "pay");
+  assert.equal(referralDecision(parrain({ payoutAccount: null }), filleul({ payoutAccount: "" })), "pay");
   assert.equal(referralLabel("Karim Belkacem"), "Parrainage · premier retrait de Karim Belkacem");
   assert.equal(referralNotice("Karim Belkacem", 1000), "Karim Belkacem a fait son premier retrait : +1 000 DA de parrainage");
-  assert.equal(referralRefusedText("Yacine Benali", "Lina Mansouri", "suspended"), "Prime de parrainage non versée : Yacine Benali, parrain de Lina Mansouri, est suspendu.");
+  assert.deepEqual((["suspended", "referee-suspended", "same-account", "same-email", "risky-clips"] as const).map((r) => referralRefusedText("Yacine Benali", "Lina Mansouri", r)), [
+    "Prime de parrainage non versée : Yacine Benali, parrain de Lina Mansouri, est suspendu.",
+    "Prime de parrainage non versée : Lina Mansouri, filleul de Yacine Benali, est suspendu.",
+    "Prime de parrainage non versée : Lina Mansouri retire vers le même compte que son parrain Yacine Benali.",
+    "Prime de parrainage non versée : Lina Mansouri utilise la même boîte mail que son parrain Yacine Benali.",
+    "Prime de parrainage non versée : Lina Mansouri, filleul de Yacine Benali, a des clips validés à risque élevé.",
+  ]);
 });
 
 test("propriété de la vidéo d'un clip : refus, vérifiée, vérification manuelle, simulée, et propriétés payables", () => {
