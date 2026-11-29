@@ -375,6 +375,42 @@ export function clipRisk(clip: { createdAt: number; views: number; likes: number
 /** Niveau d'un score de risque : faible (< 30), moyen (30 à 59), élevé (≥ 60). */
 export const riskLevel = (score: number): "faible" | "moyen" | "élevé" => (score >= 60 ? "élevé" : score >= 30 ? "moyen" : "faible");
 
+// ---------- Confirmations de l'équipe sur les actions sensibles (contrôlées par le serveur) ----------
+// L'interface affiche un récapitulatif (bénéficiaire, montant, compte, alertes de risque) ; le serveur refuse ensuite
+// toute décision qui ne correspond plus à l'état actuel (409) : montant ou budget différent de celui affiché, risque
+// élevé non confirmé (le score change à chaque relevé des vues). Même règle hors ligne (web/offline).
+
+/** Clip à risque élevé (riskLevel) : validation seulement si l'équipe confirme avoir examiné ses signaux (confirmRisk). */
+export const isHighRisk = (score: number) => riskLevel(score) === "élevé";
+export const RISK_UNCONFIRMED = "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip";
+/** Ligne du journal d'activité : risque élevé accepté à la validation d'un clip (trace de la décision). */
+export const riskAcceptedText = (title: string, score: number, adminName: string) => `Risque élevé accepté par ${adminName} pour le clip « ${title} » (score ${score}/100).`;
+
+/**
+ * Alertes de risque d'un retrait, à confirmer par l'équipe avant de le payer (confirmRisk) : le clipper est suspendu, ou
+ * des clips validés de ce clipper ont un score de risque élevé (leurs gains sont dans son solde ; le score peut monter
+ * après la validation, avec les vues relevées ensuite). Même calcul dans l'interface (web/src/admin).
+ */
+export function withdrawalRisks(user: { status: string }, clips: { status: string; riskScore: number }[]) {
+  return { suspended: user.status === "Suspendu", riskyClips: clips.filter((p) => p.status === "Validée" && isHighRisk(p.riskScore)).length };
+}
+export const hasWithdrawalRisk = (r: { suspended: boolean; riskyClips: number }) => r.suspended || r.riskyClips > 0;
+/** Alertes d'un retrait en clair (journal d'activité) : « compte suspendu, 2 clips validés à risque élevé ». */
+export const withdrawalRiskDetail = (r: { suspended: boolean; riskyClips: number }) => [
+  r.suspended ? "compte suspendu" : "",
+  r.riskyClips ? `${r.riskyClips} clip${r.riskyClips > 1 ? "s" : ""} validé${r.riskyClips > 1 ? "s" : ""} à risque élevé` : "",
+].filter(Boolean).join(", ");
+export const WITHDRAWAL_RISK_UNCONFIRMED = "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait";
+export const withdrawalRiskAcceptedText = (amount: number, userName: string, detail: string, adminName: string) =>
+  `Alerte de risque acceptée par ${adminName} pour le retrait de ${amountText(amount)} de ${userName} : ${detail}.`;
+/** Opération validée avec un autre montant que le sien (retrait : montant demandé ; recharge : montant annoncé). */
+export const amountChangedText = (actual: number, expected: number) =>
+  `Le montant de cette opération est de ${amountText(actual)}, et non ${amountText(expected)} : vérifiez-la de nouveau`;
+/** Approbation d'une campagne : le montant débité à l'agence (fundingCost) a changé depuis l'affichage (budget modifié). */
+export const fundingChangedText = (cost: number, expected: number) =>
+  `Le budget de cette campagne a changé pendant votre examen : ${amountText(cost)} seront débités à l'agence, et non ${amountText(expected)}. Vérifiez-la de nouveau`;
+export const EXPECTED_COST_MISSING = "Confirmez le montant débité à l'agence";
+
 /** Ligne du journal d'activité d'un relevé lancé par l'équipe (même texte sur le serveur et hors ligne). */
 export const viewsTrackedText = (name: string, updated: number, failed: number) =>
   `Vues relevées par ${name} : ${updated} clip${updated > 1 ? "s" : ""} mis à jour${failed ? `, ${failed} en erreur` : ""}.`;

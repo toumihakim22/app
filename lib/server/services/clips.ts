@@ -3,10 +3,10 @@ import { getDb, isUniqueViolation, schema } from "../db";
 import { PLATFORM_HOSTS } from "../gradients";
 import type { User } from "../auth";
 import { logActivity, notify } from "../events";
-import { badRequest, notFound } from "../http";
+import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { belowMin, clipRisk, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_WINDOW_DAYS, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
+import { belowMin, clipRisk, isHighRisk, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
 import { getSettings } from "../settings";
 import { checkOwnership, isOwnershipPayable } from "./ownership";
 
@@ -176,8 +176,10 @@ const confirmedOwnership = (admin: User, p: Pub, at: Date) => ({ ownership: "con
  * Un doublon de vidéo (duplicateOf) n'est jamais validé : il ne peut qu'être refusé.
  * Propriété de la vidéo ni vérifiée par l'API ni confirmée (ownership) : l'équipe doit confirmer l'avoir vérifiée
  * (`confirmOwnership`), sinon la validation est refusée ; sa confirmation est enregistrée (note, date, journal).
+ * Risque élevé (score enregistré au dernier relevé, isHighRisk) : l'équipe doit confirmer avoir examiné ses signaux
+ * (`confirmRisk`), sinon la validation est refusée (409 : le score a pu monter depuis l'affichage) ; trace au journal.
  */
-export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, confirmOwnership = false }: { admin: User; confirmOwnership?: boolean }) {
+export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, confirmOwnership = false, confirmRisk = false }: { admin: User; confirmOwnership?: boolean; confirmRisk?: boolean }) {
   if (p.duplicateOf) throw badRequest("Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.");
   const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
   // Campagne terminée : son budget restant a été rendu à l'agence, un gain ne serait plus couvert. Le clip peut être refusé.
@@ -185,9 +187,12 @@ export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, co
   if (belowMin(p.views, c)) throw badRequest(`Seuil non atteint : ${viewsFor(c.minPayout, c.rate).toLocaleString("fr-FR")} vues minimum`);
   const unverified = !isOwnershipPayable(p.ownership);
   if (unverified && !confirmOwnership) throw badRequest(OWNERSHIP_UNCONFIRMED);
+  const risky = isHighRisk(p.riskScore);
+  if (risky && !confirmRisk) throw conflict(RISK_UNCONFIRMED);
   const now = new Date();
   await tx.update(schema.publications).set({ status: "Validée", approvedAt: now, ...(unverified ? confirmedOwnership(admin, p, now) : {}) }).where(eq(schema.publications.id, p.id));
   if (unverified) await logActivity(tx, "🛡️", ownershipConfirmedText(p.title, admin.name));
+  if (risky) await logActivity(tx, "⚠️", riskAcceptedText(p.title, p.riskScore, admin.name));
   const amount = payoutDelta(p.views, c, p.paid);
   if (amount > 0) await credit(tx, { ...p, status: "Validée", approvedAt: now }, c, amount, c.title, holdDays);
   return amount;
@@ -209,7 +214,7 @@ export async function confirmClipOwnership(admin: User, id: string) {
   });
 }
 
-export async function reviewClip(admin: User, id: string, decision: { approve: true; confirmOwnership?: boolean } | { approve: false; reason: string }) {
+export async function reviewClip(admin: User, id: string, decision: { approve: true; confirmOwnership?: boolean; confirmRisk?: boolean } | { approve: false; reason: string }) {
   const db = await getDb();
   const settings = await getSettings();
   await db.transaction(async (tx) => {
@@ -222,7 +227,7 @@ export async function reviewClip(admin: User, id: string, decision: { approve: t
       await logActivity(tx, "🚫", `Clip « ${p.title} » refusé par ${admin.name}.`);
       return;
     }
-    const amount = await validateClip(tx, p, settings.holdDays, { admin, confirmOwnership: decision.confirmOwnership });
+    const amount = await validateClip(tx, p, settings.holdDays, { admin, confirmOwnership: decision.confirmOwnership, confirmRisk: decision.confirmRisk });
     if (!amount) await notify(tx, p.userId, "✅", `Votre clip « ${p.title} » a été validé.`, link.clip(p.id));
     await logActivity(tx, "✅", `Clip « ${p.title} » validé (${fmt(amount)}).`);
   });

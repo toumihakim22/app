@@ -3,11 +3,11 @@ import { getDb, schema } from "../db";
 import type { CampaignStatus } from "../db/schema";
 import type { User } from "../auth";
 import { logActivity, notify, notifyRole } from "../events";
-import { badRequest, forbidden, notFound } from "../http";
+import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
 import { deleteMedia, storeImage } from "../media";
-import { fundingCost, sentence, validateCampaignNumbers } from "../rules";
+import { EXPECTED_COST_MISSING, fundingChangedText, fundingCost, sentence, validateCampaignNumbers } from "../rules";
 import { getSettings } from "../settings";
 import { GRADIENTS } from "../gradients";
 
@@ -132,8 +132,10 @@ export async function deleteCampaign(user: User, id: string) {
  *   (avec un motif transmis à l'agence, qui peut la modifier et la relancer), mettre en pause, reprendre, terminer.
  * - Agence : mettre en pause ou reprendre ses propres campagnes actives.
  * Terminer une campagne rend à l'agence le budget non consommé et la commission correspondante.
+ * Approbation contrôlée par le serveur : `expectedCost`, le montant débité affiché dans la confirmation de l'équipe, est
+ * obligatoire et doit être celui calculé au moment de la décision (409 sinon : l'agence a pu modifier son budget).
  */
-export async function setCampaignStatus(user: User, id: string, next: CampaignStatus, reason?: string) {
+export async function setCampaignStatus(user: User, id: string, next: CampaignStatus, { reason, expectedCost }: { reason?: string; expectedCost?: number } = {}) {
   const db = await getDb();
   await db.transaction(async (tx) => {
     const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)).for("update");
@@ -159,11 +161,13 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     const patch: Partial<typeof c> = { status: next };
     if (next === "Refusée") Object.assign(patch, { reviewNote: note, updatedAt: new Date() });
     if (isAdmin && c.status === "En attente" && next === "Active") {
+      const cost = c.ownerId ? fundingCost(c.budget, c.commissionRate) : 0;
+      if (expectedCost === undefined) throw badRequest(EXPECTED_COST_MISSING);
+      if (expectedCost !== cost) throw conflict(fundingChangedText(cost, expectedCost));
       patch.reviewNote = null;
       // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
       patch.startedAt = c.startedAt ?? new Date();
       if (c.ownerId) {
-        const cost = fundingCost(c.budget, c.commissionRate);
         const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, c.ownerId)).for("update");
         if (owner.credit < cost) throw badRequest(`Crédit de l'agence insuffisant : ${fmt(cost)} nécessaires (budget + ${c.commissionRate} % de commission), ${fmt(owner.credit)} disponibles`);
         await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, owner.id));

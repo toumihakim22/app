@@ -73,10 +73,10 @@ test("validation : facture ou reçu au numéro suivant, PDF du titulaire ou de l
     tx("w2", "cl", "retrait", -2000, "En cours", now), tx("w3", "cl", "retrait", -2500, "En cours", now),
   ]);
   // Deux validations simultanées : deux numéros distincts qui se suivent.
-  await Promise.all([reviewTransaction(admin, "r5", true), reviewTransaction(admin, "r6", true)]);
+  await Promise.all([reviewTransaction(admin, "r5", { approve: true, expectedAmount: 70000 }), reviewTransaction(admin, "r6", { approve: true, expectedAmount: 80000 })]);
   assert.equal(await settleOnlinePayment("r7", true), true);
-  await reviewTransaction(admin, "w2", true);
-  await reviewTransaction(admin, "w3", false);
+  await reviewTransaction(admin, "w2", { approve: true, expectedAmount: 2000 });
+  await reviewTransaction(admin, "w3", { approve: false });
   const numberOf = async (id: string) => (await db.select({ n: D.number }).from(D).where(eq(D.transactionId, id)))[0]?.n ?? null;
   const base = year === 2026 ? 2 : 0;
   assert.deepEqual((await Promise.all(["r5", "r6"].map(numberOf))).sort(), [`FAC-${year}-${String(base + 1).padStart(5, "0")}`, `FAC-${year}-${String(base + 2).padStart(5, "0")}`]);

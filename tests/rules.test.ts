@@ -6,6 +6,7 @@ import {
   acceptedReferrer, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
   algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
+  amountChangedText, fundingChangedText, hasWithdrawalRisk, isHighRisk, riskAcceptedText, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../lib/server/rules";
 import { BRAND_NAME } from "../lib/brand";
 
@@ -143,6 +144,29 @@ test("score de risque : pic soudain, peu de likes, compte récent, plafond et ni
   assert.equal(riskLevel(59), "moyen");
   assert.equal(riskLevel(60), "élevé");
   assert.equal(riskLevel(all.score), "élevé");
+});
+
+test("confirmations de l'équipe : clip à risque élevé, alertes d'un retrait, textes du journal et des refus", () => {
+  // Risque élevé dès 60 (riskLevel) : la validation demande alors la confirmation de l'équipe.
+  assert.deepEqual([0, 59, 60, 100].map(isHighRisk), [false, false, true, true]);
+  assert.equal(riskAcceptedText("Derby", 60, "Samia"), "Risque élevé accepté par Samia pour le clip « Derby » (score 60/100).");
+  // Retrait : clipper suspendu, clips validés à risque élevé (seuls les clips validés comptent : leurs gains sont dans le solde).
+  const clips = [
+    { status: "Validée", riskScore: 60 }, { status: "Validée", riskScore: 100 }, { status: "Validée", riskScore: 59 },
+    { status: "En attente", riskScore: 90 }, { status: "Refusée", riskScore: 100 },
+  ];
+  assert.deepEqual(withdrawalRisks({ status: "Actif" }, clips), { suspended: false, riskyClips: 2 });
+  assert.deepEqual(withdrawalRisks({ status: "Suspendu" }, []), { suspended: true, riskyClips: 0 });
+  assert.deepEqual(withdrawalRisks({ status: "Actif" }, clips.slice(2)), { suspended: false, riskyClips: 0 });
+  assert.deepEqual([hasWithdrawalRisk({ suspended: false, riskyClips: 0 }), hasWithdrawalRisk({ suspended: true, riskyClips: 0 }), hasWithdrawalRisk({ suspended: false, riskyClips: 1 })], [false, true, true]);
+  assert.equal(withdrawalRiskDetail({ suspended: true, riskyClips: 0 }), "compte suspendu");
+  assert.equal(withdrawalRiskDetail({ suspended: false, riskyClips: 1 }), "1 clip validé à risque élevé");
+  assert.equal(withdrawalRiskDetail({ suspended: true, riskyClips: 2 }), "compte suspendu, 2 clips validés à risque élevé");
+  assert.equal(withdrawalRiskDetail({ suspended: false, riskyClips: 0 }), "");
+  assert.equal(withdrawalRiskAcceptedText(12500, "Lina", "compte suspendu", "Samia"), "Alerte de risque acceptée par Samia pour le retrait de 12 500 DA de Lina : compte suspendu.");
+  // Montant ou budget changé depuis l'affichage (409).
+  assert.equal(amountChangedText(1200000, 120000), "Le montant de cette opération est de 1 200 000 DA, et non 120 000 DA : vérifiez-la de nouveau");
+  assert.equal(fundingChangedText(115000, 0), "Le budget de cette campagne a changé pendant votre examen : 115 000 DA seront débités à l'agence, et non 0 DA. Vérifiez-la de nouveau");
 });
 
 test("risque d'un clip : âges à l'envoi, jour de publication seulement si l'historique est complet", () => {

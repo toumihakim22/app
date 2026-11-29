@@ -3,8 +3,8 @@
 // les mêmes contrôles d'accès et les mêmes réponses. web/src/data.js l'appelle à la place de fetch().
 import { z, ZodError, type ZodType } from "zod";
 import {
-  amountSchema, appealSchema, approveSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
-  loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, settingsSchema, signupSchema, simulatePaymentSchema,
+  amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
+  loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
 } from "../../lib/server/validation";
 import { csvFilename } from "../../lib/server/documents";
@@ -143,12 +143,12 @@ const routes: Record<string, Record<string, Handler>> = {
     },
     PATCH: (req) => {
       const user = svc.requireUser(req.db, "agence", "admin");
-      const { status, top, reason } = body(req, campaignStatusSchema);
+      const { status, top, reason, expectedCost } = body(req, campaignStatusSchema);
       if (top !== undefined) {
         if (user.role !== "admin") throw forbidden();
         svc.setTop(req, req.params.id, top);
       }
-      if (status) svc.setCampaignStatus(req, user, req.params.id, status, reason);
+      if (status) svc.setCampaignStatus(req, user, req.params.id, status, { reason, expectedCost });
       return ok();
     },
     // Annulation avant la vérification ou suppression après un refus, par l'agence propriétaire.
@@ -323,8 +323,7 @@ const routes: Record<string, Record<string, Handler>> = {
   "/api/transactions/:id/review": {
     POST: (req) => {
       const admin = svc.requireUser(req.db, "admin");
-      const { approve } = body(req, approveSchema);
-      svc.reviewTransaction(req, admin, req.params.id, approve);
+      svc.reviewTransaction(req, admin, req.params.id, body(req, reviewTransactionSchema));
       return ok();
     },
   },

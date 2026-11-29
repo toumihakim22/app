@@ -273,6 +273,8 @@ export class ApiError extends Error {
 export const badRequest = (message: string) => new ApiError(400, message);
 export const forbidden = (message = "Accès refusé") => new ApiError(403, message);
 export const notFound = (message = "Introuvable") => new ApiError(404, message);
+/** L'état a changé depuis l'affichage (montant, budget, risque) : l'interface recharge ses données. */
+export const conflict = (message: string) => new ApiError(409, message);
 
 // ---------- Réglages, notifications et journal (lib/server/settings.ts, events.ts) ----------
 

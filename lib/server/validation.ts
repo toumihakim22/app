@@ -89,6 +89,11 @@ export const campaignStatusSchema = z.object({
   top: z.boolean().optional(),
   /** Motif d'un refus par l'équipe (obligatoire avec status « Refusée »), transmis à l'agence. */
   reason: z.string().trim().max(300, "Motif trop long (300 caractères maximum)").optional(),
+  /**
+   * Approbation d'une campagne en attente par l'équipe : montant débité à l'agence affiché dans la confirmation (budget +
+   * commission), obligatoire ; le serveur refuse si le budget a changé depuis (setCampaignStatus).
+   */
+  expectedCost: z.number().int().min(0).optional(),
 });
 
 export const amountSchema = z.object({ amount: money("Montant").pipe(z.number().min(1, "Montant invalide")) });
@@ -104,10 +109,11 @@ export const clipSchema = z.object({
 });
 /**
  * Décision de l'équipe sur un clip. Validation d'un clip dont la propriété de la vidéo n'a pas été vérifiée par l'API :
- * confirmOwnership (l'équipe l'a vérifiée elle-même), sinon le serveur refuse la validation (validateClip).
+ * confirmOwnership (l'équipe l'a vérifiée elle-même) ; d'un clip à risque élevé : confirmRisk (signaux examinés).
+ * Sans la confirmation nécessaire, le serveur refuse la validation (validateClip).
  */
 export const reviewClipSchema = z.discriminatedUnion("approve", [
-  z.object({ approve: z.literal(true), confirmOwnership: z.boolean().optional() }),
+  z.object({ approve: z.literal(true), confirmOwnership: z.boolean().optional(), confirmRisk: z.boolean().optional() }),
   z.object({ approve: z.literal(false), reason: text("Motif", 200) }),
 ]);
 /** Propriété de la vidéo d'un clip confirmée à la main par l'équipe (clip validé avant le contrôle de propriété). */
@@ -124,11 +130,12 @@ export const appealSchema = z.object({
 });
 /**
  * Décision de l'équipe sur un recours : acceptation (le clip est validé) ou refus, motif obligatoire dans les deux cas.
- * confirmOwnership : comme pour une validation (reviewClipSchema).
+ * confirmOwnership, confirmRisk : comme pour une validation (reviewClipSchema).
  */
 export const reviewAppealSchema = z.object({
   approve: z.boolean({ error: "Indiquez votre décision" }),
   confirmOwnership: z.boolean().optional(),
+  confirmRisk: z.boolean().optional(),
   reason: z.string({ error: "Motif manquant" }).trim()
     .min(3, "Indiquez le motif de votre décision (3 caractères minimum)").max(300, "Motif trop long (300 caractères maximum)"),
 });
@@ -174,7 +181,19 @@ export const checkoutSchema = z.object({
 });
 /** Mode simulé : issue du paiement choisie sur la page de paiement simulée (payé ou annulé). */
 export const simulatePaymentSchema = z.object({ paid: z.boolean() });
-export const approveSchema = z.object({ approve: z.boolean() });
+/**
+ * Décision de l'équipe sur une opération en attente : retrait à payer ou recharge annoncée à confirmer (refus : rien à
+ * confirmer). Validation : expectedAmount, le montant affiché dans la confirmation (retrait : montant demandé ; recharge :
+ * montant annoncé), comparé par le serveur ; confirmRisk : alertes de risque d'un retrait examinées (withdrawalRisks).
+ */
+export const reviewTransactionSchema = z.discriminatedUnion("approve", [
+  z.object({
+    approve: z.literal(true),
+    expectedAmount: z.number({ error: "Confirmez le montant de l'opération" }).int("Montant invalide").min(0, "Montant invalide"),
+    confirmRisk: z.boolean().optional(),
+  }),
+  z.object({ approve: z.literal(false) }),
+], { error: "Indiquez votre décision" });
 /**
  * Filtres de l'export CSV des transactions (paramètres de GET /api/admin/transactions/export) : type, statut, période
  * (jours « AAAA-MM-JJ », inclus). Un paramètre vide compte comme absent.

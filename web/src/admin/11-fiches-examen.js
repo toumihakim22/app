@@ -235,22 +235,24 @@ function admClipSheet(m) {
   });
 }
 
-// Fiche d'un recours (contestation d'un clip refusé) : le clip (lien, plateforme, vues, campagne), le motif du refus
-// d'origine, le message du clipper, sa preuve (agrandie au clic, proportions gardées) et le risque de fraude du clip ;
-// en attente : « Refuser » ou « Accepter » (motif obligatoire, modale par-dessus). Accepter valide le clip comme une
-// validation normale : impossible si la campagne ne paie plus ou si le seuil n'est pas atteint (bouton désactivé,
-// le serveur le refuse aussi). Décidé : la décision, son auteur et son motif.
-function admAppealCheck(p, c) {
+// Validation possible d'un clip (validation, recours accepté) et gain qu'elle créditerait : même règle que le serveur
+// (payoutDelta, budget restant) ; impossible si la campagne ne paie plus ou si le seuil n'est pas atteint (blocked).
+function admClipCheck(p, c) {
   const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, ended = !["Active", "En pause"].includes(c.status);
   const due = under ? 0 : Math.max(0, Math.min(raw, c.maxPayout) - (p.paid || 0)), est = Math.min(due, Math.max(0, c.budget - c.spent));
   const blocked = ended ? t("Cette campagne est terminée : ce clip ne peut plus être validé.")
     : under ? t("Seuil non atteint : {views} minimum", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }) : "";
   return { under, ended, est, blocked };
 }
+// Fiche d'un recours (contestation d'un clip refusé) : le clip (lien, plateforme, vues, campagne), le motif du refus
+// d'origine, le message du clipper, sa preuve (agrandie au clic, proportions gardées) et le risque de fraude du clip ;
+// en attente : « Refuser » ou « Accepter » (motif obligatoire, modale par-dessus). Accepter valide le clip comme une
+// validation normale : impossible si la campagne ne paie plus ou si le seuil n'est pas atteint (bouton désactivé,
+// le serveur le refuse aussi). Décidé : la décision, son auteur et son motif.
 function admAppealSheet(m) {
   const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId), c = p && campaignById(p.campaign);
   if (!a || !p || !c) return admGone(t("Recours introuvable"), t("Ce recours n'existe plus."));
-  const u = admUser(a.userId), pending = a.status === "En attente", { under, est, blocked } = admAppealCheck(p, c);
+  const u = admUser(a.userId), pending = a.status === "En attente", { under, est, blocked } = admClipCheck(p, c);
   const decider = a.decidedBy ? admUser(a.decidedBy) : null;
   const status = `<div class="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">${appealBadge(a.status)}<span class="text-small text-fg-muted">${t("Envoyé le {date}", { date: date(a.createdAt) })}</span>
       <button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "ms-auto text-small")}">${t("Fiche d'examen du clip")}</button></div>`;

@@ -15,6 +15,16 @@ const ADM_RISK_FLAGS = {
   "Compte récent": () => [t("Compte récent"), t("Le compte du clipper, ou son compte vérifié sur cette plateforme, avait moins de 7 jours à l'envoi du clip.")],
 };
 const admRiskFlag = (f) => (ADM_RISK_FLAGS[f] ? ADM_RISK_FLAGS[f]() : [esc(f), ""]);
+// Risque élevé (même seuil que isHighRisk, lib/server/rules.ts) : valider le clip, ou payer un retrait de son clipper une
+// fois le clip validé, demande la confirmation de l'équipe (le serveur l'exige aussi).
+const admIsHighRisk = (score) => typeof score === "number" && score >= 60;
+// Alerte de risque d'un clip dans une confirmation (validation, refus, recours) : [ton, HTML] avec le niveau, le score et
+// les signaux ; null pour un risque faible (ou sans score).
+function admClipRiskAlert(p) {
+  if (typeof p.riskScore !== "number" || p.riskScore < 30) return null;
+  const [tone, label] = admRiskLevel(p.riskScore), flags = (p.riskFlags || []).map((f) => admRiskFlag(f)[0]);
+  return [tone, `<p class="font-medium">${t("{level} : score de {score} sur 100", { level: label, score: fmt(p.riskScore) })}</p>${flags.length ? `<p class="mt-0.5">${listAnd(flags)}</p>` : ""}`];
+}
 // Pastille de risque d'un clip dans les listes de l'admin : niveau et score, signaux en infobulle. Vide sans score.
 function admRiskTag(p) {
   if (typeof p.riskScore !== "number") return "";
@@ -99,13 +109,16 @@ function admOwnershipPanel(p) {
   return `${admH3(t("Propriété de la vidéo"), badge(label, tone, { ic }))}
     <div class="mt-2 ${TILE}"><p class="break-words text-sm text-fg" dir="auto">${esc(tServer(p.ownershipNote || t("Aucun contrôle enregistré.")))}</p>${p.ownershipCheckedAt ? `<p class="mt-1 text-xs tabular-nums text-fg-subtle">${t("Contrôle du {date}", { date: admAlgiers(p.ownershipCheckedAt) })}</p>` : ""}</div>${todo}`;
 }
+// Alerte « propriété non vérifiée par l'API », avec la raison notée au contrôle : [ton, HTML] (alertBox, liste d'alertes).
+const admOwnershipAlert = (p) => ["warning", `<p class="font-medium">${t("L'API n'a pas vérifié la propriété de cette vidéo.")}</p><p class="mt-0.5 break-words" dir="auto">${esc(tServer(p.ownershipNote || ""))}</p>`];
 // Ce que l'équipe vérifie elle-même quand l'API n'a pas pu le faire (validation d'un clip, recours accepté, clip déjà
 // validé) : raison, points à vérifier, lien de la vidéo et case à cocher obligatoire (name="confirmOwnership").
-function admOwnershipCheck(p, c) {
+// alert: false quand l'alerte figure déjà dans la liste des alertes de la confirmation.
+function admOwnershipCheck(p, c, { alert = true } = {}) {
   const handle = admVerifiedHandle(p), start = c.startedAt || c.createdAt;
   const point = (html) => `<li class="flex gap-2">${icon("check", "mt-0.5 size-4 shrink-0 text-fg-subtle")}<span class="min-w-0">${html}</span></li>`;
-  return `${alertBox("warning", `<p class="font-medium">${t("L'API n'a pas vérifié la propriété de cette vidéo.")}</p><p class="mt-0.5 break-words" dir="auto">${esc(tServer(p.ownershipNote || ""))}</p>`)}
-    <p class="mt-4 text-sm text-fg-muted">${t("Ouvrez la vidéo sur {platform} et vérifiez :", { platform: esc(p.platform) })}</p>
+  return `${alert ? alertBox(...admOwnershipAlert(p)) : ""}
+    <p class="${alert ? "mt-4 " : ""}text-sm text-fg-muted">${t("Ouvrez la vidéo sur {platform} et vérifiez :", { platform: esc(p.platform) })}</p>
     <ul class="mt-2 grid gap-1.5 text-sm text-fg">
       ${point(handle ? t("qu'elle a été publiée par le compte {handle}, vérifié par le clipper ;", { handle: `<bdi dir="ltr" class="font-medium">${esc(handle)}</bdi>` }) : t("qu'elle a été publiée par le compte vérifié du clipper sur cette plateforme ;"))}
       ${point(t("qu'elle a été publiée après la mise en ligne de la campagne : {date} (heure d'Alger).", { date: `<span class="whitespace-nowrap font-medium tabular-nums">${admAlgiers(start)}</span>` }))}

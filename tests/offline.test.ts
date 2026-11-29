@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
 import { load, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
-import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, weekClosedText, weekKey, weekNumber, weekStart } from "../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
@@ -109,8 +109,16 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
 
   await login("admin@clipboost.dz", "AdminClip2026");
   const recharge = (await call("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === ref);
-  await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true });
-  assert.equal((await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" })).status, 200);
+  // Confirmations de l'équipe contrôlées par le serveur : montant affiché obligatoire et égal à celui de l'opération…
+  assert.deepEqual(await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true }), { status: 400, data: { error: "Confirmez le montant de l'opération" } });
+  assert.deepEqual(await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 25000 }),
+    { status: 409, data: { error: "Le montant de cette opération est de 250 000 DA, et non 25 000 DA : vérifiez-la de nouveau" } });
+  assert.equal((await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 250000 })).status, 200);
+  // … et montant débité à l'agence à l'approbation (budget + commission), refusé s'il a changé depuis l'affichage.
+  assert.deepEqual(await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" }), { status: 400, data: { error: "Confirmez le montant débité à l'agence" } });
+  assert.deepEqual(await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 200000 }),
+    { status: 409, data: { error: "Le budget de cette campagne a changé pendant votre examen : 230 000 DA seront débités à l'agence, et non 200 000 DA. Vérifiez-la de nouveau" } });
+  assert.equal((await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 230000 })).status, 200);
   const atlas = (await call("GET", "/api/state")).data.users.find((u: { email: string }) => u.email === "atlas@test.dz");
   assert.equal(atlas.credit, 250000 - 230000);
 
@@ -125,7 +133,7 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   await call("POST", `/api/clips/${clipId}/views`, { views: 45000 });
   await call("POST", `/api/clips/${clipId}/review`, { approve: true });
   const withdrawal = (await call("GET", "/api/state")).data.transactions.find((t: { type: string; fee: number }) => t.type === "retrait" && t.fee === 100);
-  await call("POST", `/api/transactions/${withdrawal.id}/review`, { approve: true });
+  assert.equal((await call("POST", `/api/transactions/${withdrawal.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
 
   await login("yacine@clipboost.dz");
   const s = (await call("GET", "/api/state")).data;
@@ -819,11 +827,11 @@ test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, 
   assert.ok(s.notifications.some((n: { text: string; link: string }) => n.text === `Tassili Sport a payé en ligne une recharge de 120 000 DA par carte CIB (réf. ${paid.data.ref}).` && n.link === `#/admin/retraits/${paid.data.id}`));
   assert.ok(s.activity.some((a: { text: string }) => a.text === "Recharge de 120 000 DA payée en ligne par Tassili Sport (carte CIB, Chargily)."));
   for (const approve of [true, false]) {
-    assert.deepEqual(await call("POST", `/api/transactions/${pending.data.id}/review`, { approve }), { status: 400, data: { error: "Paiement en ligne : confirmé automatiquement par Chargily" } });
+    assert.deepEqual(await call("POST", `/api/transactions/${pending.data.id}/review`, approve ? { approve, expectedAmount: 60000 } : { approve }), { status: 400, data: { error: "Paiement en ligne : confirmé automatiquement par Chargily" } });
   }
   assert.equal((await call("POST", `/api/payments/simulate/${pending.data.id}`, { paid: true })).status, 403);
   const manual = s.transactions.find((t: Tx) => t.ref === transfer.data.ref);
-  assert.deepEqual(await call("POST", `/api/transactions/${manual.id}/review`, { approve: true }), { status: 200, data: { ok: true } });
+  assert.deepEqual(await call("POST", `/api/transactions/${manual.id}/review`, { approve: true, expectedAmount: 70000 }), { status: 200, data: { ok: true } });
   await login("agence@clipboost.dz");
   s = await state();
   assert.deepEqual([s.transactions.find((t: Tx) => t.id === pending.data.id).status, s.transactions.find((t: Tx) => t.id === manual.id).status, s.me.credit], ["En cours", "Validé", credit + 120000 + 70000]);
@@ -870,8 +878,8 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
   const before = s.transactions.filter((t: Tx) => t.document?.startsWith("FAC-")).length;
   // Reçus déjà émis cette année : celui de Yacine et celui du premier retrait de Karim (filleul de Yacine).
   const receipts = s.transactions.filter((t: Tx) => t.document?.startsWith(`REC-${new Date().getUTCFullYear()}-`)).length;
-  assert.equal((await call("POST", `/api/transactions/${pendingTx.id}/review`, { approve: true })).status, 200);
-  assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${pendingTx.id}/review`, { approve: true, expectedAmount: Math.abs(pendingTx.amount) })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
   s = await state();
   const year = new Date().getUTCFullYear();
   assert.equal(s.transactions.find((t: Tx) => t.id === pendingTx.id).document, `FAC-${year}-${String(before + 1).padStart(5, "0")}`);
@@ -1107,7 +1115,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.equal(adm.settings.referralBonus, 1500);
   const amira = (adm.users as User[]).find((u) => u.email === "amira@clipboost.dz")!;
   const amiraWd = (adm.transactions as Tx[]).find((t) => t.userId === amira.id && t.type === "retrait" && t.status === "En cours")!;
-  assert.equal((await call("POST", `/api/transactions/${amiraWd.id}/review`, { approve: true })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${amiraWd.id}/review`, { approve: true, expectedAmount: -amiraWd.amount })).status, 200);
   adm = await state();
   assert.ok(adm.activity.some((a: { text: string }) => a.text === "Prime de parrainage de 1 500 DA versée à Yacine Benali (premier retrait de Amira Khelifi)."));
   const bonuses = async () => {
@@ -1135,7 +1143,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
   await login("admin@clipboost.dz", "AdminClip2026");
   const second = ((await state()).transactions as Tx[]).find((t) => t.userId === amira.id && t.status === "En cours")!;
-  assert.equal((await call("POST", `/api/transactions/${second.id}/review`, { approve: true })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${second.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
   ({ st, list } = await bonuses());
   assert.equal(list.filter((t) => t.label === "Parrainage · premier retrait de Amira Khelifi").length, 1);
   assert.equal(st.referral.stats.bonus, 2500);
@@ -1147,12 +1155,21 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   adm = await state();
   const lina = (adm.users as User[]).find((u) => u.email === "lina@clipboost.dz")!;
   const clip = adm.publications.find((p: { userId: string; status: string }) => p.userId === lina.id && p.status === "En attente");
-  assert.equal((await call("POST", `/api/clips/${clip.id}/review`, { approve: true })).status, 200);
+  // Clip à risque élevé (pic de vues, très peu de likes) : validation refusée sans la confirmation de l'équipe (409), puis
+  // acceptée avec elle, le risque accepté inscrit au journal.
+  assert.ok(clip.riskScore >= 60);
+  assert.deepEqual(await call("POST", `/api/clips/${clip.id}/review`, { approve: true }), { status: 409, data: { error: RISK_UNCONFIRMED } });
+  assert.deepEqual(await call("POST", `/api/clips/${clip.id}/review`, { approve: true, confirmRisk: false }), { status: 409, data: { error: RISK_UNCONFIRMED } });
+  assert.equal((await call("POST", `/api/clips/${clip.id}/review`, { approve: true, confirmRisk: true })).status, 200);
+  assert.ok((await state()).activity.some((a: { text: string }) => a.text === riskAcceptedText(clip.title, clip.riskScore, adm.me.name)));
   await login("lina@clipboost.dz");
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
   await login("admin@clipboost.dz", "AdminClip2026");
   const linaWd = ((await state()).transactions as Tx[]).find((t) => t.userId === lina.id && t.status === "En cours")!;
-  assert.equal((await call("POST", `/api/transactions/${linaWd.id}/review`, { approve: true })).status, 200);
+  // Son clip validé est à risque élevé : le retrait n'est payé qu'avec la confirmation de l'équipe, inscrite au journal.
+  assert.deepEqual(await call("POST", `/api/transactions/${linaWd.id}/review`, { approve: true, expectedAmount: 2000 }), { status: 409, data: { error: WITHDRAWAL_RISK_UNCONFIRMED } });
+  assert.equal((await call("POST", `/api/transactions/${linaWd.id}/review`, { approve: true, expectedAmount: 2000, confirmRisk: true })).status, 200);
+  assert.ok((await state()).activity.some((a: { text: string }) => a.text === `Alerte de risque acceptée par ${adm.me.name} pour le retrait de 2 000 DA de Lina Mansouri : 1 clip validé à risque élevé.`));
   assert.ok((await state()).activity.some((a: { text: string }) => a.text === "Prime de parrainage non versée : Lina Mansouri retire vers le même compte que son parrain Yacine Benali."));
   ({ st, list } = await bonuses());
   assert.ok(!list.some((t) => t.label.endsWith("Lina Mansouri")));

@@ -450,3 +450,24 @@ I18N_RX.ar.push(
   [/^Leçon « (.+) » retirée de l'Académie \(brouillon\) par (.+)\.$/, "سحب $2 الدرس «$1» من الأكاديمية (مسودة)."],
   [/^Leçon « (.+) » supprimée par (.+)\.$/, "حذف $2 الدرس «$1»."],
 );
+
+// Confirmations de l'équipe (lib/server/rules.ts : RISK_UNCONFIRMED, riskAcceptedText, WITHDRAWAL_RISK_UNCONFIRMED,
+// withdrawalRiskAcceptedText, withdrawalRiskDetail, amountChangedText, fundingChangedText, EXPECTED_COST_MISSING ;
+// validation.ts : reviewTransactionSchema). Les noms et titres restent tels quels ; le détail d'un risque accepté ($4)
+// est traduit à son tour (motifs « compte suspendu, … » et « N clips validés à risque élevé »).
+Object.assign(I18N.ar, {
+  "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "مقطع بخطورة عالية: راجِع مؤشرات الخطورة، ثم أكّد مراجعتك لقبول هذا المقطع",
+  "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "سحب ينطوي على خطورة (حساب موقوف أو مقاطع بخطورة عالية): راجِع التنبيهات، ثم أكّد مراجعتك لدفع هذا السحب",
+  "Confirmez le montant de l'opération": "أكّد مبلغ العملية",
+  "Confirmez le montant débité à l'agence": "أكّد المبلغ المخصوم من رصيد الوكالة",
+  "compte suspendu": "حساب موقوف",
+  "1 clip validé à risque élevé": "مقطع مقبول واحد بخطورة عالية",
+});
+I18N_RX.ar.push(
+  [/^Risque élevé accepté par (.+) pour le clip « (.+) » \(score (\d+)\/100\)\.$/, "قبِل $1 الخطورة العالية للمقطع «$2» (الدرجة $3/100)."],
+  [/^Alerte de risque acceptée par (.+) pour le retrait de ([+-]?[\d\s]+ DA) de (.+) : (.+)\.$/, "قبِل $1 تنبيه الخطورة لسحب $3 بقيمة $2: $4."],
+  [/^compte suspendu, (.+)$/, "حساب موقوف، $1"],
+  [/^(\d+) clips validés à risque élevé$/, "مقاطع مقبولة بخطورة عالية (عددها $1)"],
+  [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "مبلغ هذه العملية هو $1 وليس $2: تحقّق منها مجددًا"],
+  [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "تغيّرت ميزانية هذه الحملة أثناء مراجعتك: سيُخصم $1 من رصيد الوكالة وليس $2. تحقّق منها مجددًا"],
+);

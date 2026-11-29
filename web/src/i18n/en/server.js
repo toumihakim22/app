@@ -436,3 +436,24 @@ I18N_RX.en.push(
   [/^Leçon « (.+) » retirée de l'Académie \(brouillon\) par (.+)\.$/, "Lesson “$1” removed from the Academy (draft) by $2."],
   [/^Leçon « (.+) » supprimée par (.+)\.$/, "Lesson “$1” deleted by $2."],
 );
+
+// Confirmations de l'équipe (lib/server/rules.ts : RISK_UNCONFIRMED, riskAcceptedText, WITHDRAWAL_RISK_UNCONFIRMED,
+// withdrawalRiskAcceptedText, withdrawalRiskDetail, amountChangedText, fundingChangedText, EXPECTED_COST_MISSING ;
+// validation.ts : reviewTransactionSchema). Les noms et titres restent tels quels ; le détail d'un risque accepté ($4)
+// est traduit à son tour (motifs « compte suspendu, … » et « N clips validés à risque élevé »).
+Object.assign(I18N.en, {
+  "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "High-risk clip: review its risk signals, then confirm it to approve this clip",
+  "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "Risky withdrawal (suspended account or high-risk clips): review the alerts, then confirm it to pay this withdrawal",
+  "Confirmez le montant de l'opération": "Confirm the transaction amount",
+  "Confirmez le montant débité à l'agence": "Confirm the amount charged to the agency",
+  "compte suspendu": "suspended account",
+  "1 clip validé à risque élevé": "1 approved high-risk clip",
+});
+I18N_RX.en.push(
+  [/^Risque élevé accepté par (.+) pour le clip « (.+) » \(score (\d+)\/100\)\.$/, "High risk accepted by $1 for the clip “$2” (score $3/100)."],
+  [/^Alerte de risque acceptée par (.+) pour le retrait de ([+-]?[\d\s]+ DA) de (.+) : (.+)\.$/, "Risk alert accepted by $1 for the $2 withdrawal by $3: $4."],
+  [/^compte suspendu, (.+)$/, "suspended account, $1"],
+  [/^(\d+) clips validés à risque élevé$/, "$1 approved high-risk clips"],
+  [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "This transaction's amount is $1, not $2: check it again"],
+  [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "This campaign's budget changed during your review: $1 will be charged to the agency, not $2. Check it again"],
+);
