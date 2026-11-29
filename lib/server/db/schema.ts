@@ -297,6 +297,9 @@ export const transactions = pgTable("transactions", {
   fee: integer("fee").notNull().default(0),
   status: text("status").$type<TransactionStatus>().notNull(),
   method: text("method"),
+  // Retrait : compte du moyen de retrait au moment de la demande (avec method), celui sur lequel l'équipe vire : un
+  // changement de compte dans le profil ensuite ne le modifie pas (migration 0015). Null pour les autres opérations.
+  payoutAccount: text("payout_account"),
   // Date à partir de laquelle un gain devient retirable (période de rétention anti-fraude).
   availableAt: timestamp("available_at", { withTimezone: true }),
   publicationId: text("publication_id").references(() => publications.id, { onDelete: "set null" }),

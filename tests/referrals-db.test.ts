@@ -2,8 +2,9 @@
 // - inscription : le code d'un clipper est ignoré pour un compte de sa propre boîte mail (« +étiquette », points de
 //   Gmail, googlemail.com), accepté pour une autre boîte ;
 // - premier retrait validé d'un filleul : prime refusée, avec la raison au journal, si le parrain ou le filleul est
-//   suspendu, si le filleul retire vers le même compte ou a la même boîte mail que son parrain, ou si des clips validés du
-//   filleul sont à risque élevé (même quand l'équipe paie le retrait en acceptant ce risque) ; versée sinon, une seule fois.
+//   suspendu, s'ils ont un compte de retrait en commun (profil ou demandes de retrait, même après un changement de compte)
+//   ou la même boîte mail, ou si des clips validés du filleul sont à risque élevé (même quand l'équipe paie le retrait en
+//   acceptant ce risque) ; versée sinon, une seule fois.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { and, eq } from "drizzle-orm";
@@ -48,9 +49,10 @@ test("premier retrait d'un filleul : pas de prime pour un compte suspendu, le m�
   let n = 0;
   const filleul = (name: string, extra: Partial<typeof U.$inferInsert> = {}) =>
     addUser(db, "clipper", { name, referredBy: parrain.id, payoutMethod: "BaridiMob", payoutAccount: `0079999900${String(++n).padStart(10, "0")}`, ...extra });
-  // Retrait demandé puis payé par l'équipe, alertes de risque acceptées (confirmRisk) : le paiement n'est jamais bloqué.
-  const withdraw = async (userId: string, amount = 2000) => {
-    const [t] = await db.insert(T).values({ id: newId(), ref: newRef(), userId, type: "retrait", amount: -amount, status: "En cours", method: "BaridiMob", label: "Retrait vers BaridiMob" }).returning();
+  // Retrait demandé (compte du profil enregistré avec la demande) puis payé par l'équipe, alertes de risque acceptées
+  // (confirmRisk) : le paiement n'est jamais bloqué.
+  const withdraw = async (u: { id: string; payoutAccount: string | null }, amount = 2000) => {
+    const [t] = await db.insert(T).values({ id: newId(), ref: newRef(), userId: u.id, type: "retrait", amount: -amount, status: "En cours", method: "BaridiMob", payoutAccount: u.payoutAccount, label: "Retrait vers BaridiMob" }).returning();
     await reviewTransaction(admin, t.id, { approve: true, expectedAmount: amount, confirmRisk: true });
     assert.equal((await db.select().from(T).where(eq(T.id, t.id)))[0].status, "Validé");
   };
@@ -74,7 +76,7 @@ test("premier retrait d'un filleul : pas de prime pour un compte suspendu, le m�
   await addPublication(db, nour.id, campaign.id, { status: "Validée", ownership: "verified", riskScore: 45 });
   await addPublication(db, nour.id, campaign.id, { status: "En attente", ownership: "verified", riskScore: 95 });
 
-  for (const u of [meme, bis, suspendu, risque, nour]) await withdraw(u.id);
+  for (const u of [meme, bis, suspendu, risque, nour]) await withdraw(u);
   await refused(meme, "same-account");
   await refused(bis, "same-email");
   await refused(suspendu, "referee-suspended");
@@ -86,14 +88,27 @@ test("premier retrait d'un filleul : pas de prime pour un compte suspendu, le m�
 
   // Deuxièmes retraits : rien de plus, pas même pour un filleul refusé dont le risque a disparu (seul le premier compte).
   await db.update(schema.publications).set({ riskScore: 10 }).where(eq(schema.publications.userId, risque.id));
-  for (const u of [risque, nour]) await withdraw(u.id, 1500);
+  for (const u of [risque, nour]) await withdraw(u, 1500);
   assert.deepEqual(await bonuses(), [[referralLabel(nour.name), bonus, "Validé"]]);
   assert.equal(await logged(referralRefusedText(parrain.name, risque.name, "risky-clips")), 1);
+
+  // Compte commun caché par un changement de compte : le filleul change de compte après sa demande (vers le compte de son
+  // parrain), ou le parrain a changé le sien après un retrait passé ; les demandes de retrait gardent l'ancien compte.
+  const cache = await filleul("Karim Cache", { payoutAccount: "0021234567 clé 89" });
+  const [wc] = await db.insert(T).values({ id: newId(), ref: newRef(), userId: cache.id, type: "retrait", amount: -2000, status: "En cours", method: "CCP", payoutAccount: cache.payoutAccount, label: "Retrait vers CCP" }).returning();
+  await db.update(U).set({ payoutAccount: "00799999000000000099" }).where(eq(U.id, cache.id));
+  await reviewTransaction(admin, wc.id, { approve: true, expectedAmount: 2000 });
+  await refused(cache, "same-account");
+  await db.insert(T).values({ id: newId(), ref: newRef(), userId: parrain.id, type: "retrait", amount: -3000, status: "Validé", method: "BaridiMob", payoutAccount: "00799999555555555555", label: "Retrait vers BaridiMob" });
+  const ancien = await filleul("Yanis Ancien", { payoutAccount: "007 99999 5555 5555 5555" });
+  await withdraw(ancien);
+  await refused(ancien, "same-account");
+  assert.equal((await bonuses()).length, 1);
 
   // Parrain suspendu : le premier retrait d'un nouveau filleul ne lui rapporte rien.
   const sami = await filleul("Sami Ouali");
   await db.update(U).set({ status: "Suspendu" }).where(eq(U.id, parrain.id));
-  await withdraw(sami.id);
+  await withdraw(sami);
   await refused(sami, "suspended");
   assert.equal((await bonuses()).length, 1);
 });

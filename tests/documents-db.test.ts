@@ -23,7 +23,7 @@ const T = schema.transactions, D = schema.documents;
 const user = (id: string, role: "clipper" | "agence" | "admin", locale: "fr" | "en" | "ar" = "fr") =>
   ({ id, role, email: `${id}@test.dz`, passwordHash: "", name: id === "admin" ? "Équipe" : `Compte ${id}`, locale });
 const tx = (id: string, userId: string, type: "recharge" | "retrait" | "gain", amount: number, status: "Validé" | "En cours" | "Refusé", createdAt: string, extra: Partial<typeof T.$inferInsert> = {}) =>
-  ({ id, ref: `T-${id.toUpperCase().padEnd(6, "0").slice(0, 6)}`, userId, type, amount, status, label: type === "retrait" ? "Retrait vers CCP" : "Recharge par virement bancaire", method: type === "retrait" ? "CCP" : "virement bancaire", createdAt: new Date(createdAt), ...extra });
+  ({ id, ref: `T-${id.toUpperCase().padEnd(6, "0").slice(0, 6)}`, userId, type, amount, fee: 0, status, label: type === "retrait" ? "Retrait vers CCP" : "Recharge par virement bancaire", method: type === "retrait" ? "CCP" : "virement bancaire", createdAt: new Date(createdAt), ...extra });
 
 test("migration 0007 : documents des recharges et retraits déjà validés, par type et par année", async () => {
   // Base au schéma d'avant (migrations 0000 à 0006), avec des transactions déjà traitées.
@@ -39,14 +39,18 @@ test("migration 0007 : documents des recharges et retraits déjà validés, par 
   for (const u of [user("ag", "agence", "en"), user("cl", "clipper"), user("admin", "admin")]) {
     await client.query(`insert into users (id, role, email, password_hash, name, locale) values ($1, $2, $3, $4, $5, $6)`, [u.id, u.role, u.email, u.passwordHash, u.name, u.locale]);
   }
-  await db.insert(T).values([
+  // Transactions écrites en SQL aussi : la table du schéma actuel a une colonne plus récente (payout_account, 0015).
+  for (const t of [
     tx("r1", "ag", "recharge", 100000, "Validé", "2025-12-30T10:00:00Z"),
     tx("r2", "ag", "recharge", 200000, "Validé", "2026-01-05T10:00:00Z"),
     tx("r3", "ag", "recharge", 300000, "Validé", "2026-02-05T10:00:00Z"),
     tx("r4", "ag", "recharge", 50000, "Refusé", "2026-02-06T10:00:00Z"),
     tx("w1", "cl", "retrait", -3000, "Validé", "2026-03-01T10:00:00Z", { fee: 100 }),
     tx("g1", "cl", "gain", 5000, "Validé", "2026-02-20T10:00:00Z", { label: "Derby", method: null }),
-  ]);
+  ]) {
+    await client.query(`insert into transactions (id, ref, user_id, type, label, amount, fee, status, method, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [t.id, t.ref, t.userId, t.type, t.label, t.amount, t.fee, t.status, t.method, t.createdAt]);
+  }
   await migrate(db, { migrationsFolder: "drizzle" });
   const docs = await db.select().from(D).orderBy(D.number);
   assert.deepEqual(docs.map((d) => [d.transactionId, d.number, d.kind, d.amount]), [
@@ -70,7 +74,7 @@ test("validation : facture ou reçu au numéro suivant, PDF du titulaire ou de l
   await db.insert(T).values([
     tx("r5", "ag", "recharge", 70000, "En cours", now), tx("r6", "ag", "recharge", 80000, "En cours", now),
     tx("r7", "ag", "recharge", 90000, "En cours", now, { provider: "chargily", label: "Recharge par carte CIB", method: "carte CIB" }),
-    tx("w2", "cl", "retrait", -2000, "En cours", now), tx("w3", "cl", "retrait", -2500, "En cours", now),
+    tx("w2", "cl", "retrait", -2000, "En cours", now, { payoutAccount: "0021234567 clé 89" }), tx("w3", "cl", "retrait", -2500, "En cours", now, { payoutAccount: "0021234567 clé 89" }),
   ]);
   // Deux validations simultanées : deux numéros distincts qui se suivent.
   await Promise.all([reviewTransaction(admin, "r5", { approve: true, expectedAmount: 70000 }), reviewTransaction(admin, "r6", { approve: true, expectedAmount: 80000 })]);

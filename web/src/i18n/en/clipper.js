@@ -380,6 +380,7 @@ Object.assign(I18N.en, {
   "Clip envoyé pour validation": "Clip submitted for review",
   "Le retrait minimum est de {amount}.": "The minimum withdrawal is {amount}.",
   "Montant supérieur à votre solde disponible ({amount}).": "This amount exceeds your available balance ({amount}).",
+  "Votre retrait en cours sera versé sur le compte indiqué lors de sa demande : un nouveau compte vaut pour vos prochains retraits.": "Your pending withdrawal will be paid to the account given with its request: a new account applies to your next withdrawals.",
   "Les frais du retrait instantané ({fee}) atteignent ce montant : demandez davantage, ou un retrait standard, sans frais.": "The instant withdrawal fee ({fee}) reaches this amount: request more, or a standard withdrawal, with no fee.",
   "Demande de retrait de {amount} envoyée": "Withdrawal request for {amount} sent",
   "Profil mis à jour": "Profile updated",

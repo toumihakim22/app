@@ -5,6 +5,7 @@ import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
 import {
   amountChangedText, belowMin, clipRisk, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk, keepsWeekReading, normalizeHandle,
+  payoutChangedText, WITHDRAWAL_ACCOUNT_MISSING,
   OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText,
   sentence, socialLinkError, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../../lib/server/rules";
@@ -608,7 +609,10 @@ export function balances(db: Store, userId: string) {
   return { available, pending, earned };
 }
 
-/** Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. */
+/**
+ * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
+ * moyen et le compte sont enregistrés avec la demande (comme le serveur) : l'équipe vire sur ce compte.
+ */
 export function requestWithdrawal({ db }: Ctx, user: UserRow, amount: number, instant: boolean) {
   const settings = getSettings(db);
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
@@ -620,7 +624,7 @@ export function requestWithdrawal({ db }: Ctx, user: UserRow, amount: number, in
   const id = newId();
   insertTransaction(db, {
     id, ref: newRef(), userId: user.id, type: "retrait", amount: -amount, fee, status: "En cours",
-    method: user.payoutMethod, label: `Retrait ${instant ? "instantané " : ""}vers ${user.payoutMethod}`,
+    method: user.payoutMethod, payoutAccount: user.payoutAccount, label: `Retrait ${instant ? "instantané " : ""}vers ${user.payoutMethod}`,
   });
   notifyRole(db, "admin", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
   logActivity(db, "💸", `${user.name} a demandé un retrait de ${fmt(amount)}.`);
@@ -668,6 +672,8 @@ export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decis
     if (t.type === "retrait") {
       // Demande d'avant le contrôle des frais (requestWithdrawal) : rien ne serait versé, elle ne peut qu'être rejetée.
       if (feeExceedsAmount(amount, t.fee)) throw badRequest(WITHDRAWAL_FEE_TOO_HIGH);
+      // Virement sur le compte enregistré avec la demande, jamais sur celui du profil (qui a pu changer depuis).
+      if (!t.payoutAccount?.trim()) throw badRequest(WITHDRAWAL_ACCOUNT_MISSING);
       const u = db.users.find((x) => x.id === t.userId);
       const risk = withdrawalRisks(u ?? { status: "Actif" }, db.publications.filter((p) => p.userId === t.userId));
       if (hasWithdrawalRisk(risk) && !decision.confirmRisk) throw conflict(WITHDRAWAL_RISK_UNCONFIRMED);
@@ -715,6 +721,10 @@ export function updateProfile({ db }: Ctx, user: UserRow, input: {
   }
   if (patch.name === "") throw badRequest("Le nom est obligatoire");
   const previousName = user.name;
+  // Moyen ou compte de retrait changé pendant qu'un retrait attend l'équipe : noté au journal (comme le serveur) ; ce
+  // retrait garde le compte de sa demande.
+  const payoutChanged = (patch.payoutMethod !== undefined && patch.payoutMethod !== user.payoutMethod) || (patch.payoutAccount !== undefined && patch.payoutAccount !== user.payoutAccount);
+  if (payoutChanged && db.transactions.some((t) => t.userId === user.id && t.type === "retrait" && t.status === "En cours")) logActivity(db, "💳", payoutChangedText(patch.name ?? user.name));
   Object.assign(userOf(db, user.id), patch);
   if (user.role === "agence" && patch.name && patch.name !== previousName) {
     for (const c of db.campaigns) if (c.ownerId === user.id) c.brand = patch.name;

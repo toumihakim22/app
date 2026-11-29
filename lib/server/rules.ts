@@ -40,6 +40,15 @@ export const instantFeeTooHighText = (amount: number, fee: number) =>
 export const WITHDRAWAL_FEE_TOO_HIGH = "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant";
 
 /**
+ * Compte d'un retrait : celui du profil au moment de la demande, enregistré avec elle (transactions.payout_account) ; l'équipe
+ * vire sur ce compte, jamais sur celui du profil, qui a pu changer depuis. Un retrait sans compte enregistré (ancien
+ * retrait d'un profil sans compte à la migration 0015) n'est jamais payé : à rejeter, le clipper en demande un nouveau.
+ */
+export const WITHDRAWAL_ACCOUNT_MISSING = "Aucun compte de retrait n'est enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte";
+/** Ligne du journal : compte de retrait changé pendant qu'un retrait attend l'équipe (versé sur le compte de sa demande). */
+export const payoutChangedText = (name: string) => `${name} a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande.`;
+
+/**
  * Montant supplémentaire à créditer quand les vues d'un clip validé évoluent :
  * on paie la différence avec ce qui a déjà été versé, sans dépasser le budget restant.
  */
@@ -720,19 +729,20 @@ export type ReferralRefusal = "suspended" | "referee-suspended" | "same-account"
 /**
  * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), sinon la raison du
  * refus : parrain suspendu (« suspended ») ou filleul suspendu (« referee-suspended ») ; même personne probable, quand le
- * filleul retire vers le même compte que son parrain (« same-account ») ou a la même boîte mail (« same-email »,
- * mailboxKey) ; filleul dont des clips validés sont à risque élevé (`riskyClips` de withdrawalRisks : vues suspectes,
- * « risky-clips »), même si l'équipe a accepté ce risque pour payer le retrait. Les cas sans prime du tout (pas de
- * parrain, retrait qui n'est pas le premier, prime déjà traitée) sont écartés avant.
+ * filleul et son parrain ont un compte de retrait en commun (« same-account », payoutKey : comptes de leur profil et de
+ * leurs demandes de retrait, payoutAccounts) ou la même boîte mail (« same-email », mailboxKey) ; filleul dont des clips
+ * validés sont à risque élevé (`riskyClips` de withdrawalRisks : vues suspectes, « risky-clips »), même si l'équipe a
+ * accepté ce risque pour payer le retrait. Les cas sans prime du tout (pas de parrain, retrait qui n'est pas le premier,
+ * prime déjà traitée) sont écartés avant.
  */
 export function referralDecision(
-  referrer: { status: string; payoutAccount: string | null; email: string },
-  referee: { status: string; payoutAccount: string | null; email: string; riskyClips: number },
+  referrer: { status: string; payoutAccounts: (string | null)[]; email: string },
+  referee: { status: string; payoutAccounts: (string | null)[]; email: string; riskyClips: number },
 ): "pay" | ReferralRefusal {
   if (referrer.status !== "Actif") return "suspended";
   if (referee.status !== "Actif") return "referee-suspended";
-  const a = payoutKey(referee.payoutAccount);
-  if (a && a === payoutKey(referrer.payoutAccount)) return "same-account";
+  const theirs = new Set(referrer.payoutAccounts.map(payoutKey).filter(Boolean));
+  if (referee.payoutAccounts.some((a) => theirs.has(payoutKey(a)))) return "same-account";
   if (mailboxKey(referee.email) === mailboxKey(referrer.email)) return "same-email";
   if (referee.riskyClips > 0) return "risky-clips";
   return "pay";

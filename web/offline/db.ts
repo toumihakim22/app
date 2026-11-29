@@ -133,6 +133,8 @@ function upgrade(s: Store): Store {
   for (const t of s.transactions) {
     t.provider ??= null;
     t.providerRef ??= null;
+    // Base d'avant le compte enregistré avec la demande de retrait (comme la migration 0015) : compte actuel du profil.
+    if (t.payoutAccount === undefined) t.payoutAccount = t.type === "retrait" ? s.users.find((u) => u.id === t.userId)?.payoutAccount ?? null : null;
   }
   // Plus ancien relevé gardé de chaque clip, pour la base d'avant les vues au premier relevé (comme la migration 0014).
   const oldest = new Map<string, SnapshotRow>();
@@ -327,7 +329,7 @@ export function insertPublication(db: Store, v: Pick<PubRow, "id" | "userId" | "
 }
 
 export function insertTransaction(db: Store, v: Pick<TxRow, "id" | "ref" | "userId" | "type" | "label" | "amount" | "status"> & Partial<TxRow>) {
-  const row: TxRow = { fee: 0, method: null, availableAt: null, publicationId: null, provider: null, providerRef: null, createdAt: Date.now(), ...v };
+  const row: TxRow = { fee: 0, method: null, payoutAccount: null, availableAt: null, publicationId: null, provider: null, providerRef: null, createdAt: Date.now(), ...v };
   db.transactions.push(row);
   return row;
 }

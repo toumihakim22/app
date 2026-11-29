@@ -75,7 +75,10 @@ test("retraits et recharges : montant confirmé contrôlé, retrait à risque pa
   const admin = await addUser(db, "admin", { name: "Karim Admin" });
   const campaign = await addCampaign(db);
   const op = async (userId: string, type: "retrait" | "recharge", amount: number, fee = 0) => {
-    const [t] = await db.insert(T).values({ id: newId(), ref: newRef(), userId, type, amount, fee, status: "En cours", method: type === "retrait" ? "BaridiMob" : "virement bancaire", label: type }).returning();
+    const [t] = await db.insert(T).values({
+      id: newId(), ref: newRef(), userId, type, amount, fee, status: "En cours", method: type === "retrait" ? "BaridiMob" : "virement bancaire",
+      payoutAccount: type === "retrait" ? "00799999000111222333" : null, label: type,
+    }).returning();
     return t;
   };
   const status = async (id: string) => (await db.select().from(T).where(eq(T.id, id)))[0].status;

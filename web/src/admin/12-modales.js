@@ -112,7 +112,8 @@ function admValidateModal(m, cancel) {
 
 // Retrait (payer ou rejeter) et recharge annoncée (confirmer ou rejeter) : moyen et compte, référence, montants, alertes.
 // Le montant affiché est renvoyé au serveur ; payer un retrait à risque demande une case (confirmRisk), exigée aussi par
-// le serveur (reviewTransaction).
+// le serveur (reviewTransaction). Un retrait se vire sur le compte enregistré avec sa demande (tx.payoutAccount), pas sur
+// celui du profil : une alerte signale un compte changé depuis.
 function admTxModal(m, cancel) {
   const tx = db.transactions.find((x) => x.id === m.id);
   if (!tx) return admGone(t("Opération introuvable"), t("Cette opération n'existe plus."));
@@ -121,14 +122,16 @@ function admTxModal(m, cancel) {
   const ref = `<span class="inline-flex items-center gap-0.5">${code(tx.ref)}${admCopyBtn(tx.ref, t("Copier la référence"), t("Référence copiée"))}</span>`;
   const submit = (label, ic) => `${cancel()}<button type="submit" class="${btn(approve ? "primary" : "danger")}">${ic ? icon(ic) : ""}${label}</button>`;
   if (tx.type === "retrait") {
-    const acc = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
+    const acc = admAccountValue(tx.payoutAccount), current = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
+    const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
     const first = !db.transactions.some((x) => x.userId === u.id && x.type === "retrait" && x.status === "Validé");
     const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${esc(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,
       risk.clips.length ? ["danger", `<p>${t("{clips} à risque élevé, dont les gains sont dans ce solde :", { clips: plural(risk.clips.length, "clip validé", "clips validés") })}</p><ul class="mt-1 grid gap-0.5">${clipLinks}</ul>`] : null,
-      acc ? null : ["danger", t("Aucun compte de retrait enregistré : le clipper doit d'abord en indiquer un dans son profil.")],
+      acc ? null : ["danger", t("Aucun compte de retrait enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte.")],
+      changed ? ["warning", t("Compte de retrait changé depuis cette demande (compte actuel du profil : {account}). Virez sur le compte de la demande, ci-dessus, ou rejetez ce retrait : le clipper en demandera un nouveau.", { account: current ? `<span class="font-mono" dir="ltr">${admAccount(current)}</span>` : t("Aucun compte enregistré") })] : null,
       approve && referrer && first && db.settings.referralBonus > 0
         ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: esc(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];

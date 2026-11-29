@@ -6,8 +6,8 @@ import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
 import {
-  amountChangedText, feeExceedsAmount, hasWithdrawalRisk, instantFee, instantFeeTooHighText, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText,
-  withdrawalRiskDetail, withdrawalRisks,
+  amountChangedText, feeExceedsAmount, hasWithdrawalRisk, instantFee, instantFeeTooHighText, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED,
+  withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../rules";
 import { getSettings } from "../settings";
 import { issueDocument } from "./documents";
@@ -16,7 +16,11 @@ import { rewardReferral } from "./referrals";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
-/** Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. */
+/**
+ * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
+ * moyen et le compte sont enregistrés avec la demande (method, payoutAccount) : l'équipe vire sur ce compte, même si le
+ * clipper change de compte dans son profil ensuite.
+ */
 export async function requestWithdrawal(user: User, amount: number, instant: boolean) {
   const settings = await getSettings();
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
@@ -25,14 +29,17 @@ export async function requestWithdrawal(user: User, amount: number, instant: boo
   if (feeExceedsAmount(amount, fee)) throw badRequest(instantFeeTooHighText(amount, fee));
   const db = await getDb();
   await db.transaction(async (tx) => {
-    // Verrou sur l'utilisateur pour éviter deux retraits simultanés du même solde.
-    await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, user.id)).for("update");
+    // Verrou sur l'utilisateur pour éviter deux retraits simultanés du même solde ; moyen et compte relus sous ce verrou
+    // (un changement de profil en même temps passe avant ou après, jamais à moitié).
+    const U = schema.users;
+    const [me] = await tx.select({ payoutMethod: U.payoutMethod, payoutAccount: U.payoutAccount }).from(U).where(eq(U.id, user.id)).for("update");
+    if (!me?.payoutMethod || !me.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
     const { available } = await balances(tx, user.id);
     if (amount > available) throw badRequest(`Solde disponible insuffisant (${fmt(available)})`);
     const id = newId();
     await tx.insert(schema.transactions).values({
       id, ref: newRef(), userId: user.id, type: "retrait", amount: -amount, fee, status: "En cours",
-      method: user.payoutMethod, label: `Retrait ${instant ? "instantané " : ""}vers ${user.payoutMethod}`,
+      method: me.payoutMethod, payoutAccount: me.payoutAccount, label: `Retrait ${instant ? "instantané " : ""}vers ${me.payoutMethod}`,
     });
     await notifyRole(tx, "admin", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
     await logActivity(tx, "💸", `${user.name} a demandé un retrait de ${fmt(amount)}.`);
@@ -98,6 +105,8 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
       if (t.type === "retrait") {
         // Demande d'avant le contrôle des frais (requestWithdrawal) : rien ne serait versé, elle ne peut qu'être rejetée.
         if (feeExceedsAmount(amount, t.fee)) throw badRequest(WITHDRAWAL_FEE_TOO_HIGH);
+        // Virement sur le compte enregistré avec la demande, jamais sur celui du profil (qui a pu changer depuis).
+        if (!t.payoutAccount?.trim()) throw badRequest(WITHDRAWAL_ACCOUNT_MISSING);
         const P = schema.publications;
         const [u] = await tx.select({ name: schema.users.name, status: schema.users.status }).from(schema.users).where(eq(schema.users.id, t.userId));
         const clips = await tx.select({ status: P.status, riskScore: P.riskScore }).from(P).where(and(eq(P.userId, t.userId), eq(P.status, "Validée")));

@@ -180,7 +180,8 @@ export async function stateFor(user: User) {
     })),
     // Conversations (messages dans l'ordre, non lus, réponse attendue), de la plus récente à la plus ancienne.
     threads: messageThreads(msgRows.map((m) => ({ ...m, createdAt: m.createdAt.getTime(), readAt: m.readAt?.getTime() ?? null })), isClipper),
-    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt?.toISOString() ?? null,
+    // payoutAccount : compte d'un retrait, enregistré avec la demande (le titulaire et l'équipe seulement voient ces lignes).
+    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, payoutAccount: t.payoutAccount, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt?.toISOString() ?? null,
       // Paiement en ligne : passerelle (« chargily ») ; son identifiant chez Chargily pour l'équipe seulement (support).
       provider: t.provider, ...(isAdmin ? { providerRef: t.providerRef } : {}), document: docOf.get(t.id) ?? null })),
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: n.createdAt.toISOString() })),

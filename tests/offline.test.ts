@@ -1131,6 +1131,45 @@ test("retrait : refusé quand ses frais atteignent le montant (retrait minimum b
   assert.deepEqual([s.me.available, (s.transactions as Tx[]).find((t) => t.id === old.id)!.status], [before - 151, "Refusé"]);
 });
 
+test("retrait : versé sur le compte de sa demande, même si le clipper change de compte ensuite ; base d'avant ce compte", async () => {
+  type Tx = { id: string; userId: string; type: string; status: string; payoutAccount: string | null };
+  await offlineApi.reset();
+  // Retrait d'Amira en attente (données d'exemple) : compte de son profil enregistré avec la demande.
+  await login("amira@clipboost.dz");
+  let s = await state();
+  const wd = (s.transactions as Tx[]).find((t) => t.type === "retrait" && t.status === "En cours")!;
+  assert.equal(wd.payoutAccount, "00799999001234567890");
+  // Amira change de compte : son retrait en cours garde le compte de sa demande ; le changement est noté au journal.
+  assert.equal((await call("PATCH", "/api/me", { payoutMethod: "CCP", payoutAccount: "0029999999 clé 11" })).status, 200);
+  s = await state();
+  assert.deepEqual([s.me.payoutAccount, (s.transactions as Tx[]).find((t) => t.id === wd.id)!.payoutAccount], ["0029999999 clé 11", "00799999001234567890"]);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  let adm = await state();
+  assert.equal((adm.transactions as Tx[]).find((t) => t.id === wd.id)!.payoutAccount, "00799999001234567890");
+  assert.ok(adm.activity.some((a: { text: string }) => a.text === "Amira Khelifi a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande."));
+  // L'équipe paie ce retrait (sur le compte de la demande) ; la prime de parrainage de Yacine est versée (aucun compte commun).
+  assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
+  adm = await state();
+  assert.ok(adm.activity.some((a: { text: string }) => a.text === "Prime de parrainage de 1 000 DA versée à Yacine Benali (premier retrait de Amira Khelifi)."));
+  // Nouvelle demande d'Amira (après la validation de son clip en attente, gain retirable sans rétention) : son nouveau compte.
+  assert.equal((await call("PATCH", "/api/admin/settings", { holdDays: 0 })).status, 200);
+  const amiraClip = adm.publications.find((p: { userId: string; status: string }) => p.userId === wd.userId && p.status === "En attente");
+  assert.equal((await call("POST", `/api/clips/${amiraClip.id}/review`, { approve: true })).status, 200);
+  await login("amira@clipboost.dz");
+  const before = new Set((await state()).transactions.map((t: Tx) => t.id));
+  assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
+  const next = ((await state()).transactions as Tx[]).find((t) => !before.has(t.id))!;
+  assert.deepEqual([next.type, next.payoutAccount], ["retrait", "0029999999 clé 11"]);
+
+  // Base enregistrée avant le compte des retraits (comme la migration 0015) : compte actuel du profil pour chaque retrait.
+  const store = JSON.parse(storage.get(STORAGE_KEY)!);
+  for (const t of store.transactions) delete t.payoutAccount;
+  storage.set(STORAGE_KEY, JSON.stringify(store));
+  const db = await load();
+  const account = (id: string) => db.users.find((u) => u.id === id)!.payoutAccount;
+  for (const t of db.transactions) assert.equal(t.payoutAccount, t.type === "retrait" ? account(t.userId) : null, `${t.type} ${t.label}`);
+});
+
 test("parrainage : lien, inscription avec code, prime au premier retrait seulement, même compte de retrait", async () => {
   type User = { id: string; email: string; referralCode: string | null; referredBy: string | null };
   type Tx = { id: string; type: string; label: string; amount: number; status: string; userId: string; availableAt: string | null };

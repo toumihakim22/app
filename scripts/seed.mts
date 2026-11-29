@@ -225,7 +225,7 @@ if (process.argv.includes("--demo")) {
     // Dernier relevé automatique des vues (tâche « views » de job_runs, toutes les 6 heures), tout en mode simulé.
     await db.insert(schema.jobRuns).values({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0, unconfigured: 0 } });
     const withdrawalId = newId(), rechargeId = newId();
-    await db.insert(schema.transactions).values({ id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", createdAt: daysAgo(1) });
+    await db.insert(schema.transactions).values({ id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", payoutAccount: amira.payoutAccount, createdAt: daysAgo(1) });
     const rechargeRef = newRef();
     await db.insert(schema.transactions).values({ id: rechargeId, ref: rechargeRef, userId: hoggar.id, type: "recharge", label: "Recharge par virement bancaire", amount: 600000, status: "En cours", method: "virement bancaire", createdAt: daysAgo(1) });
     // Recharge payée en ligne par carte Edahabia (Chargily Pay), validée automatiquement par le webhook.
@@ -239,8 +239,8 @@ if (process.argv.includes("--demo")) {
     const transferId = newId(), payoutId = newId(), karimPayoutId = newId(), bonusId = newId(), kp = DEMO_REFEREE_PAYOUT;
     await db.insert(schema.transactions).values([
       { id: transferId, ref: newRef(), userId: djurdjura.id, type: "recharge", label: "Recharge par virement bancaire", amount: 500000, status: "Validé", method: "virement bancaire", createdAt: daysAgo(8.2) },
-      { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", createdAt: daysAgo(4.2) },
-      { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, createdAt: daysAgo(kp.requestedDaysAgo) },
+      { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", payoutAccount: yacine.payoutAccount, createdAt: daysAgo(4.2) },
+      { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, payoutAccount: kp.account, createdAt: daysAgo(kp.requestedDaysAgo) },
       { id: bonusId, ref: newRef(), userId: yacine.id, type: "gain", label: referralLabel(karim.name), amount: DEFAULT_SETTINGS.referralBonus, status: "Validé", availableAt: daysAgo(kp.paidDaysAgo - DEFAULT_SETTINGS.holdDays), createdAt: daysAgo(kp.paidDaysAgo) },
     ]);
     await db.insert(schema.referralRewards).values({ refereeId: karim.id, referrerId: yacine.id, amount: DEFAULT_SETTINGS.referralBonus, transactionId: bonusId, createdAt: daysAgo(kp.paidDaysAgo) });

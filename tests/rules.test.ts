@@ -396,20 +396,25 @@ test("parrainage : codes, parrain accepté, décision de la prime et textes", ()
   assert.equal(acceptedReferrer(yacine, nour({ email: "ya.cine+2@gmail.com" })), null);
   assert.equal(acceptedReferrer(yacine, nour({ email: "YACINE@googlemail.com" })), null);
   assert.equal(payoutKey(" 0021234567 Clé-89 "), payoutKey("0021234567clé89"));
-  const parrain = (v: Partial<{ status: string; payoutAccount: string | null; email: string }> = {}) => ({ status: "Actif", payoutAccount: "0021234567 clé 89", email: "yacine@gmail.com", ...v });
-  const filleul = (v: Partial<{ status: string; payoutAccount: string | null; email: string; riskyClips: number }> = {}) =>
-    ({ status: "Actif", payoutAccount: "00799999001234567890", email: "nour@gmail.com", riskyClips: 0, ...v });
+  // Comptes de retrait connus de chacun : profil et demandes de retrait (comptes enregistrés avec elles).
+  const parrain = (v: Partial<{ status: string; payoutAccounts: (string | null)[]; email: string }> = {}) => ({ status: "Actif", payoutAccounts: ["0021234567 clé 89"], email: "yacine@gmail.com", ...v });
+  const filleul = (v: Partial<{ status: string; payoutAccounts: (string | null)[]; email: string; riskyClips: number }> = {}) =>
+    ({ status: "Actif", payoutAccounts: ["00799999001234567890"], email: "nour@gmail.com", riskyClips: 0, ...v });
   assert.equal(referralDecision(parrain(), filleul()), "pay");
-  assert.equal(referralDecision(parrain(), filleul({ payoutAccount: "0021234567 CLÉ 89" })), "same-account");
-  assert.equal(referralDecision(parrain({ status: "Suspendu", payoutAccount: null }), filleul({ payoutAccount: "1" })), "suspended");
+  assert.equal(referralDecision(parrain(), filleul({ payoutAccounts: ["0021234567 CLÉ 89"] })), "same-account");
+  // Compte commun caché par un changement de compte : le filleul a changé de compte après sa demande, ou le parrain a changé
+  // le sien avant la validation ; leurs demandes de retrait gardent l'ancien compte.
+  assert.equal(referralDecision(parrain(), filleul({ payoutAccounts: ["00799999001234567890", "0021234567-clé-89"] })), "same-account");
+  assert.equal(referralDecision(parrain({ payoutAccounts: ["00799999000000000001", "00799999001234567890"] }), filleul()), "same-account");
+  assert.equal(referralDecision(parrain({ status: "Suspendu", payoutAccounts: [null] }), filleul({ payoutAccounts: ["1"] })), "suspended");
   assert.equal(referralDecision(parrain(), filleul({ status: "Suspendu" })), "referee-suspended");
   assert.equal(referralDecision(parrain(), filleul({ email: "y.a.c.i.n.e+filleul@gmail.com" })), "same-email");
   assert.equal(referralDecision(parrain(), filleul({ riskyClips: 2 })), "risky-clips");
   // Ordre des raisons : la suspension d'abord, puis le même compte, la même boîte mail, enfin les clips à risque élevé.
   assert.equal(referralDecision(parrain({ status: "Suspendu" }), filleul({ status: "Suspendu", riskyClips: 1 })), "suspended");
-  assert.equal(referralDecision(parrain(), filleul({ payoutAccount: "0021234567clé89", email: "yacine+2@gmail.com", riskyClips: 1 })), "same-account");
+  assert.equal(referralDecision(parrain(), filleul({ payoutAccounts: ["0021234567clé89"], email: "yacine+2@gmail.com", riskyClips: 1 })), "same-account");
   // Comptes vides : jamais « le même compte ».
-  assert.equal(referralDecision(parrain({ payoutAccount: null }), filleul({ payoutAccount: "" })), "pay");
+  assert.equal(referralDecision(parrain({ payoutAccounts: [null, ""] }), filleul({ payoutAccounts: ["", null, " - "] })), "pay");
   assert.equal(referralLabel("Karim Belkacem"), "Parrainage · premier retrait de Karim Belkacem");
   assert.equal(referralNotice("Karim Belkacem", 1000), "Karim Belkacem a fait son premier retrait : +1 000 DA de parrainage");
   assert.deepEqual((["suspended", "referee-suspended", "same-account", "same-email", "risky-clips"] as const).map((r) => referralRefusedText("Yacine Benali", "Lina Mansouri", r)), [

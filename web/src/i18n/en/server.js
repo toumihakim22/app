@@ -243,6 +243,7 @@ I18N_RX.en.push(
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "Threshold not reached: $1 views minimum"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "The minimum withdrawal is $1"],
   [/^Solde disponible insuffisant \(([+-]?[\d\s]+ DA)\)$/, "Insufficient available balance ($1)"],
+  [/^(.+) a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande\.$/, "$1 changed their payout account: their pending withdrawals are still paid to the account given with each request."],
   [/^Les frais du retrait instantané \(([\d\s]+ DA)\) atteignent le montant demandé \(([\d\s]+ DA)\) : demandez davantage, ou un retrait standard, sans frais$/, "The instant withdrawal fee ($1) reaches the amount requested ($2): request more, or a standard withdrawal, with no fee"],
 
   // ---------- Campagnes : notifications et journal d'activité ----------
@@ -449,6 +450,7 @@ Object.assign(I18N.en, {
   "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "High-risk clip: review its risk signals, then confirm it to approve this clip",
   "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "Risky withdrawal (suspended account or high-risk clips): review the alerts, then confirm it to pay this withdrawal",
   "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant": "This withdrawal's fee reaches its amount, so the clipper would receive nothing: reject it to return the amount to them",
+  "Aucun compte de retrait n'est enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte": "No payout account was saved with this request: reject it, and the clipper will make a new one with their account",
   "Confirmez le montant de l'opération": "Confirm the transaction amount",
   "Confirmez le montant débité à l'agence": "Confirm the amount charged to the agency",
   "compte suspendu": "suspended account",

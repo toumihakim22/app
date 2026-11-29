@@ -179,7 +179,7 @@ export async function seed(): Promise<Store> {
   // Dernière semaine clôturée du classement (tâche « weekly ») : la semaine écoulée.
   db.jobRuns.push({ name: "weekly", lastRunAt: lastWeek.closedAt, summary: { week: lastWeek.week, winners: prizeCount, paid: prizeTotal } });
   const withdrawalId = newId(), rechargeId = newId();
-  insertTransaction(db, { id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", createdAt: daysAgo(1) });
+  insertTransaction(db, { id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", payoutAccount: amira.payoutAccount, createdAt: daysAgo(1) });
   const rechargeRef = newRef();
   insertTransaction(db, { id: rechargeId, ref: rechargeRef, userId: hoggar.id, type: "recharge", label: "Recharge par virement bancaire", amount: 600000, status: "En cours", method: "virement bancaire", createdAt: daysAgo(1) });
   const admin = db.users[0];
@@ -193,10 +193,10 @@ export async function seed(): Promise<Store> {
   // chacun a son document (factures FAC-…, reçu REC-…), numérotés dans l'ordre des dates comme par la migration 0007.
   const transferId = newId(), payoutId = newId();
   insertTransaction(db, { id: transferId, ref: newRef(), userId: djurdjura.id, type: "recharge", label: "Recharge par virement bancaire", amount: 500000, status: "Validé", method: "virement bancaire", createdAt: daysAgo(8.2) });
-  insertTransaction(db, { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", createdAt: daysAgo(4.2) });
+  insertTransaction(db, { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", payoutAccount: yacine.payoutAccount, createdAt: daysAgo(4.2) });
   // Premier retrait de Karim, filleul de Yacine, versé : son reçu, et la prime de parrainage payée à Yacine (en rétention).
   const karimPayoutId = newId(), bonusId = newId(), kp = DEMO_REFEREE_PAYOUT, bonus = DEFAULT_SETTINGS.referralBonus;
-  insertTransaction(db, { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, createdAt: daysAgo(kp.requestedDaysAgo) });
+  insertTransaction(db, { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, payoutAccount: kp.account, createdAt: daysAgo(kp.requestedDaysAgo) });
   insertTransaction(db, { id: bonusId, ref: newRef(), userId: yacine.id, type: "gain", label: referralLabel(karim.name), amount: bonus, status: "Validé", availableAt: daysAgo(kp.paidDaysAgo - DEFAULT_SETTINGS.holdDays), createdAt: daysAgo(kp.paidDaysAgo) });
   db.referralRewards.push({ refereeId: karim.id, referrerId: yacine.id, amount: bonus, transactionId: bonusId, createdAt: daysAgo(kp.paidDaysAgo) });
   notes.push([karim, kp.paidDaysAgo, "✅", `Votre retrait de ${fmt(kp.amount)} a été validé.`, link.clipperTx(karimPayoutId)], [yacine, kp.paidDaysAgo, "🎁", referralNotice(karim.name, bonus), link.clipperTx(bonusId)]);

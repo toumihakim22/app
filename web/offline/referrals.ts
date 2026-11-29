@@ -30,8 +30,8 @@ export function lookupReferral(db: Store, value: string) {
 /**
  * Prime de parrainage au premier retrait validé d'un filleul (t : le retrait, déjà « Validé »), comme rewardReferral du
  * serveur : rien sans parrain, si ce n'est pas le premier retrait validé ou si la prime est déjà traitée ; prime refusée
- * par referralDecision (parrain ou filleul suspendu, même compte de retrait, même boîte mail, clips validés du filleul à
- * risque élevé) : la raison au journal ; sinon gain du parrain, notification et journal.
+ * par referralDecision (parrain ou filleul suspendu, compte de retrait en commun, même boîte mail, clips validés du
+ * filleul à risque élevé) : la raison au journal ; sinon gain du parrain, notification et journal.
  */
 export function rewardReferral(db: Store, t: TxRow, settings: Settings) {
   if (t.type !== "retrait") return;
@@ -41,7 +41,9 @@ export function rewardReferral(db: Store, t: TxRow, settings: Settings) {
   const referrer = db.users.find((u) => u.id === referee.referredBy);
   if (!referrer || db.referralRewards.some((r) => r.refereeId === referee.id)) return;
   const riskyClips = withdrawalRisks(referee, db.publications.filter((p) => p.userId === referee.id)).riskyClips;
-  const decision = referralDecision(referrer, { ...referee, riskyClips });
+  // Comptes de retrait connus : profil et toutes les demandes de retrait de chacun (comme le serveur).
+  const accounts = (u: UserRow) => [u.payoutAccount, ...db.transactions.filter((x) => x.userId === u.id && x.type === "retrait").map((x) => x.payoutAccount)];
+  const decision = referralDecision({ ...referrer, payoutAccounts: accounts(referrer) }, { ...referee, payoutAccounts: accounts(referee), riskyClips });
   if (decision !== "pay") return logActivity(db, "🎁", referralRefusedText(referrer.name, referee.name, decision));
   const amount = settings.referralBonus, now = Date.now();
   let transactionId: string | null = null;
