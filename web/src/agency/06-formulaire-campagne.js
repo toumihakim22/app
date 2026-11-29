@@ -41,7 +41,7 @@ LIVE.campaign = (d) => {
     cover: `<span class="cover absolute inset-0 grid place-items-center overflow-hidden" data-cat="${cat}">${art}${r ? agRateChip(r) : ""}</span>`,
     rate: r < 20 || r > 2000 ? agHint(t("Entre 20 et 2 000 DA pour 1 000 vues."), !!d.rate) : t("100 000 vues = {amount}", { amount: da(r * 100) }),
     min: views(mn) || t("Gain minimum d'un clip"),
-    max: mx && mx <= mn ? agHint(t("Doit dépasser le seuil."), true) : b && mx > b ? agHint(t("Ne peut pas dépasser le budget."), true) : views(mx) || t("Gain maximum d'un clip"),
+    max: mx && mx <= mn ? agHint(t("Doit dépasser le seuil."), true) : b && mx > b ? agHint(t("Ne peut pas dépasser le budget."), true) : views(mx) || t("Gain maximum d'un clip, toutes plateformes confondues"),
     budget: `${summary(admin
       ? [[t("Budget"), money(b)], [t("Commission {brand}"), t("Aucune")], [t("Engagé à la publication"), money(b), true]]
       : [[t("Budget"), money(b)], [t("Commission {brand} ({rate} %)", { rate: commission }), money(fee)], [t("Débité à l'approbation"), money(cost), true]])}

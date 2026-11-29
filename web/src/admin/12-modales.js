@@ -3,7 +3,8 @@
 
 // ---------- Modales ----------
 
-// Relevé de vues : gain estimé en direct (même règle que le serveur : rien sous le seuil, plafonné au-delà).
+// Relevé de vues : gain estimé en direct (même règle que le serveur : rien sous le seuil, plafond du clip partagé par les
+// liens de son envoi).
 LIVE.admViews = (d) => {
   const p = state.modal && db.publications.find((x) => x.id === state.modal.id);
   if (!p) return "";
@@ -11,8 +12,8 @@ LIVE.admViews = (d) => {
   const typed = Math.floor(admParse(d.views));
   if (!Number.isFinite(typed) || typed < p.views) return `<div class="mt-5">${alertBox("warning", t("Indiquez au moins {views} : le dernier relevé ne peut pas diminuer.", { views: plural(p.views, "vue", "vues") }))}</div>`;
   const v = typed;
-  const raw = Math.floor((v * c.rate) / 1000), capped = c.maxPayout && raw >= c.maxPayout;
-  const est = raw < (c.minPayout || 0) ? 0 : Math.min(raw, c.maxPayout || Infinity);
+  const room = clipRoom(p), raw = Math.floor((v * c.rate) / 1000), capped = raw >= room;
+  const est = raw < (c.minPayout || 0) ? 0 : Math.min(raw, room);
   const rows = [[t("Seuil de paiement"), v >= seuil ? t("Atteint") : t("{pct} atteint", { pct: pct(Math.floor((v / Math.max(1, seuil)) * 100)) })]];
   if (p.status === "Validée") {
     rows.push([t("Déjà crédité"), money(p.paid || 0), true]);

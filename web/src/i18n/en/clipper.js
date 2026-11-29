@@ -341,7 +341,7 @@ Object.assign(I18N.en, {
   "Règles de la campagne": "Campaign rules",
   "Plateformes acceptées": "Accepted platforms",
   "Plateforme acceptée": "Accepted platform",
-  "Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues.": "Post your clip on just one of these platforms or on all of them: you'll add one link per platform, each paid on its own views.",
+  "Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'au plafond du clip, toutes plateformes confondues.": "Post your clip on just one of these platforms or on all of them: you'll add one link per platform, each paid on its own views, up to the clip's cap across all platforms.",
   "Fermer": "Close",
   "Rejoindre la campagne": "Join campaign",
 
@@ -355,7 +355,7 @@ Object.assign(I18N.en, {
   "Sur une seule plateforme": "On one platform only",
   "Vous choisissez laquelle juste après.": "You'll pick which one next.",
   "Sur quelle plateforme ?": "Which platform?",
-  "Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues.": "One link per platform: each post is reviewed, then paid on its own views.",
+  "Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.": "One link per platform: each post is reviewed, then paid on its own views, up to the clip's cap across all platforms.",
   "Choisissez la plateforme pour coller le lien de votre clip.": "Choose the platform to paste your clip's link.",
   "Les champs de lien s'affichent selon votre choix.": "Link fields appear based on your choice.",
   "Le clip sera vérifié par l'équipe {brand} avant validation.": "The {brand} team will review the clip before approving it.",

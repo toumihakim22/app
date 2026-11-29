@@ -481,8 +481,8 @@ const paying = (c: CampaignRow) => c.status === "Active" || c.status === "En pau
  * Relevé des vues d'un clip : saisi par l'équipe, ou par le relevé automatique (tracking.ts, `auto` : un nombre inférieur
  * au dernier relevé garde le dernier relevé au lieu d'être refusé). `likes` : undefined ou null garde les likes connus.
  * Chaque relevé remplace celui du jour dans l'historique (snapshots), date le dernier relevé et recalcule le score de
- * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée.
- * Un doublon de vidéo (duplicateOf) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée ni confirmée (ownership).
+ * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
+ * dans la limite du plafond par clip, partagé par les liens de son envoi (clipPaid). Un doublon de vidéo (duplicateOf) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée ni confirmée (ownership).
  */
 export function recordViews({ db }: Ctx, id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const settings = getSettings(db);
@@ -504,7 +504,7 @@ export function recordViews({ db }: Ctx, id: string, views: number, likes?: numb
   if (Date.now() - p.approvedAt > settings.earningDays * 86_400_000) return;
   const c = getCampaign(db, p.campaignId);
   if (!paying(c)) return;
-  const extra = payoutDelta(views, c, p.paid);
+  const extra = payoutDelta(views, c, p.paid, clipPaid(db, p));
   if (!extra) return;
   credit(db, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
 }
@@ -516,6 +516,9 @@ function riskOf(db: Store, p: PubRow, views: number, likes: number | null) {
   const social = db.social.find((a) => a.userId === p.userId && a.platform === p.platform && a.status === "verified");
   return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null }, { duplicate: !!p.duplicateOf });
 }
+
+/** Déjà versé pour le clip entier (plafond partagé, payoutDelta) : tous les liens de son envoi (même lot), ce lien compris. */
+const clipPaid = (db: Store, p: PubRow) => (p.batch ? db.publications.filter((x) => x.campaignId === p.campaignId && x.batch === p.batch).reduce((s, x) => s + x.paid, 0) : p.paid);
 
 function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: string, holdDays: number) {
   const spent = c.spent + amount;
@@ -537,7 +540,8 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
 /**
  * Validation d'un clip (validateClip du serveur) : validation normale (reviewClip) ou recours accepté (appeals.ts),
  * mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon l'erreur est levée (la requête n'enregistre
- * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper, avec sa notification. Renvoie le montant.
+ * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper (seuil du lien, plafond par clip partagé par
+ * les liens de son envoi, budget restant), avec sa notification. Renvoie le montant.
  * Un doublon de vidéo (duplicateOf) n'est jamais validé. Propriété de la vidéo ni vérifiée ni confirmée : l'équipe doit
  * confirmer l'avoir vérifiée (`confirmOwnership`), et sa confirmation est enregistrée. Risque élevé : l'équipe doit
  * confirmer avoir examiné ses signaux (`confirmRisk`, 409 sinon), avec une trace au journal.
@@ -556,7 +560,7 @@ export function validateClip(db: Store, p: PubRow, holdDays: number, { admin, co
   if (risky) logActivity(db, "⚠️", riskAcceptedText(p.title, p.riskScore, admin.name));
   p.status = "Validée";
   p.approvedAt = Date.now();
-  const amount = payoutDelta(p.views, c, p.paid);
+  const amount = payoutDelta(p.views, c, p.paid, clipPaid(db, p));
   if (amount > 0) credit(db, p, c, amount, c.title, holdDays);
   return amount;
 }

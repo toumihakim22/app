@@ -352,6 +352,7 @@ Object.assign(I18N.ar, {
   "La campagne est terminée : son budget non consommé a été rendu à l'agence. Vérifiez avant de valider ce clip.": "انتهت الحملة وأُعيدت ميزانيتها غير المستهلكة إلى الوكالة. تحقّق قبل قبول هذا المقطع.",
   "{pct} du seuil : il manque {views}.": "{pct} من العتبة: ينقص {views}.",
   "Gain brut des vues": "الربح الإجمالي من المشاهدات",
+  "Déjà crédité sur ses autres plateformes": "أُضيف سابقًا عن منصاته الأخرى",
   "Gain estimé à la validation": "الربح التقديري عند القبول",
   "— sous le seuil": "— دون العتبة",
   "budget restant": "الميزانية المتبقية",

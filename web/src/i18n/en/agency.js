@@ -207,7 +207,7 @@ Object.assign(I18N.en, {
   "Gain minimum d'un clip": "Minimum earnings per clip",
   "Doit dépasser le seuil.": "Must be above the threshold.",
   "Ne peut pas dépasser le budget.": "Can't exceed the budget.",
-  "Gain maximum d'un clip": "Maximum earnings per clip",
+  "Gain maximum d'un clip, toutes plateformes confondues": "Maximum earnings per clip, across all platforms",
   "Commission {brand}": "{brand} commission",
   "Aucune": "None",
   "Engagé à la publication": "Committed on publication",

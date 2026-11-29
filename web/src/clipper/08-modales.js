@@ -35,7 +35,7 @@ function clCampaignSheet(c, u) {
       <ul class="mt-2 grid gap-2">${c.rules.map((r) => `<li class="flex gap-2.5 text-sm text-fg-muted">${icon("check", "mt-0.5 size-4 shrink-0 text-income")}<span>${esc(r)}</span></li>`).join("")}</ul>
       <h3 class="mt-6 text-section text-fg">${plats.length > 1 ? t("Plateformes acceptées") : t("Plateforme acceptée")}</h3>
       <div class="mt-2 flex flex-wrap gap-2">${plats.map(platformTag).join("")}</div>
-      ${open && plats.length > 1 ? `<p class="mt-2 text-xs text-fg-subtle">${t("Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues.")}</p>` : ""}`,
+      ${open && plats.length > 1 ? `<p class="mt-2 text-xs text-fg-subtle">${t("Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}`,
     // Question à l'organisateur : sur une campagne active ou en pause, ou conversation déjà ouverte.
     footer: `<button type="button" data-action="close-modal" class="${btn(open ? "ghost" : "secondary")}">${t("Fermer")}</button>${clAskable(c) || clThreadOf(c.id)
       ? `<a href="#/clipper/messages/${encodeURIComponent(c.id)}" data-action="close-modal" class="${btn("secondary")}">${icon("message", "size-4")}${clThreadOf(c.id) ? t("Voir la conversation") : t("Poser une question")}</a>` : ""}${!open ? "" : joined
@@ -109,7 +109,7 @@ function clSubmitModal(m) {
 
   const links = targets.length
     ? `<div class="grid gap-4">
-        ${targets.length > 1 ? `<p class="text-xs text-fg-subtle">${t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues.")}</p>` : ""}
+        ${targets.length > 1 ? `<p class="text-xs text-fg-subtle">${t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}
         ${targets.map((p) => clUrlField(p, d[`url-${p}`], errOf(`url-${p}`), verified.get(p))).join("")}</div>`
     : `<div class="flex items-center gap-2.5 rounded-tile border border-dashed border-line-strong px-3.5 py-3 text-small text-fg-subtle">${icon("link", "size-4 shrink-0")}<span>${mode === "one" ? t("Choisissez la plateforme pour coller le lien de votre clip.") : t("Les champs de lien s'affichent selon votre choix.")}</span></div>`;
 

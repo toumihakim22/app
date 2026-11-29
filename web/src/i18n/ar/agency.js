@@ -208,7 +208,7 @@ Object.assign(I18N.ar, {
   "Gain minimum d'un clip": "الحد الأدنى لأرباح المقطع",
   "Doit dépasser le seuil.": "يجب أن يتجاوز العتبة.",
   "Ne peut pas dépasser le budget.": "لا يمكن أن يتجاوز الميزانية.",
-  "Gain maximum d'un clip": "الحد الأقصى لأرباح المقطع",
+  "Gain maximum d'un clip, toutes plateformes confondues": "الحد الأقصى لأرباح المقطع على جميع المنصات مجتمعة",
   "Commission {brand}": "عمولة {brand}",
   "Aucune": "لا شيء",
   "Engagé à la publication": "يُلتزَم به عند النشر",

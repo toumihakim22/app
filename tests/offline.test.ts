@@ -1429,6 +1429,31 @@ test("académie : rendu du corps des leçons (paragraphes, puces, étapes, écha
   assert.deepEqual(movedOrder([{ id: "a" }, { id: "b" }], "a", "down"), ["b", "a"]);
 });
 
+test("plafond par clip : partagé par les liens d'un même envoi, toutes plateformes confondues", async () => {
+  await offlineApi.reset();
+  type Pub = { id: string; title: string; platform: string; paid: number; status: string };
+  // « But de la 89e » : TikTok validé (48 200 vues, 7 230 DA versés) et Instagram en attente (12 500 vues : 1 875 DA s'il
+  // était seul), du même envoi. L'agence a fixé un plafond de 8 000 DA par clip : il reste 770 DA pour Instagram.
+  const store = await load();
+  store.campaigns.find((c) => c.title === "Derby Algérois")!.maxPayout = 8000;
+  await save(store);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const goal = async () => {
+    const pubs = ((await state()).publications as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
+    return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
+  };
+  const before = await goal();
+  assert.deepEqual([before.tiktok.paid, before.instagram.status], [7230, "En attente"]);
+  assert.equal((await call("POST", `/api/clips/${before.instagram.id}/review`, { approve: true, confirmOwnership: true, confirmRisk: true })).status, 200);
+  // Vues supplémentaires sur TikTok (60 000, soit 9 000 DA seul) : plus rien, le plafond du clip est atteint.
+  assert.equal((await call("POST", `/api/clips/${before.tiktok.id}/views`, { views: 60_000 })).status, 200);
+  const after = await goal();
+  assert.deepEqual([after.tiktok.paid, after.instagram.paid, after.instagram.status], [7230, 770, "Validée"]);
+  await login("yacine@clipboost.dz");
+  const gains = ((await state()).transactions as { type: string; label: string; amount: number }[]).filter((t) => t.type === "gain" && t.label.startsWith("Derby Algérois"));
+  assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 7230]);
+});
+
 test("réinitialisation : retour aux données d'exemple", async () => {
   await offlineApi.reset();
   assert.equal((await call("GET", "/api/state")).data.user, null);

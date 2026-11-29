@@ -175,9 +175,11 @@ function admClipSheet(m) {
   if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   const pending = p.status === "En attente", validated = p.status === "Validée", appeal = admAppealOf(p);
   const seuil = viewsFor(c, c.minPayout), cap = viewsFor(c, c.maxPayout);
-  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond, budget restant.
-  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, capped = raw >= c.maxPayout;
-  const due = under ? 0 : Math.min(raw, c.maxPayout), remaining = Math.max(0, c.budget - c.spent), est = Math.min(due, remaining);
+  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond du clip partagé par
+  // les liens de son envoi (others : déjà crédité sur ses autres plateformes), budget restant.
+  const others = otherLinksPaid(p), room = clipRoom(p);
+  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, capped = raw >= room;
+  const due = under ? 0 : Math.min(raw, room), remaining = Math.max(0, c.budget - c.spent), est = Math.min(due, remaining);
   const siblings = p.batch ? db.publications.filter((x) => x.batch === p.batch && x.id !== p.id) : [];
   const platform = esc(p.platform);
   const linkBox = admClipLinkBox(p), people = admClipPeople(p, c);
@@ -198,7 +200,7 @@ function admClipSheet(m) {
   const threshold = under && !validated ? `<div class="mt-3">${progress(p.views, seuil, { label: false, aria: t("Progression vers le seuil") })}
       <p class="mt-1.5 text-xs tabular-nums text-fg-subtle">${t("{pct} du seuil : il manque {views}.", { pct: pct(Math.min(99, Math.floor((p.views / Math.max(1, seuil)) * 100))), views: plural(seuil - p.views, "vue", "vues") })}</p></div>` : "";
   const capNote = (txt) => `<span class="ms-1.5 text-xs font-normal text-fg-subtle">${txt}</span>`;
-  const rows = [[t("Tarif"), rate(c.rate)], [t("Gain brut des vues"), money(raw)]];
+  const rows = [[t("Tarif"), rate(c.rate)], [t("Gain brut des vues"), money(raw)], ...(others ? [[t("Déjà crédité sur ses autres plateformes"), money(others)]] : [])];
   if (pending) {
     rows.push([t("Gain estimé à la validation"), under ? `<span class="font-normal text-fg-subtle">${t("— sous le seuil")}</span>`
       : `${money(est)}${est < due ? capNote(t("budget restant")) : capped ? capNote(t("plafond")) : ""}`, true]);
@@ -236,10 +238,12 @@ function admClipSheet(m) {
 }
 
 // Validation possible d'un clip (validation, recours accepté) et gain qu'elle créditerait : même règle que le serveur
-// (payoutDelta, budget restant) ; impossible si la campagne ne paie plus ou si le seuil n'est pas atteint (blocked).
+// (payoutDelta : plafond du clip partagé par les liens de son envoi, budget restant) ; impossible si la campagne ne paie
+// plus ou si le seuil n'est pas atteint (blocked).
 function admClipCheck(p, c) {
   const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, ended = !["Active", "En pause"].includes(c.status);
-  const due = under ? 0 : Math.max(0, Math.min(raw, c.maxPayout) - (p.paid || 0)), est = Math.min(due, Math.max(0, c.budget - c.spent));
+  const paid = p.paid || 0, room = Math.max(0, clipRoom(p) - paid);
+  const due = under ? 0 : Math.max(0, Math.min(Math.min(raw, c.maxPayout) - paid, room)), est = Math.min(due, Math.max(0, c.budget - c.spent));
   const blocked = ended ? t("Cette campagne est terminée : ce clip ne peut plus être validé.")
     : under ? t("Seuil non atteint : {views} minimum", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }) : "";
   return { under, ended, est, blocked };

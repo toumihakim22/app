@@ -102,9 +102,10 @@ const paying = (c: { status: string }) => c.status === "Active" || c.status === 
  * `likes` : undefined ou null garde les likes connus. Chaque relevé remplace celui du jour dans l'historique
  * (view_snapshots), sauf celui fait avant le début de la semaine du classement, date le dernier relevé et recalcule le
  * score de risque du clip.
- * Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée.
- * Un doublon (duplicateOf, migration 0012) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée par l'API ni
- * confirmée par l'équipe (ownership, migration 0013 : clip validé avant ce contrôle, en attente de confirmation).
+ * Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
+ * dans la limite du plafond par clip, partagé par les liens de son envoi (clipPaid). Un doublon (duplicateOf, migration
+ * 0012) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée par l'API ni confirmée par l'équipe
+ * (ownership, migration 0013 : clip validé avant ce contrôle, en attente de confirmation).
  */
 export async function recordViews(id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const db = await getDb();
@@ -127,7 +128,7 @@ export async function recordViews(id: string, views: number, likes?: number | nu
     if (Date.now() - p.approvedAt.getTime() > settings.earningDays * 86_400_000) return;
     const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
     if (!paying(c)) return;
-    const extra = payoutDelta(views, c, p.paid);
+    const extra = payoutDelta(views, c, p.paid, await clipPaid(tx, p));
     if (!extra) return;
     await credit(tx, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
   });
@@ -148,6 +149,19 @@ async function riskOf(tx: Tx, p: Pub, views: number, likes: number | null) {
   const [u] = await tx.select({ createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.id, p.userId));
   const [social] = await tx.select({ verifiedAt: S.verifiedAt }).from(S).where(and(eq(S.userId, p.userId), eq(S.platform, p.platform), eq(S.status, "verified")));
   return clipRisk({ createdAt: p.createdAt.getTime(), views, likes }, latest, { userCreatedAt: u?.createdAt.getTime() ?? null, socialVerifiedAt: social?.verifiedAt?.getTime() ?? null }, { duplicate: !!p.duplicateOf });
+}
+
+/**
+ * Déjà versé pour le clip entier, dont le plafond est partagé (payoutDelta) : tous les liens de son envoi (même lot, tous
+ * dans la campagne du clip : l'index de la campagne sert la recherche), ce lien compris ; un lien sans lot est seul. Lu
+ * sous le verrou de la campagne (validateClip, recordViews) : deux liens du même lot sont payés l'un après l'autre, et le
+ * second voit ce que le premier a reçu.
+ */
+async function clipPaid(tx: Tx, p: Pub) {
+  if (!p.batch) return p.paid;
+  const P = schema.publications;
+  const [row] = await tx.select({ total: sql<string>`coalesce(sum(${P.paid}), 0)` }).from(P).where(and(eq(P.campaignId, p.campaignId), eq(P.batch, p.batch)));
+  return Number(row?.total ?? p.paid);
 }
 
 async function credit(tx: Tx, p: Pub, c: Camp, amount: number, label: string, holdDays: number) {
@@ -173,7 +187,8 @@ const confirmedOwnership = (admin: User, p: Pub, at: Date) => ({ ownership: "con
  * Validation d'un clip, verrouillé (for update) par l'appelant dans sa transaction : validation normale (reviewClip)
  * ou recours accepté (services/appeals.ts), mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon
  * l'erreur est levée et rien n'est enregistré. Le clip est validé (début de sa fenêtre de gains) et le gain de ses vues
- * relevées (seuil, plafond, budget restant) crédité au clipper, avec sa notification (credit). Renvoie le montant crédité.
+ * relevées (seuil du lien, plafond par clip partagé par les liens de son envoi, budget restant) crédité au clipper, avec
+ * sa notification (credit). Renvoie le montant crédité.
  * Un doublon de vidéo (duplicateOf) n'est jamais validé : il ne peut qu'être refusé.
  * Propriété de la vidéo ni vérifiée par l'API ni confirmée (ownership) : l'équipe doit confirmer l'avoir vérifiée
  * (`confirmOwnership`), sinon la validation est refusée ; sa confirmation est enregistrée (note, date, journal).
@@ -194,7 +209,7 @@ export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, co
   await tx.update(schema.publications).set({ status: "Validée", approvedAt: now, ...(unverified ? confirmedOwnership(admin, p, now) : {}) }).where(eq(schema.publications.id, p.id));
   if (unverified) await logActivity(tx, "🛡️", ownershipConfirmedText(p.title, admin.name));
   if (risky) await logActivity(tx, "⚠️", riskAcceptedText(p.title, p.riskScore, admin.name));
-  const amount = payoutDelta(p.views, c, p.paid);
+  const amount = payoutDelta(p.views, c, p.paid, await clipPaid(tx, p));
   if (amount > 0) await credit(tx, { ...p, status: "Validée", approvedAt: now }, c, amount, c.title, holdDays);
   return amount;
 }

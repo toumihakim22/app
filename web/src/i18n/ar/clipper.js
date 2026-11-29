@@ -341,7 +341,7 @@ Object.assign(I18N.ar, {
   "Règles de la campagne": "قواعد الحملة",
   "Plateformes acceptées": "المنصات المقبولة",
   "Plateforme acceptée": "المنصة المقبولة",
-  "Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues.": "انشر مقطعك على منصة واحدة من هذه المنصات أو عليها كلها: ستضيف رابطًا لكل منصة، ويُدفع كلٌّ منها حسب مشاهداته.",
+  "Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'au plafond du clip, toutes plateformes confondues.": "انشر مقطعك على منصة واحدة من هذه المنصات أو عليها كلها: ستضيف رابطًا لكل منصة، ويُدفع كلٌّ منها حسب مشاهداته حتى بلوغ الحد الأقصى للمقطع على جميع المنصات مجتمعة.",
   "Fermer": "إغلاق",
   "Rejoindre la campagne": "الانضمام إلى الحملة",
 
@@ -355,7 +355,7 @@ Object.assign(I18N.ar, {
   "Sur une seule plateforme": "على منصة واحدة فقط",
   "Vous choisissez laquelle juste après.": "ستختار المنصة في الخطوة التالية.",
   "Sur quelle plateforme ?": "على أي منصة؟",
-  "Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues.": "رابط لكل منصة: يُراجَع كل منشور ثم يُدفع حسب مشاهداته.",
+  "Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.": "رابط لكل منصة: يُراجَع كل منشور ثم يُدفع حسب مشاهداته حتى بلوغ الحد الأقصى للمقطع على جميع المنصات مجتمعة.",
   "Choisissez la plateforme pour coller le lien de votre clip.": "اختر المنصة لتلصق رابط مقطعك.",
   "Les champs de lien s'affichent selon votre choix.": "تظهر حقول الروابط حسب اختيارك.",
   "Le clip sera vérifié par l'équipe {brand} avant validation.": "سيراجع فريق {brand} المقطع قبل قبوله.",

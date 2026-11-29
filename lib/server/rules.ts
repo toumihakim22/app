@@ -49,11 +49,14 @@ export const WITHDRAWAL_ACCOUNT_MISSING = "Aucun compte de retrait n'est enregis
 export const payoutChangedText = (name: string) => `${name} a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande.`;
 
 /**
- * Montant supplémentaire à créditer quand les vues d'un clip validé évoluent :
- * on paie la différence avec ce qui a déjà été versé, sans dépasser le budget restant.
+ * Montant supplémentaire à créditer quand les vues d'un lien validé évoluent : la différence avec ce qui a déjà été versé
+ * pour ce lien (alreadyPaid), sans dépasser le plafond par clip ni le budget restant. Le plafond (maxPayout) vaut pour le
+ * clip entier : les liens d'un même envoi (la même vidéo publiée sur plusieurs plateformes, même lot) le partagent.
+ * clipPaid : déjà versé pour tout le lot, ce lien compris (pour un lien seul, clipPaid = alreadyPaid). Le seuil minimum
+ * reste vérifié lien par lien (payoutFor).
  */
-export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number }, alreadyPaid: number) {
-  const due = payoutFor(views, c) - alreadyPaid;
+export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number }, alreadyPaid: number, clipPaid: number) {
+  const due = Math.min(payoutFor(views, c) - alreadyPaid, c.maxPayout - clipPaid);
   if (due <= 0) return 0;
   return Math.max(0, Math.min(due, c.budget - c.spent));
 }

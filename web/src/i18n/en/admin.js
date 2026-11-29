@@ -351,6 +351,7 @@ Object.assign(I18N.en, {
   "La campagne est terminée : son budget non consommé a été rendu à l'agence. Vérifiez avant de valider ce clip.": "The campaign has ended: its unspent budget was returned to the agency. Check before approving this clip.",
   "{pct} du seuil : il manque {views}.": "{pct} of the threshold: {views} to go.",
   "Gain brut des vues": "Gross earnings from views",
+  "Déjà crédité sur ses autres plateformes": "Already credited on its other platforms",
   "Gain estimé à la validation": "Estimated earnings on approval",
   "— sous le seuil": "— below the threshold",
   "budget restant": "remaining budget",

@@ -45,9 +45,30 @@ test("frais du retrait instantané avec minimum", () => {
 
 test("les vues supplémentaires sont payées sans dépasser le budget", () => {
   const c = { ...derby, budget: 10000, spent: 9000 };
-  assert.equal(payoutDelta(48200, c, 7230), 0);
-  assert.equal(payoutDelta(60000, { ...c, spent: 0 }, 7230), 1770);
-  assert.equal(payoutDelta(200000, c, 7230), 1000);
+  assert.equal(payoutDelta(48200, c, 7230, 7230), 0);
+  assert.equal(payoutDelta(60000, { ...c, spent: 0 }, 7230, 7230), 1770);
+  assert.equal(payoutDelta(200000, c, 7230, 7230), 1000);
+});
+
+test("plafond par clip : partagé par les liens d'un même envoi (toutes plateformes confondues)", () => {
+  // Tarif 150 DA, seuil 300 DA, plafond 3 000 DA (atteint à 20 000 vues) ; budget large.
+  const c = { ...derby, maxPayout: 3000, budget: 1_000_000, spent: 0 };
+  // Lien seul : jusqu'au plafond, comme avant.
+  assert.equal(payoutDelta(30000, c, 0, 0), 3000);
+  // Deuxième lien du même envoi alors que le premier a reçu 2 000 DA : 1 000 DA au plus, quelles que soient ses vues.
+  assert.equal(payoutDelta(10000, c, 0, 2000), 1000);
+  assert.equal(payoutDelta(4000, c, 0, 2000), 600);
+  // Plafond du clip atteint par les autres liens : plus rien, même pour des vues supplémentaires.
+  assert.equal(payoutDelta(30000, c, 0, 3000), 0);
+  assert.equal(payoutDelta(30000, c, 1000, 3000), 0);
+  // Lien déjà payé 1 000 DA, autres liens 1 500 DA : 500 DA de marge pour tout le clip.
+  assert.equal(payoutDelta(20000, c, 1000, 2500), 500);
+  // Ancien lot qui avait déjà dépassé le plafond (règle par lien d'avant) : rien n'est repris, rien n'est ajouté.
+  assert.equal(payoutDelta(40000, c, 3000, 6000), 0);
+  // Le seuil reste celui du lien : sous le seuil, rien, même si le clip a de la marge.
+  assert.equal(payoutDelta(1500, c, 0, 0), 0);
+  // Le budget restant limite toujours.
+  assert.equal(payoutDelta(10000, { ...c, budget: 1000, spent: 800 }, 0, 0), 200);
 });
 
 test("validation des montants d'une campagne", () => {
