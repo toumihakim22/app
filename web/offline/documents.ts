@@ -2,8 +2,9 @@
 // avec le même module de mise en page (lib/server/documents.ts) et le même générateur de PDF (lib/server/pdf.ts).
 // Pas de variables d'environnement hors ligne : les mentions COMPANY_* de l'émetteur sont omises.
 import {
-  companyFrom, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, transactionsCsv, type ExportFilters,
+  companyFrom, csvCategory, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, gainSource, transactionsCsv, type ExportFilters,
 } from "../../lib/server/documents";
+import { isTeamCampaign } from "../../lib/server/rules";
 import { newId, notFound, type Store, type TxRow, type UserRow } from "./db";
 
 /**
@@ -37,18 +38,28 @@ export function transactionDocument(db: Store, user: UserRow, txId: string) {
   return { bytes, filename: documentFilename(doc.number) };
 }
 
-/** Export CSV de toutes les transactions (gains compris) selon les filtres, de la plus ancienne à la plus récente. */
+/**
+ * Export CSV de toutes les transactions (gains compris) selon les filtres, de la plus ancienne à la plus récente. La
+ * colonne « Catégorie » dit d'où vient un gain (gainSource) : prime du classement ou de parrainage, sinon la campagne
+ * de son clip, d'une agence ou de l'équipe.
+ */
 export function exportTransactions(db: Store, filters: ExportFilters) {
   const { from, to } = exportRange(filters);
   const rows = db.transactions
     .filter((t) => (!filters.type || t.type === filters.type) && (!filters.status || t.status === filters.status) && (from === null || t.createdAt >= from) && (to === null || t.createdAt < to))
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const prizes = new Set(db.weeklyAwards.map((a) => a.transactionId)), referrals = new Set(db.referralRewards.map((r) => r.transactionId));
+  const teamOf = (publicationId: string | null) => {
+    const p = publicationId ? db.publications.find((x) => x.id === publicationId) : undefined, c = p && db.campaigns.find((x) => x.id === p.campaignId);
+    return c ? isTeamCampaign(c.ownerId, c.ownerId ? db.users.find((u) => u.id === c.ownerId)?.role : null) : null;
+  };
   return transactionsCsv(rows.flatMap((t) => {
     const u = db.users.find((x) => x.id === t.userId);
     if (!u) return [];
     return [{
       ref: t.ref, createdAt: new Date(t.createdAt), type: t.type, userName: u.name, email: u.email, role: u.role, label: t.label, amount: t.amount, fee: t.fee,
       status: t.status, method: t.method, document: db.documents.find((d) => d.transactionId === t.id)?.number ?? null,
+      category: csvCategory(t.type, gainSource(prizes.has(t.id), referrals.has(t.id), teamOf(t.publicationId))),
     }];
   }));
 }

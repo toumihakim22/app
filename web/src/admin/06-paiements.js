@@ -126,7 +126,7 @@ function admExportModal(m) {
           ${field(`${t("Du")} ${OPTIONAL}`, day("from"))}
           ${field(`${t("Au")} ${OPTIONAL}`, day("to"))}
         </div>
-        ${alertBox("info", t("Colonnes : référence, date et heure (UTC), type, utilisateur, email, rôle, libellé, montant, frais, statut, moyen et numéro de facture ou de reçu."))}
+        ${alertBox("info", t("Colonnes : référence, date et heure (UTC), type, utilisateur, email, rôle, libellé, montant, frais, statut, moyen, numéro de facture ou de reçu et catégorie (qui paie un gain : agence, {brand}, prime du classement ou de parrainage)."))}
       </div>`,
     footer: `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Annuler")}</button><button type="submit" class="${btn("primary")}">${icon("download")}${t("Exporter en CSV")}</button>`,
   });

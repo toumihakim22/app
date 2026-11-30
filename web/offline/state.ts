@@ -4,7 +4,7 @@ import { balances } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { PLATFORMS } from "../../lib/server/gradients";
-import { dailyGains, isTeamCampaign, messageThreads, ownershipPayable, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
+import { dailyGains, isTeamCampaign, messageThreads, ownershipPayable, platformAccounting, RISK_WINDOW_DAYS, utcDay, type Tally } from "../../lib/server/rules";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -166,7 +166,24 @@ export function stateFor(db: Store, user: UserRow) {
     ...(isClipper || isAdmin ? { lessons: academyState(db, user) } : {}),
     // Relevé des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé (toutes, hors ligne).
     ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun ? new Date(viewsRun.lastRunAt).toISOString() : null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: [] } } : {}),
+    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    ...(isAdmin ? { accounting: accountingState(db) } : {}),
   };
+}
+
+/**
+ * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * classement et de parrainage versées (les gains référencés par weeklyAwards et referralRewards), gains versés sur les
+ * campagnes de l'équipe (isTeamCampaign).
+ */
+function accountingState(db: Store) {
+  const tally = (ids: (string | null)[]): Tally => {
+    const paid = db.transactions.filter((t) => ids.includes(t.id) && t.status !== "Refusé");
+    return { amount: paid.reduce((s, t) => s + t.amount, 0), count: paid.length };
+  };
+  const roleOf = new Map(db.users.map((u) => [u.id, u.role]));
+  const rows = db.campaigns.map((c) => ({ team: isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null), spent: c.spent, commissionRate: c.commissionRate }));
+  return platformAccounting(rows, tally(db.weeklyAwards.map((a) => a.transactionId)), tally(db.referralRewards.map((r) => r.transactionId)));
 }
 
 /** Données publiques de la page d'accueil et des écrans de connexion (aucune connexion requise). */

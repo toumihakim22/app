@@ -900,7 +900,7 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
   assert.equal(csv.headers.get("Content-Type"), "text/csv; charset=utf-8");
   assert.match(csv.headers.get("Content-Disposition") ?? "", new RegExp(`^attachment; filename="${BRAND_SLUG}-transactions-\\d{4}-\\d{2}-\\d{2}\\.csv"$`));
   const body = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await csv.arrayBuffer());
-  assert.ok(body.startsWith("\ufeffRéférence;Date;Heure;Type;Utilisateur;Email;Rôle;Libellé;Montant (DA);Frais (DA);Statut;Moyen;Document\r\n"));
+  assert.ok(body.startsWith("\ufeffRéférence;Date;Heure;Type;Utilisateur;Email;Rôle;Libellé;Montant (DA);Frais (DA);Statut;Moyen;Document;Catégorie\r\n"));
   const rows = body.trim().split("\r\n").slice(1).map((l) => l.split(";"));
   assert.ok(rows.some((r) => r[3] === "Gain"));
   assert.ok(rows.some((r) => r[0] === online.ref && r[12] === online.document && r[8] === "300000"));
@@ -1478,6 +1478,37 @@ test("ajouts de budget : commission calculée sur le budget total ; fin de campa
   await login("agence@clipboost.dz");
   now = await mine();
   assert.deepEqual([now.credit, now.campaign.reserved], [start, 0]);
+});
+
+test("comptabilité de l'admin : coûts payés par la plateforme (primes, parrainages, campagnes de l'équipe) et catégorie des gains dans l'export", async () => {
+  await offlineApi.reset();
+  await login("admin@clipboost.dz", "AdminClip2026");
+  type Camp = { title: string; ownerId: string | null; spent: number; commissionRate: number };
+  const s = await state(), acc = s.accounting, camps = s.campaigns as Camp[];
+  // Gains de l'export CSV : total et nombre par catégorie (dernière colonne).
+  const csv = await (await offlineApi.fetch("/api/admin/transactions/export?type=gain", { method: "GET" })).text();
+  const byCategory = new Map<string, { amount: number; count: number }>();
+  for (const cells of csv.trim().split("\r\n").slice(1).map((l) => l.split(";"))) {
+    const v = byCategory.get(cells.at(-1)!) ?? { amount: 0, count: 0 };
+    byCategory.set(cells.at(-1)!, { amount: v.amount + Number(cells[8]), count: v.count + 1 });
+  }
+  assert.deepEqual([...byCategory.keys()].sort(), ["Gain de campagne d'agence", `Gain de campagne ${BRAND_NAME}`, "Prime de parrainage", "Prime du classement"].sort());
+  // Primes du classement et de parrainage (Karim, filleul de Yacine) : mêmes montants dans la vue d'ensemble et l'export.
+  assert.deepEqual([acc.prizes, acc.referrals], [byCategory.get("Prime du classement"), byCategory.get("Prime de parrainage")]);
+  assert.ok(acc.prizes.count >= 3 && acc.prizes.amount > 0 && acc.referrals.count === 1);
+  // Campagnes de l'équipe (sans agence ni commission, comme Kahwa du matin) : leurs dépenses, les gains « campagne » de
+  // la plateforme dans l'export ; les gains des campagnes d'agences, leurs budgets consommés.
+  const team = camps.filter((c) => !c.ownerId), agencies = camps.filter((c) => c.ownerId);
+  assert.ok(team.some((c) => c.title === "Kahwa du matin") && team.every((c) => c.commissionRate === 0));
+  assert.deepEqual(acc.internal, { amount: team.reduce((n, c) => n + c.spent, 0), count: team.length });
+  assert.equal(byCategory.get(`Gain de campagne ${BRAND_NAME}`)!.amount, acc.internal.amount);
+  assert.equal(byCategory.get("Gain de campagne d'agence")!.amount, agencies.reduce((n, c) => n + c.spent, 0));
+  // Commissions (15 % du budget consommé des agences), coûts et solde.
+  assert.equal(acc.commissions, agencies.reduce((n, c) => n + Math.round((c.spent * c.commissionRate) / 100), 0));
+  assert.deepEqual([acc.costs, acc.balance], [acc.prizes.amount + acc.referrals.amount + acc.internal.amount, acc.commissions - acc.costs]);
+  // Réservée à l'admin.
+  await login("agence@clipboost.dz");
+  assert.equal((await state()).accounting, undefined);
 });
 
 test("réinitialisation : retour aux données d'exemple", async () => {

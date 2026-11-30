@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, commissionOn, dailyGains, endRefund, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
+  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, commissionOn, dailyGains, endRefund, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, platformAccounting, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
   RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, mailboxKey, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
@@ -68,6 +68,21 @@ test("commission : ajouts de budget calculés sur le budget total, remboursement
   assert.equal(endRefund({ budget: 10_000, reserved: 1000, commissionRate: 15, spent: 2000 }), 0);
   // Campagne de ClipBoost (sans commission ni crédit réservé) : rien à rendre.
   assert.equal(endRefund({ budget: 10_000, reserved: 0, commissionRate: 0, spent: 0 }), 0);
+});
+
+test("comptabilité de la plateforme : commissions des campagnes d'agences, coûts payés par la plateforme, solde", () => {
+  const campaigns = [
+    // Campagnes d'agences : commission de 15 % sur le budget consommé (33 333 DA → 5 000 DA ; rien consommé → 0).
+    { team: false, spent: 33_333, commissionRate: 15 }, { team: false, spent: 0, commissionRate: 15 },
+    // Campagnes de l'équipe : aucune commission, tout ce qui est versé aux clippers est un coût.
+    { team: true, spent: 12_000, commissionRate: 0 }, { team: true, spent: 0, commissionRate: 0 },
+  ];
+  assert.deepEqual(platformAccounting(campaigns, { amount: 8000, count: 2 }, { amount: 500, count: 1 }), {
+    commissions: 5000, prizes: { amount: 8000, count: 2 }, referrals: { amount: 500, count: 1 }, internal: { amount: 12_000, count: 2 }, costs: 20_500, balance: -15_500,
+  });
+  // Aucune campagne, aucune prime : tout à 0.
+  const none = { amount: 0, count: 0 };
+  assert.deepEqual(platformAccounting([], none, none), { commissions: 0, prizes: none, referrals: none, internal: none, costs: 0, balance: 0 });
 });
 
 test("les vues supplémentaires sont payées sans dépasser le budget", () => {

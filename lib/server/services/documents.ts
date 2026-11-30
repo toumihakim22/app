@@ -1,13 +1,15 @@
 // Factures et reçus des transactions (lib/server/documents.ts pour la mise en page) et export CSV pour l'équipe.
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
 import type { Tx } from "../events";
 import { notFound } from "../http";
 import { newId } from "../ids";
 import {
-  companyFrom, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, transactionsCsv, type ExportFilters,
+  companyFrom, csvCategory, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, gainSource, transactionsCsv, type ExportFilters,
 } from "../documents";
+import { isTeamCampaign } from "../rules";
 
 const D = schema.documents, T = schema.transactions;
 type Transaction = typeof T.$inferSelect;
@@ -58,20 +60,31 @@ export async function transactionDocument(user: User, txId: string) {
   return { bytes, filename: documentFilename(doc.number) };
 }
 
-/** Export CSV de toutes les transactions (gains compris) selon les filtres, de la plus ancienne à la plus récente. */
+/**
+ * Export CSV de toutes les transactions (gains compris) selon les filtres, de la plus ancienne à la plus récente. La
+ * colonne « Catégorie » dit d'où vient un gain (gainSource) : prime du classement ou de parrainage, sinon la campagne
+ * de son clip, d'une agence ou de l'équipe (son propriétaire, owner).
+ */
 export async function exportTransactions(filters: ExportFilters) {
   const db = await getDb();
   const { from, to } = exportRange(filters);
+  const W = schema.weeklyAwards, R = schema.referralRewards, P = schema.publications, C = schema.campaigns, owner = alias(schema.users, "owner");
   const where = and(
     filters.type ? eq(T.type, filters.type) : undefined,
     filters.status ? eq(T.status, filters.status) : undefined,
     from !== null ? gte(T.createdAt, new Date(from)) : undefined,
     to !== null ? lt(T.createdAt, new Date(to)) : undefined,
   );
-  const rows = await db.select({ t: T, name: schema.users.name, email: schema.users.email, role: schema.users.role, document: D.number })
+  const rows = await db.select({
+    t: T, name: schema.users.name, email: schema.users.email, role: schema.users.role, document: D.number,
+    prize: W.week, referral: R.refereeId, campaign: C.id, ownerId: C.ownerId, ownerRole: owner.role,
+  })
     .from(T).innerJoin(schema.users, eq(T.userId, schema.users.id)).leftJoin(D, eq(D.transactionId, T.id))
+    .leftJoin(W, eq(W.transactionId, T.id)).leftJoin(R, eq(R.transactionId, T.id))
+    .leftJoin(P, eq(P.id, T.publicationId)).leftJoin(C, eq(C.id, P.campaignId)).leftJoin(owner, eq(owner.id, C.ownerId))
     .where(where).orderBy(asc(T.createdAt), asc(T.id));
-  return transactionsCsv(rows.map(({ t, name, email, role, document }) => ({
+  return transactionsCsv(rows.map(({ t, name, email, role, document, prize, referral, campaign, ownerId, ownerRole }) => ({
     ref: t.ref, createdAt: t.createdAt, type: t.type, userName: name, email, role, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, document,
+    category: csvCategory(t.type, gainSource(prize !== null, referral !== null, campaign === null ? null : isTeamCampaign(ownerId, ownerRole))),
   })));
 }

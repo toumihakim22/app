@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PdfPage, pdfDocument, textWidth, winAnsi } from "../lib/server/pdf";
-import { companyFrom, csvFilename, documentLocale, documentNumber, documentSeq, invoicePdf, numberDocuments, receiptPdf, transactionsCsv } from "../lib/server/documents";
+import { companyFrom, csvCategory, csvFilename, documentLocale, documentNumber, documentSeq, gainSource, invoicePdf, numberDocuments, receiptPdf, transactionsCsv } from "../lib/server/documents";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
 const latin1 = (bytes: Uint8Array) => Array.from(bytes, (b) => String.fromCharCode(b)).join("");
@@ -86,13 +86,25 @@ test("numéros des documents : une suite par type et par année", () => {
 
 test("export CSV : BOM, « ; », guillemets, formules neutralisées", () => {
   const csv = transactionsCsv([
-    { ref: "T-AAAAAA", createdAt: new Date("2026-10-19T08:05:00Z"), type: "retrait", userName: "Yacine; \"Y\"", email: "y@x.dz", role: "clipper", label: "=HYPERLINK(1)", amount: -2000, fee: 100, status: "Validé", method: "CCP", document: "REC-2026-00001" },
-    { ref: "T-BBBBBB", createdAt: new Date("2026-10-19T23:59:00Z"), type: "gain", userName: "Lina", email: "l@x.dz", role: "clipper", label: "Derby", amount: 750, fee: 0, status: "Validé", method: null, document: null },
+    { ref: "T-AAAAAA", createdAt: new Date("2026-10-19T08:05:00Z"), type: "retrait", userName: "Yacine; \"Y\"", email: "y@x.dz", role: "clipper", label: "=HYPERLINK(1)", amount: -2000, fee: 100, status: "Validé", method: "CCP", document: "REC-2026-00001", category: "Retrait" },
+    { ref: "T-BBBBBB", createdAt: new Date("2026-10-19T23:59:00Z"), type: "gain", userName: "Lina", email: "l@x.dz", role: "clipper", label: "Derby", amount: 750, fee: 0, status: "Validé", method: null, document: null, category: "Gain de campagne d'agence" },
   ]);
-  assert.ok(csv.startsWith("﻿Référence;Date;Heure;Type;Utilisateur;Email;Rôle;Libellé;Montant (DA);Frais (DA);Statut;Moyen;Document\r\n"));
+  assert.ok(csv.startsWith("﻿Référence;Date;Heure;Type;Utilisateur;Email;Rôle;Libellé;Montant (DA);Frais (DA);Statut;Moyen;Document;Catégorie\r\n"));
   const lines = csv.slice(1).split("\r\n");
-  assert.equal(lines[1], "T-AAAAAA;19/10/2026;08:05;Retrait;\"Yacine; \"\"Y\"\"\";y@x.dz;Clipper;'=HYPERLINK(1);-2000;100;Validé;CCP;REC-2026-00001");
-  assert.equal(lines[2], "T-BBBBBB;19/10/2026;23:59;Gain;Lina;l@x.dz;Clipper;Derby;750;0;Validé;;");
+  assert.equal(lines[1], "T-AAAAAA;19/10/2026;08:05;Retrait;\"Yacine; \"\"Y\"\"\";y@x.dz;Clipper;'=HYPERLINK(1);-2000;100;Validé;CCP;REC-2026-00001;Retrait");
+  assert.equal(lines[2], "T-BBBBBB;19/10/2026;23:59;Gain;Lina;l@x.dz;Clipper;Derby;750;0;Validé;;;Gain de campagne d'agence");
   assert.equal(lines[3], "");
   assert.equal(csvFilename(new Date("2026-10-19T12:00:00Z")), `${BRAND_SLUG}-transactions-2026-10-19.csv`);
+});
+
+test("export CSV : catégorie d'une transaction, et origine d'un gain (prime, parrainage, campagne d'agence ou de l'équipe)", () => {
+  assert.equal(gainSource(true, false, false), "classement");
+  assert.equal(gainSource(false, true, null), "parrainage");
+  assert.equal(gainSource(false, false, false), "agence");
+  assert.equal(gainSource(false, false, true), "equipe");
+  assert.equal(gainSource(false, false, null), null);
+  assert.deepEqual(
+    [csvCategory("gain", "agence"), csvCategory("gain", "equipe"), csvCategory("gain", "classement"), csvCategory("gain", "parrainage"), csvCategory("gain", null), csvCategory("recharge", null), csvCategory("retrait", null)],
+    ["Gain de campagne d'agence", `Gain de campagne ${BRAND_NAME}`, "Prime du classement", "Prime de parrainage", "Gain", "Recharge", "Retrait"],
+  );
 });

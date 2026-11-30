@@ -45,6 +45,30 @@ export function endRefund(c: { budget: number; spent: number; reserved: number; 
   return Math.max(0, Math.min(unspent + Math.max(0, charged - commissionOn(c.spent, c.commissionRate)), c.reserved - c.spent));
 }
 
+/** Total et nombre d'opérations (primes versées…). */
+export type Tally = { amount: number; count: number };
+
+/**
+ * Comptabilité de ClipBoost (vue d'ensemble de l'admin), depuis l'ouverture. Revenus : la commission sur le budget
+ * consommé des campagnes d'agences (commissionOn). Coûts payés par ClipBoost lui-même : les primes du classement et de
+ * parrainage versées, et les gains versés sur ses propres campagnes (team : campagne de l'équipe, isTeamCampaign),
+ * qu'aucune agence ne finance. balance : commissions moins ces coûts. Indicatif : hors frais de retrait instantané,
+ * frais bancaires ou de paiement et charges de l'entreprise.
+ */
+export function platformAccounting(campaigns: { team: boolean; spent: number; commissionRate: number }[], prizes: Tally, referrals: Tally) {
+  let commissions = 0;
+  const internal: Tally = { amount: 0, count: 0 };
+  for (const c of campaigns) {
+    if (!c.team) commissions += commissionOn(c.spent, c.commissionRate);
+    else {
+      internal.amount += c.spent;
+      internal.count += 1;
+    }
+  }
+  const costs = prizes.amount + referrals.amount + internal.amount;
+  return { commissions, prizes, referrals, internal, costs, balance: commissions - costs };
+}
+
 /** Frais d'un retrait instantané. */
 export function instantFee(amount: number, feePercent: number, minFee: number) {
   return Math.max(minFee, Math.round((amount * feePercent) / 100));

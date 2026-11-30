@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
-import { getDb, schema } from "../db";
+import { getDb, schema, type Db } from "../db";
 import type { User } from "../auth";
 import { getSettings } from "../settings";
 import { balances } from "./money";
@@ -12,7 +12,7 @@ import { PLATFORMS } from "../gradients";
 import { documentNumbers } from "./documents";
 import { socialView } from "./social";
 import { isOwnershipPayable } from "./ownership";
-import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../rules";
+import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WINDOW_DAYS, utcDay } from "../rules";
 import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
@@ -199,7 +199,25 @@ export async function stateFor(user: User) {
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
     ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms() } } : {}),
+    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    ...(isAdmin ? { accounting: await accountingState(db, campaignRows, userRows) } : {}),
   };
+}
+
+/**
+ * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * classement et de parrainage versées (les gains référencés par weekly_awards et referral_rewards), gains versés sur les
+ * campagnes de l'équipe (isTeamCampaign).
+ */
+async function accountingState(db: Db, campaigns: (typeof schema.campaigns.$inferSelect)[], users: UserRow[]) {
+  const T = schema.transactions, W = schema.weeklyAwards, R = schema.referralRewards;
+  const sums = { amount: sql<string>`coalesce(sum(${T.amount}), 0)`, count: sql<string>`count(*)` };
+  const tally = (r: { amount: string; count: string } | undefined) => ({ amount: Number(r?.amount ?? 0), count: Number(r?.count ?? 0) });
+  const [prizes] = await db.select(sums).from(T).innerJoin(W, eq(W.transactionId, T.id)).where(ne(T.status, "Refusé"));
+  const [referrals] = await db.select(sums).from(T).innerJoin(R, eq(R.transactionId, T.id)).where(ne(T.status, "Refusé"));
+  const roleOf = new Map(users.map((u) => [u.id, u.role]));
+  const rows = campaigns.map((c) => ({ team: isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null), spent: c.spent, commissionRate: c.commissionRate }));
+  return platformAccounting(rows, tally(prizes), tally(referrals));
 }
 
 /** Données publiques de la page d'accueil (aucune connexion requise). */

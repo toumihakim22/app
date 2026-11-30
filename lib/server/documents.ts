@@ -265,12 +265,31 @@ export const exportRange = (f: ExportFilters) => ({
 
 export type CsvTransaction = {
   ref: string; createdAt: Date; type: string; userName: string; email: string; role: string; label: string;
-  amount: number; fee: number; status: string; method: string | null; document: string | null;
+  amount: number; fee: number; status: string; method: string | null; document: string | null; category: string;
 };
 
-export const CSV_COLUMNS = ["Référence", "Date", "Heure", "Type", "Utilisateur", "Email", "Rôle", "Libellé", "Montant (DA)", "Frais (DA)", "Statut", "Moyen", "Document"];
+export const CSV_COLUMNS = ["Référence", "Date", "Heure", "Type", "Utilisateur", "Email", "Rôle", "Libellé", "Montant (DA)", "Frais (DA)", "Statut", "Moyen", "Document", "Catégorie"];
 const TYPE_LABEL: Record<string, string> = { gain: "Gain", retrait: "Retrait", recharge: "Recharge" };
 const ROLE_LABEL: Record<string, string> = { clipper: "Clipper", agence: "Agence", admin: "Admin" };
+
+/**
+ * Origine d'un gain : clip d'une campagne d'agence (payé par le budget de l'agence), clip d'une campagne de l'équipe
+ * (isTeamCampaign), prime du classement ou prime de parrainage (ces trois-là payées par ClipBoost lui-même).
+ */
+export type GainSource = "agence" | "equipe" | "classement" | "parrainage";
+const GAIN_CATEGORY: Record<GainSource, string> = {
+  agence: "Gain de campagne d'agence", equipe: `Gain de campagne ${BRAND_NAME}`, classement: "Prime du classement", parrainage: "Prime de parrainage",
+};
+
+/**
+ * Origine d'un gain d'après ce qui le référence : une prime du classement (weekly_awards), une prime de parrainage
+ * (referral_rewards), sinon la campagne de son clip (team : campagne de l'équipe ; null : aucun clip).
+ */
+export const gainSource = (prize: boolean, referral: boolean, team: boolean | null): GainSource | null =>
+  prize ? "classement" : referral ? "parrainage" : team === null ? null : team ? "equipe" : "agence";
+
+/** Colonne « Catégorie » de l'export : l'origine d'un gain (« Gain » si elle est inconnue), sinon le type. */
+export const csvCategory = (type: string, source: GainSource | null) => (type === "gain" ? (source ? GAIN_CATEGORY[source] : "Gain") : TYPE_LABEL[type] ?? type);
 
 /**
  * Cellule CSV : entre guillemets si elle contient le séparateur, un guillemet ou un retour à la ligne. Un texte saisi
@@ -289,7 +308,7 @@ export function transactionsCsv(rows: CsvTransaction[]): string {
     const iso = r.createdAt.toISOString();
     lines.push([
       cell(r.ref), `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`, iso.slice(11, 16), cell(TYPE_LABEL[r.type] ?? r.type), cell(r.userName), cell(r.email),
-      cell(ROLE_LABEL[r.role] ?? r.role), cell(r.label), cell(r.amount, false), cell(r.fee, false), cell(r.status), cell(r.method ?? ""), cell(r.document ?? ""),
+      cell(ROLE_LABEL[r.role] ?? r.role), cell(r.label), cell(r.amount, false), cell(r.fee, false), cell(r.status), cell(r.method ?? ""), cell(r.document ?? ""), cell(r.category),
     ].join(";"));
   }
   return `﻿${lines.join("\r\n")}\r\n`;
