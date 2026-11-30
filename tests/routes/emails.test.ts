@@ -1,0 +1,156 @@
+// Emails des codes (inscription, mot de passe oublié) avec Resend : l'API de Resend est remplacée par un faux serveur
+// (fetch de ce processus) qui enregistre chaque appel et répond ce que le test prévoit. Envoi réussi, erreur passagère
+// réessayée une fois sans doublon (même clé d'idempotence), refus de Resend et quota atteints sans second essai, aucun
+// faux succès (503, code jamais reçu effacé), production sans clé refusée, un seul code par minute et par boîte mail.
+import assert from "node:assert/strict";
+import { after, before, beforeEach, test } from "node:test";
+import { and, eq, sql } from "drizzle-orm";
+import { getDb, schema } from "../../lib/server/db";
+import { EMAIL_FAILED } from "../../lib/server/email";
+import { CODE_JUST_SENT, rateLimitKey } from "../../lib/server/rate-limit";
+import { mailboxKey } from "../../lib/server/rules";
+import { PASSWORD, fails, ok } from "./actors";
+import { client, setEnv, withTestDb } from "./harness";
+import { newId } from "../../lib/server/ids";
+import { hashPassword } from "../../lib/server/password";
+
+withTestDb("cb-routes-emails-");
+
+const KEY = "re_test_123456789", FROM = "ClipBoost <no-reply@exemple.dz>";
+type Sent = { headers: Record<string, string>; body: { from: string; to: string; subject: string; text: string } };
+const sent: Sent[] = [];
+let replies: (() => Response)[] = [];
+const resend = (status: number, body: object = {}, headers: Record<string, string> = {}) => () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const delivered = resend(200, { id: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" });
+const networkDown = () => {
+  throw new TypeError("fetch failed");
+};
+
+const realFetch = globalThis.fetch;
+before(() => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith("https://api.resend.com/")) return realFetch(input, init);
+    assert.equal(url, "https://api.resend.com/emails");
+    sent.push({ headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) });
+    const reply = replies.shift();
+    assert.ok(reply, "appel à Resend non prévu par le test");
+    return reply();
+  }) as typeof fetch;
+});
+after(() => {
+  globalThis.fetch = realFetch;
+});
+// La base du fichier efface RESEND_API_KEY avant le premier test (harness.ts) : clé de test posée avant chaque test.
+beforeEach(() => {
+  setEnv({ RESEND_API_KEY: KEY, EMAIL_FROM: FROM, NODE_ENV: "test" });
+  sent.length = 0;
+  replies = [];
+});
+
+let n = 0;
+const ip = () => `198.18.0.${++n}`;
+const newEmail = () => `envoi-${++n}-${Date.now()}@test.dz`;
+const signupBody = (email: string) => ({ role: "clipper", name: "Envoi", email, country: "Algérie", password: PASSWORD, terms: true });
+const codeIn = (s: Sent) => /Votre code : (\d{6})/.exec(s.body.text)?.[1] ?? "";
+const codeRow = async (email: string, purpose: "signup" | "reset") => (await (await getDb()).select().from(schema.emailCodes).where(and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose))))[0];
+/** Compte inscrit directement en base (aucun code envoyé à sa création). */
+async function account() {
+  const email = newEmail();
+  await (await getDb()).insert(schema.users).values({ id: newId(), role: "clipper", email, name: "Inscrit", passwordHash: await hashPassword(PASSWORD) });
+  return email;
+}
+/** La minute d'attente entre deux codes de la boîte mail est passée. */
+const minuteLater = async (email: string) => (await getDb()).update(schema.rateLimits).set({ resetAt: sql`now() - interval '1 second'` }).where(eq(schema.rateLimits.key, rateLimitKey("codeResend", mailboxKey(email))));
+
+test("envoi réussi : clé, expéditeur, User-Agent et clé d'idempotence ; le code n'est jamais renvoyé à l'interface", async () => {
+  const email = newEmail(), c = client({ ip: ip() });
+  replies = [delivered];
+  const r = ok(await c("POST", "/api/auth/signup", signupBody(email)), "inscription");
+  assert.equal(r.data.devCode, undefined);
+  assert.equal(sent.length, 1);
+  const [{ headers, body }] = sent;
+  assert.equal(headers.authorization, `Bearer ${KEY}`);
+  assert.match(headers["user-agent"], /^[a-z0-9-]+-server\/1\.0$/);
+  assert.match(headers["idempotency-key"], /^code-[0-9a-f-]{36}$/);
+  assert.deepEqual([body.from, body.to], [FROM, email]);
+  assert.match(body.subject, /^Votre code de vérification /);
+  ok(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[0]) }), "code reçu par email");
+});
+
+test("erreur passagère (réseau, serveur de Resend) : un second essai avec la même clé d'idempotence, puis succès", async () => {
+  for (const first of [networkDown, resend(503, { name: "service_unavailable", message: "API is temporarily unavailable" })]) {
+    const email = newEmail(), c = client({ ip: ip() });
+    sent.length = 0;
+    replies = [first, delivered];
+    ok(await c("POST", "/api/auth/signup", signupBody(email)), "inscription");
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].headers["idempotency-key"], sent[1].headers["idempotency-key"]);
+    // Même email aux deux essais : Resend n'envoie qu'une fois pour une même clé ; le code envoyé est le bon.
+    assert.deepEqual(sent[0].body, sent[1].body);
+    ok(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[1]) }), "code reçu");
+  }
+});
+
+test("échec de l'envoi : 503 et message clair, jamais de faux succès ; le code jamais reçu est effacé", async () => {
+  const cases: [string, (() => Response)[], number][] = [
+    ["domaine non vérifié", [resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." })], 1],
+    ["quota du jour atteint", [resend(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." })], 1],
+    ["clé refusée", [resend(401, { name: "validation_error", message: "API key is invalid" })], 1],
+    ["erreur passagère deux fois", [resend(500, { name: "application_error" }), resend(500, { name: "application_error" })], 2],
+    ["réseau coupé deux fois", [networkDown, networkDown], 2],
+  ];
+  for (const [label, answers, attempts] of cases) {
+    const email = newEmail(), c = client({ ip: ip() });
+    sent.length = 0;
+    replies = [...answers];
+    fails(await c("POST", "/api/auth/signup", signupBody(email)), 503, EMAIL_FAILED);
+    assert.equal(sent.length, attempts, label);
+    assert.equal(await codeRow(email, "signup"), undefined, label);
+    fails(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[0]) }), 400, "Code expiré, demandez-en un nouveau");
+  }
+  // Mot de passe oublié d'un compte inscrit : l'échec est signalé aussi.
+  const email = await account();
+  replies = [resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." })];
+  fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), 503, EMAIL_FAILED);
+  assert.equal(await codeRow(email, "reset"), undefined);
+});
+
+test("production sans clé Resend : aucun code envoyé ni affiché, 503 au lieu d'un faux succès", async () => {
+  const email = await account();
+  setEnv({ RESEND_API_KEY: undefined, NODE_ENV: "production" });
+  try {
+    fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), 503, EMAIL_FAILED);
+    fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(newEmail())), 503, EMAIL_FAILED);
+  } finally {
+    setEnv({ NODE_ENV: "test" });
+  }
+  assert.equal(sent.length, 0);
+  assert.equal(await codeRow(email, "reset"), undefined);
+});
+
+test("un code par minute et par boîte mail : double clic, « Renvoyer le code », même réponse que le compte existe ou non", async () => {
+  // Double clic sur « Créer mon compte » : une seule inscription envoie un code.
+  const email = newEmail(), c = client({ ip: ip() });
+  replies = [delivered];
+  const both = await Promise.all([c("POST", "/api/auth/signup", signupBody(email)), c("POST", "/api/auth/signup", signupBody(email))]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
+  fails(both.find((r) => r.status === 429)!, 429, CODE_JUST_SENT);
+  assert.equal(sent.length, 1);
+  // « Renvoyer le code » dans la minute, même écrit autrement : refusé ; après la minute : un nouveau code, l'ancien ne vaut plus.
+  fails(await c("POST", "/api/auth/signup", signupBody(email.replace("@", "+bis@"))), 429, CODE_JUST_SENT);
+  await minuteLater(email);
+  replies = [delivered];
+  ok(await c("POST", "/api/auth/signup", signupBody(email)), "nouveau code");
+  assert.equal(sent.length, 2);
+  if (codeIn(sent[0]) !== codeIn(sent[1])) fails(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[0]) }), 400, "Code incorrect");
+  ok(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[1]) }), "nouveau code accepté");
+  // Mot de passe oublié : même réponse pour un compte inscrit et pour une adresse inconnue (rien n'est envoyé à celle-ci).
+  const registered = await account(), unknown = newEmail();
+  for (const address of [registered, unknown]) {
+    replies = address === registered ? [delivered] : [];
+    ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email: address }), "code demandé");
+    fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email: address }), 429, CODE_JUST_SENT);
+  }
+  assert.equal(sent.filter((s) => s.body.to === unknown).length, 0);
+});

@@ -23,6 +23,7 @@ export const LIMITS = {
   oauth: [30, 15 * MIN], // adresse IP
   signup: [10, 15 * MIN], // adresse IP
   emailCode: [5, HOUR], // boîte mail : codes d'inscription et de mot de passe oublié envoyés
+  codeResend: [1, MIN], // boîte mail : un code par minute (double clic, « Renvoyer le code » répété), message dédié
   verify: [20, 15 * MIN], // adresse IP
   forgot: [5, 15 * MIN], // adresse IP
   reset: [10, 15 * MIN], // adresse IP
@@ -45,6 +46,9 @@ export const LIMITS = {
 export type LimitName = keyof typeof LIMITS;
 
 export const TOO_MANY = "Trop de tentatives, réessayez dans quelques minutes";
+export const CODE_JUST_SENT = "Un code vient d'être envoyé à cette adresse. Patientez une minute avant d'en demander un autre.";
+/** Message propre à une limite (sinon TOO_MANY). */
+const MESSAGES: Partial<Record<LimitName, string>> = { codeResend: CODE_JUST_SENT };
 
 /** Clé d'une limite pour un sujet : le sujet (adresse IP, email, identifiant de compte) n'est gardé qu'en empreinte. */
 export const rateLimitKey = (name: LimitName, subject: string) => `${name}:${createHash("sha256").update(subject).digest("base64url")}`;
@@ -73,7 +77,7 @@ export async function rateLimit(name: LimitName, subject: string): Promise<void>
     })
     .returning({ count: R.count, retryAfter: sql<number>`greatest(1, ceil(extract(epoch from ${R.resetAt} - now())))::integer` });
   if (randomInt(PURGE_ONE_IN) === 0) await purgeExpiredRateLimits().catch((err) => console.error("[rate-limit] purge", err));
-  if (row.count > max) throw new ApiError(429, TOO_MANY, { "Retry-After": String(row.retryAfter) });
+  if (row.count > max) throw new ApiError(429, MESSAGES[name] ?? TOO_MANY, { "Retry-After": String(row.retryAfter) });
 }
 
 /** Supprime les fenêtres écoulées (une ligne écoulée vaut une ligne absente) ; renvoie le nombre de lignes supprimées. */

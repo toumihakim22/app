@@ -25,6 +25,8 @@ Object.assign(I18N.ar, {
   "Votre compte est suspendu. Contactez le support.": "حسابك موقوف. تواصل مع الدعم.",
   "Code expiré, demandez-en un nouveau": "انتهت صلاحية الرمز، اطلب رمزًا جديدًا",
   "Trop d'essais, demandez un nouveau code": "محاولات كثيرة جدًا، اطلب رمزًا جديدًا",
+  "Un code vient d'être envoyé à cette adresse. Patientez une minute avant d'en demander un autre.": "أُرسل رمز إلى هذا العنوان للتو. انتظر دقيقة قبل طلب رمز آخر.",
+  "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.": "تعذّر إرسال البريد الإلكتروني. أعد المحاولة بعد بضع دقائق.",
   "Code incorrect": "الرمز غير صحيح",
   "Les inscriptions sont momentanément fermées": "التسجيل مغلق مؤقتًا",
   "Un compte existe déjà avec cet email": "يوجد حساب مسجّل بهذا البريد الإلكتروني",

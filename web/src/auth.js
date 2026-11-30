@@ -620,8 +620,21 @@ function signupPayload() {
   };
 }
 
+// Un envoi à la fois (double clic, touche Entrée répétée) : une inscription ou un mot de passe oublié n'envoie qu'un
+// code ; le serveur refuse aussi un second code dans la minute (« Un code vient d'être envoyé… »).
+let authSending = false;
 async function handleAuthSubmit(form, data) {
   if (form === "auth-oauth") return authOAuthDemo(data);
+  if (authSending) return;
+  authSending = true;
+  try {
+    await authSubmitForm(form, data);
+  } finally {
+    authSending = false;
+  }
+}
+
+async function authSubmitForm(form, data) {
   const a = state.auth;
   a.error = "";
   try {
@@ -690,6 +703,8 @@ async function handleAuthSubmit(form, data) {
 
 // Nouveau code : inscription (étape de vérification) ou mot de passe oublié (étape du nouveau mot de passe).
 async function resendCode() {
+  if (authSending) return;
+  authSending = true;
   try {
     const res = state.route.view === "mot-de-passe"
       ? await api("POST", "/api/auth/forgot", { email: state.auth.email })
@@ -699,6 +714,8 @@ async function resendCode() {
     toast(t("Nouveau code envoyé"));
   } catch (e) {
     toast(tServer(e.message), "danger");
+  } finally {
+    authSending = false;
   }
 }
 

@@ -6,9 +6,9 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, like, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
-import { LIMITS, TOO_MANY, purgeExpiredRateLimits, rateLimit, rateLimitKey, type LimitName } from "../../lib/server/rate-limit";
+import { CODE_JUST_SENT, LIMITS, TOO_MANY, purgeExpiredRateLimits, rateLimit, rateLimitKey, type LimitName } from "../../lib/server/rate-limit";
 import { mailboxKey } from "../../lib/server/rules";
 import { PASSWORD, admin, fails, ok, signup, type Actor } from "./actors";
 import { ROOT, client, warmPool, withTestDb, type ApiResult } from "./harness";
@@ -20,17 +20,23 @@ let ipCount = 0;
 /** Adresse IP neuve (aucune limite entamée). */
 const freshIp = () => `192.0.2.${++ipCount}`;
 
-/** Limite `name` du sujet déjà atteinte (fenêtre en cours, encore 10 minutes) : la requête suivante est refusée. */
-async function exhaust(name: LimitName, subject: string, minutesLeft = 10) {
-  const db = await getDb(), values = { key: rateLimitKey(name, subject), count: LIMITS[name][0], resetAt: sql`now() + ${minutesLeft}::integer * interval '1 minute'` };
+/**
+ * Limite `name` du sujet déjà atteinte, fenêtre en cours encore `secondsLeft` secondes (par défaut 10 minutes, ou toute
+ * la fenêtre si elle est plus courte ; négatif : fenêtre écoulée) : la requête suivante est refusée.
+ */
+async function exhaust(name: LimitName, subject: string, secondsLeft = Math.min(600, LIMITS[name][1] / 1000)) {
+  const db = await getDb(), values = { key: rateLimitKey(name, subject), count: LIMITS[name][0], resetAt: sql`now() + ${secondsLeft}::integer * interval '1 second'` };
   await db.insert(R).values(values).onConflictDoUpdate({ target: R.key, set: { count: values.count, resetAt: values.resetAt } });
 }
+
+/** Limite `name` remise à zéro pour tous ses sujets (la minute d'attente entre deux codes email, par exemple). */
+const clear = async (name: LimitName) => (await getDb()).delete(R).where(like(R.key, `${name}:%`));
 
 const rowOf = async (name: LimitName, subject: string) => (await (await getDb()).select().from(R).where(eq(R.key, rateLimitKey(name, subject))))[0];
 
 /** Refus d'une limite : 429, message traduit par l'interface, Retry-After en secondes (au plus la fenêtre). */
 function limited(r: ApiResult, name: LimitName) {
-  fails(r, 429, TOO_MANY);
+  fails(r, 429, name === "codeResend" ? CODE_JUST_SENT : TOO_MANY);
   const retry = Number(r.headers.get("retry-after"));
   assert.ok(Number.isInteger(retry) && retry >= 1 && retry <= LIMITS[name][1] / 1000, `Retry-After : ${r.headers.get("retry-after")}`);
 }
@@ -76,6 +82,7 @@ test("chaque route compte sa limite pour son sujet : adresse IP, compte ou boît
     // Inscription, code email, mot de passe oublié.
     byIp("signup", "POST", "/api/auth/signup", signupBody(`a-${Date.now()}@test.dz`)),
     { limit: "emailCode", subject: mailboxKey(newcomer), call: () => client({ ip: ipD })("POST", "/api/auth/signup", signupBody(newcomer.replace("@", "+bis@"))) },
+    { limit: "codeResend", subject: mailboxKey(newcomer), call: () => client({ ip: freshIp() })("POST", "/api/auth/signup", signupBody(newcomer)) },
     byIp("verify", "POST", "/api/auth/verify", { email: newcomer, code: "000000" }),
     byIp("forgot", "POST", "/api/auth/forgot", { email: clipper.email }),
     // Compte inexistant : même refus qu'un compte inscrit (le mot de passe oublié ne révèle pas les comptes).
@@ -101,9 +108,12 @@ test("chaque route compte sa limite pour son sujet : adresse IP, compte ou boît
   ];
   for (const { limit, subject, call } of cases) {
     // Limite non atteinte : la route répond normalement (succès ou erreur métier, jamais 429)…
+    await clear("codeResend");
     const before = await call();
     assert.notEqual(before.status, 429, `${limit} : refusé avant la limite`);
-    // … puis la même requête est refusée dès que la limite de ce sujet est atteinte.
+    // … puis la même requête est refusée dès que la limite de ce sujet est atteinte (la minute d'attente entre deux
+    // codes email est passée, sauf pour la tester elle-même).
+    if (limit !== "codeResend") await clear("codeResend");
     await exhaust(limit, subject);
     limited(await call(), limit);
     // Limite remise à zéro : le cas suivant (même limite pour le même compte, comme les deux routes de paiement) repart de rien.
@@ -119,13 +129,22 @@ test("codes email : 5 par boîte mail et par heure, « +étiquette » comprise ;
   const send = (address: string, password = PASSWORD) => client({ ip: freshIp() })("POST", "/api/auth/signup", { role: "clipper", name: "Boîte", email: address, country: "Algérie", password, terms: true });
   // Mot de passe trop faible : refusé avant l'envoi du code, non compté.
   for (let i = 0; i < 3; i++) assert.equal((await send(email, "faible")).status, 400);
-  for (let i = 0; i < 5; i++) assert.match(ok(await send(i < 3 ? email : email.replace("@", `+${i}@`)), "code envoyé").data.devCode, /^\d{6}$/);
+  // Chaque envoi attend la minute imposée entre deux codes (simulée : limite « codeResend » remise à zéro).
+  for (let i = 0; i < 5; i++) {
+    await clear("codeResend");
+    assert.match(ok(await send(i < 3 ? email : email.replace("@", `+${i}@`)), "code envoyé").data.devCode, /^\d{6}$/);
+  }
+  await clear("codeResend");
   limited(await send(email.toUpperCase()), "emailCode");
   // Mot de passe oublié : même limite, que le compte existe ou non. Le code de l'inscription compte déjà pour la boîte du
   // compte inscrit : 4 demandes de plus seulement.
   const user = await signup("clipper"), forgot = (address: string) => client({ ip: freshIp() })("POST", "/api/auth/forgot", { email: address });
   for (const [address, left] of [[user.email, 4], [`absent-${Date.now()}@test.dz`, 5]] as const) {
-    for (let i = 0; i < left; i++) ok(await forgot(address), "demande de code");
+    for (let i = 0; i < left; i++) {
+      await clear("codeResend");
+      ok(await forgot(address), "demande de code");
+    }
+    await clear("codeResend");
     limited(await forgot(address), "emailCode");
   }
 });
@@ -163,19 +182,19 @@ test("plusieurs instances du serveur partagent les mêmes limites (PostgreSQL)",
 test("fenêtre écoulée : compteur remis à 1 ; une requête refusée ne prolonge pas la fenêtre ; purge des fenêtres écoulées", async () => {
   const db = await getDb();
   // Fenêtre écoulée : la requête passe et ouvre une nouvelle fenêtre.
-  await exhaust("clip", "fin", -1);
+  await exhaust("clip", "fin", -60);
   await rateLimit("clip", "fin");
   const fresh = await rowOf("clip", "fin");
   assert.equal(fresh.count, 1);
   assert.ok(fresh.resetAt.getTime() > Date.now() + LIMITS.clip[1] - 60_000, "nouvelle fenêtre d'une heure");
   // Fenêtre en cours, limite atteinte : refusée, et la fin de la fenêtre ne bouge pas.
-  await exhaust("clip", "bloqué", 5);
+  await exhaust("clip", "bloqué", 300);
   const { resetAt } = await rowOf("clip", "bloqué");
   await assert.rejects(rateLimit("clip", "bloqué"), (err: { status: number; headers: Record<string, string> }) => err.status === 429 && Number(err.headers["Retry-After"]) <= 300);
   assert.equal((await rowOf("clip", "bloqué")).resetAt.getTime(), resetAt.getTime());
   // Purge : seules les fenêtres écoulées disparaissent.
-  await exhaust("referral", "ancienne-1", -5);
-  await exhaust("referral", "ancienne-2", -60);
+  await exhaust("referral", "ancienne-1", -300);
+  await exhaust("referral", "ancienne-2", -3600);
   const expired = (await db.select({ key: R.key }).from(R).where(lte(R.resetAt, sql`now()`))).length;
   assert.ok(expired >= 2);
   assert.equal(await purgeExpiredRateLimits(), expired);

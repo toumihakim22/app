@@ -1,7 +1,8 @@
 # Contrôles automatiques de chaque pull request et de chaque envoi sur main : lint, TypeScript, migrations (sur une base
-# PostgreSQL 16 vide), tests (unitaires, puis routes de l'API sur PostgreSQL 16), build de production et version hors
-# ligne. Un contrôle en échec fait échouer le pipeline. La tâche « CI » résume l'ensemble : c'est le contrôle à exiger
-# dans la protection de la branche main (Settings → Rules) pour qu'une pull request en échec ne puisse pas être fusionnée.
+# PostgreSQL 16 vide), tests (unitaires, puis routes de l'API sur PostgreSQL 16), build de production, démarrage de
+# production (refusé sans configuration) et version hors ligne. Un contrôle en échec fait échouer le pipeline. La tâche
+# « CI » résume l'ensemble : c'est le contrôle à exiger dans la protection de la branche main (Settings → Rules) pour
+# qu'une pull request en échec ne puisse pas être fusionnée.
 name: CI
 
 on:
@@ -125,6 +126,8 @@ jobs:
       - run: npm ci
       - name: Build de l'application (next build)
         run: npm run build
+      - name: Démarrage de production refusé sans configuration, accepté avec
+        run: node scripts/check-production-start.mjs
       - name: Version hors ligne (fichier HTML autonome)
         run: node web/build.mjs --offline
 

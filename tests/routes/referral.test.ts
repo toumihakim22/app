@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
+import { rateLimitKey } from "../../lib/server/rate-limit";
+import { mailboxKey } from "../../lib/server/rules";
 import { admin, fails, liveCampaign, ok, signup, state, submitClip, txOf, verifiedClipper, type Actor } from "./actors";
 import { client, withTestDb } from "./harness";
 
@@ -57,7 +59,9 @@ test("lien de parrainage public : prénom du parrain seulement ; code inconnu, d
 test("prime au parrain au premier retrait validé du filleul, une seule fois ; même boîte mail : code ignoré", async () => {
   const team = await admin(), agency = await signup("agence"), sponsor = await signup("clipper");
   const live = await liveCampaign(agency, team), code = await codeOf(sponsor);
-  // Le parrain s'inscrit une seconde fois avec la même boîte mail (« +étiquette ») : pas son propre filleul.
+  // Le parrain s'inscrit une seconde fois avec la même boîte mail (« +étiquette ») : pas son propre filleul. Une minute
+  // plus tard (simulé) : un seul code email par minute et par boîte mail.
+  await (await getDb()).delete(schema.rateLimits).where(eq(schema.rateLimits.key, rateLimitKey("codeResend", mailboxKey(sponsor.email))));
   await signup("clipper", { ref: code, email: sponsor.email.replace("@", "+bis@") });
   const child = await referee(team, live, code);
   let s = await state(sponsor);

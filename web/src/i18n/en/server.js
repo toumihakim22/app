@@ -23,6 +23,8 @@ Object.assign(I18N.en, {
   "Votre compte est suspendu. Contactez le support.": "Your account is suspended. Please contact support.",
   "Code expiré, demandez-en un nouveau": "Code expired, request a new one",
   "Trop d'essais, demandez un nouveau code": "Too many tries, request a new code",
+  "Un code vient d'être envoyé à cette adresse. Patientez une minute avant d'en demander un autre.": "A code was just sent to this address. Please wait a minute before requesting another one.",
+  "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.": "The email could not be sent. Please try again in a few minutes.",
   "Code incorrect": "Incorrect code",
   "Les inscriptions sont momentanément fermées": "Sign-ups are temporarily closed",
   "Un compte existe déjà avec cet email": "An account already exists with this email",
