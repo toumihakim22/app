@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  viewRates, belowMin, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, commissionOn, dailyGains, endRefund, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, platformAccounting, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
+  viewRates, belowMin, CAP_SCOPES, isTeamCampaign, messageExcerpt, messageThreads, replyText, bioHasCode, clipRisk, commissionOn, dailyGains, endRefund, feeExceedsAmount, fraudRisk, fundingCost, handleInUrl, instantFee, instantFeeTooHighText, normalizeHandle, payoutDelta, payoutFor, platformAccounting, RISK_LOW_LIKES, RISK_NEW_ACCOUNT,
   RISK_SPIKE, RISK_WINDOW_DAYS, riskLevel, sentence, simulatedFirstViews, simulatedHistory, simulatedProfile, simulatedStats, socialCode, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, viewsFor, viewsTrackedText,
   acceptedReferrer, mailboxKey, normalizeReferralCode, payoutKey, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralRefusedText,
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
@@ -113,10 +113,32 @@ test("plafond par clip : partagé par les liens d'un même envoi (toutes platefo
   assert.equal(payoutDelta(10000, { ...c, budget: 1000, spent: 800 }, 0, 0), 200);
 });
 
+test("plafond par plateforme (au choix de l'agence) : chaque lien d'un envoi a le sien", () => {
+  // Mêmes montants que le plafond par clip ci-dessus, mais l'agence a choisi un plafond par plateforme.
+  const c = { ...derby, maxPayout: 3000, budget: 1_000_000, spent: 0, capScope: "platform" as const };
+  // Deuxième lien d'un envoi dont le premier a reçu 2 000 DA : jusqu'à son propre plafond, ce que le premier a reçu ne compte pas.
+  assert.equal(payoutDelta(30000, c, 0, 2000), 3000);
+  assert.equal(payoutDelta(10000, c, 0, 2000), 1500);
+  // Lien déjà payé 1 000 DA, autres liens 3 000 DA : ce lien peut encore recevoir 2 000 DA.
+  assert.equal(payoutDelta(30000, c, 1000, 4000), 2000);
+  // Son propre plafond atteint : plus rien.
+  assert.equal(payoutDelta(40000, c, 3000, 6000), 0);
+  // Le seuil du lien et le budget restant s'appliquent de même.
+  assert.equal(payoutDelta(1500, c, 0, 2000), 0);
+  assert.equal(payoutDelta(30000, { ...c, budget: 1000, spent: 800 }, 0, 2000), 200);
+  // Choix « clip », ou aucun choix (campagne d'avant l'option) : plafond par clip, partagé par l'envoi.
+  assert.equal(payoutDelta(30000, { ...c, capScope: "clip" }, 0, 2000), 1000);
+  assert.equal(payoutDelta(30000, { ...c, capScope: undefined }, 0, 2000), 1000);
+  assert.deepEqual(CAP_SCOPES, ["clip", "platform"]);
+});
+
 test("validation des montants d'une campagne", () => {
   assert.equal(validateCampaignNumbers({ rate: 150, budget: 40000, minPayout: 300, maxPayout: 3000 }, 50000), "Le budget minimum est de 50000 DA");
   assert.match(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 300 }, 50000) ?? "", /supérieur/);
-  assert.match(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 70000 }, 50000) ?? "", /dépasser le budget/);
+  assert.equal(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 70000 }, 50000), "Le plafond par clip ne peut pas dépasser le budget");
+  // Le message nomme le plafond choisi par l'agence.
+  assert.equal(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 70000, capScope: "clip" }, 50000), "Le plafond par clip ne peut pas dépasser le budget");
+  assert.equal(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 70000, capScope: "platform" }, 50000), "Le plafond par plateforme ne peut pas dépasser le budget");
   assert.equal(validateCampaignNumbers({ rate: 150, budget: 60000, minPayout: 300, maxPayout: 30000 }, 50000), null);
 });
 

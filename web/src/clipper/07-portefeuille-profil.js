@@ -114,7 +114,7 @@ function cParametres() {
   const pendingWd = myTx().some((x) => x.type === "retrait" && x.status === "En cours");
   const rules = [
     [t("Seuil de paiement"), t("Un clip doit atteindre le seuil minimum de sa campagne pour être examiné."), t("Selon la campagne")],
-    [t("Fenêtre de gains"), t("Un clip validé continue de rapporter pendant cette durée, jusqu'au plafond par clip."), plural(s.earningDays, "jour", "jours")],
+    [t("Fenêtre de gains"), t("Un clip validé continue de rapporter pendant cette durée, jusqu'au plafond de sa campagne."), plural(s.earningDays, "jour", "jours")],
     [t("Rétention"), t("Contrôle anti-fraude : chaque gain devient retirable ensuite."), plural(s.holdDays, "jour", "jours")],
     [t("Retrait minimum"), "", money(s.minWithdraw)],
     [t("Retrait standard"), "", t("Gratuit")],

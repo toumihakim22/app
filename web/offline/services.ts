@@ -1,6 +1,6 @@
 // Logique métier de la version autonome : la copie fidèle de lib/server/services/*.ts (mêmes contrôles,
 // mêmes messages, mêmes effets), sur la base locale. Les règles de calcul viennent de lib/server/rules.ts.
-import type { CampaignStatus, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
+import type { CampaignStatus, CapScope, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
 import {
@@ -221,6 +221,8 @@ export function oauthDemo({ db }: Ctx, input: { provider: OAuthProvider; name: s
 
 export type CampaignInput = {
   title: string; brand?: string; category: string; rate: number; budget: number; minPayout: number; maxPayout: number;
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme (voir payoutDelta). */
+  capScope?: CapScope;
   emoji: string; platforms: string[]; rules: string[]; image?: string | null;
 };
 
@@ -243,7 +245,7 @@ export function createCampaign({ db }: Ctx, user: UserRow, input: CampaignInput)
   insertCampaign(db, {
     id, ownerId: isAdmin ? null : user.id, brand: isAdmin ? input.brand!.trim() : user.name,
     title: input.title.trim(), category: input.category, rate: input.rate, budget: input.budget,
-    minPayout: input.minPayout, maxPayout: input.maxPayout, emoji: input.emoji,
+    minPayout: input.minPayout, maxPayout: input.maxPayout, capScope: input.capScope ?? "clip", emoji: input.emoji,
     platforms: input.platforms, rules: input.rules, gradient: GRADIENTS[n % GRADIENTS.length], image,
     status: isAdmin ? "Active" : "En attente", commissionRate: isAdmin ? 0 : settings.commissionRate,
   });
@@ -275,7 +277,7 @@ export function updateCampaign({ db }: Ctx, user: UserRow, id: string, input: Ca
   const title = input.title.trim(), relaunch = c.status === "Refusée";
   Object.assign(c, {
     title, category: input.category, rate: input.rate, budget: input.budget, minPayout: input.minPayout, maxPayout: input.maxPayout,
-    emoji: input.emoji, platforms: input.platforms, rules: input.rules, image,
+    capScope: input.capScope ?? "clip", emoji: input.emoji, platforms: input.platforms, rules: input.rules, image,
     // Pas encore financée : la commission prélevée à l'approbation est celle affichée à l'agence dans le formulaire (réglage actuel).
     commissionRate: settings.commissionRate, updatedAt: Date.now(),
   } satisfies Partial<CampaignRow>);
@@ -481,7 +483,8 @@ const paying = (c: CampaignRow) => c.status === "Active" || c.status === "En pau
  * au dernier relevé garde le dernier relevé au lieu d'être refusé). `likes` : undefined ou null garde les likes connus.
  * Chaque relevé remplace celui du jour dans l'historique (snapshots), date le dernier relevé et recalcule le score de
  * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
- * dans la limite du plafond par clip, partagé par les liens de son envoi (clipPaid). Un doublon de vidéo (duplicateOf) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée ni confirmée (ownership).
+ * dans la limite du plafond choisi pour la campagne (par clip, partagé par les liens de son envoi : clipPaid ; ou par plateforme : voir payoutDelta).
+ * Un doublon de vidéo (duplicateOf) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée ni confirmée (ownership).
  */
 export function recordViews({ db }: Ctx, id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const settings = getSettings(db);
@@ -516,7 +519,7 @@ function riskOf(db: Store, p: PubRow, views: number, likes: number | null) {
   return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null }, { duplicate: !!p.duplicateOf });
 }
 
-/** Déjà versé pour le clip entier (plafond partagé, payoutDelta) : tous les liens de son envoi (même lot), ce lien compris. */
+/** Déjà versé pour le clip entier (plafond par clip partagé, payoutDelta) : tous les liens de son envoi (même lot), ce lien compris. */
 const clipPaid = (db: Store, p: PubRow) => (p.batch ? db.publications.filter((x) => x.campaignId === p.campaignId && x.batch === p.batch).reduce((s, x) => s + x.paid, 0) : p.paid);
 
 function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: string, holdDays: number) {
@@ -539,8 +542,8 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
 /**
  * Validation d'un clip (validateClip du serveur) : validation normale (reviewClip) ou recours accepté (appeals.ts),
  * mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon l'erreur est levée (la requête n'enregistre
- * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper (seuil du lien, plafond par clip partagé par
- * les liens de son envoi, budget restant), avec sa notification. Renvoie le montant.
+ * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper (seuil du lien, plafond de la campagne : par
+ * clip, partagé par les liens de son envoi, ou par plateforme ; budget restant), avec sa notification. Renvoie le montant.
  * Un doublon de vidéo (duplicateOf) n'est jamais validé. Propriété de la vidéo ni vérifiée ni confirmée : l'équipe doit
  * confirmer l'avoir vérifiée (`confirmOwnership`), et sa confirmation est enregistrée. Risque élevé : l'équipe doit
  * confirmer avoir examiné ses signaux (`confirmRisk`, 409 sinon), avec une trace au journal.

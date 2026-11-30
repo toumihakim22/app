@@ -550,6 +550,7 @@ Object.assign(I18N.ar, {
   "Rémunération des clippers": "أجر صنّاع المقاطع",
   "Seuil par clip": "العتبة لكل مقطع",
   "Plafond par clip": "الحد الأقصى لكل مقطع",
+  "Plafond par plateforme": "الحد الأقصى لكل منصة",
   "atteint à {views}": "يُبلَغ عند {views}",
   "Budget de la campagne": "ميزانية الحملة",
   "Débité à l'approbation": "يُخصم عند الموافقة",

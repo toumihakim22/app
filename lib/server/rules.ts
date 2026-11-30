@@ -1,9 +1,16 @@
 // Règles métier pures (sans base de données), partagées par l'API et les tests.
 import { PLATFORM_HOSTS } from "./gradients";
 import { BRAND_NAME } from "../brand";
-import type { Ownership } from "./db/schema";
+import type { CapScope, Ownership } from "./db/schema";
 
 export type PayoutCampaign = { rate: number; minPayout: number; maxPayout: number };
+
+/**
+ * Portée du plafond (maxPayout), choisie par l'agence pour sa campagne (par l'équipe pour les siennes) :
+ * « clip » (par défaut) : une seule fois pour le clip entier, toutes plateformes confondues, les liens d'un même envoi
+ * se le partagent ; « platform » : chaque lien (une plateforme) a son propre plafond. Voir payoutDelta.
+ */
+export const CAP_SCOPES = ["clip", "platform"] as const satisfies readonly CapScope[];
 
 /** Gain brut d'un clip : tarif pour 1 000 vues, sans seuil ni plafond. */
 export const rawEarnings = (views: number, rate: number) => Math.floor((views * rate) / 1000);
@@ -96,21 +103,23 @@ export const payoutChangedText = (name: string) => `${name} a changé de compte 
 
 /**
  * Montant supplémentaire à créditer quand les vues d'un lien validé évoluent : la différence avec ce qui a déjà été versé
- * pour ce lien (alreadyPaid), sans dépasser le plafond par clip ni le budget restant. Le plafond (maxPayout) vaut pour le
- * clip entier : les liens d'un même envoi (la même vidéo publiée sur plusieurs plateformes, même lot) le partagent.
- * clipPaid : déjà versé pour tout le lot, ce lien compris (pour un lien seul, clipPaid = alreadyPaid). Le seuil minimum
- * reste vérifié lien par lien (payoutFor).
+ * pour ce lien (alreadyPaid), sans dépasser le plafond ni le budget restant. Plafond par clip (capScope « clip », par
+ * défaut) : il vaut pour le clip entier, les liens d'un même envoi (la même vidéo publiée sur plusieurs plateformes, même
+ * lot) le partagent ; clipPaid : déjà versé pour tout le lot, ce lien compris (pour un lien seul, clipPaid = alreadyPaid).
+ * Plafond par plateforme (capScope « platform ») : chaque lien a le sien, clipPaid ne compte pas. Le seuil minimum reste
+ * vérifié lien par lien (payoutFor).
  */
-export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number }, alreadyPaid: number, clipPaid: number) {
-  const due = Math.min(payoutFor(views, c) - alreadyPaid, c.maxPayout - clipPaid);
+export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number; capScope?: CapScope }, alreadyPaid: number, clipPaid: number) {
+  const capUsed = c.capScope === "platform" ? alreadyPaid : clipPaid;
+  const due = Math.min(payoutFor(views, c) - alreadyPaid, c.maxPayout - capUsed);
   if (due <= 0) return 0;
   return Math.max(0, Math.min(due, c.budget - c.spent));
 }
 
-export function validateCampaignNumbers(n: { rate: number; budget: number; minPayout: number; maxPayout: number }, minBudget: number): string | null {
+export function validateCampaignNumbers(n: { rate: number; budget: number; minPayout: number; maxPayout: number; capScope?: CapScope }, minBudget: number): string | null {
   if (n.budget < minBudget) return `Le budget minimum est de ${minBudget} DA`;
   if (n.maxPayout <= n.minPayout) return "Le plafond doit être supérieur au seuil minimum";
-  if (n.maxPayout > n.budget) return "Le plafond par clip ne peut pas dépasser le budget";
+  if (n.maxPayout > n.budget) return n.capScope === "platform" ? "Le plafond par plateforme ne peut pas dépasser le budget" : "Le plafond par clip ne peut pas dépasser le budget";
   return null;
 }
 

@@ -10,6 +10,11 @@ function clCampaignSheet(c, u) {
   const plats = PLATFORMS.filter((p) => c.platforms.includes(p));
   const strong = (html) => `<strong class="font-semibold">${html}</strong>`;
   const tile = (label, value, extra = "", cls = "") => `<div class="${TILE} ${cls}"><p class="text-xs text-fg-subtle">${label}</p><p class="mt-0.5 text-sm font-semibold tabular-nums text-fg">${value}</p>${extra}</div>`;
+  // Gain du seuil au plafond, par clip ou par plateforme selon le choix de l'agence (capScope).
+  const pay = { minViews: strong(plural(clThresholdViews(c), "vue", "vues")), min: da(c.minPayout), maxViews: strong(plural(viewsFor(c, c.maxPayout), "vue", "vues")), max: da(c.maxPayout) };
+  const payText = capPerPlatform(c)
+    ? t("Vous êtes payé à partir de {minViews} ({min}) et jusqu'à {maxViews} ({max}) par plateforme.", pay)
+    : t("Vous êtes payé à partir de {minViews} ({min}) et jusqu'à {maxViews} ({max}) par clip.", pay);
   return modalShell({
     title: esc(c.title), description: t("{category} · créée le {date}", { category: clCatLabel(c), date: date(c.createdAt) }), size: "lg",
     body: `<div class="cover relative aspect-[16/9] overflow-hidden rounded-tile sm:aspect-[2/1]" ${coverAttr(c)}>
@@ -27,7 +32,7 @@ function clCampaignSheet(c, u) {
           ? tile(t("Budget restant"), da(remaining), `<div class="mt-2">${progress(c.spent, c.budget, { label: false, aria: t("Budget utilisé") })}</div>`, "col-span-2 sm:col-span-1")
           : `<div class="${TILE} col-span-2 sm:col-span-1"><p class="text-xs text-fg-subtle">${t("Statut")}</p><p class="mt-1">${statusBadge(c.status)}</p></div>`}
       </div>
-      <div class="mt-4">${open ? alertBox("info", t("Vous êtes payé à partir de {minViews} ({min}) et jusqu'à {maxViews} ({max}) par clip.", { minViews: strong(plural(clThresholdViews(c), "vue", "vues")), min: da(c.minPayout), maxViews: strong(plural(viewsFor(c, c.maxPayout), "vue", "vues")), max: da(c.maxPayout) }))
+      <div class="mt-4">${open ? alertBox("info", payText)
         : alertBox("warning", c.status === "En pause"
           ? t("Cette campagne est {status} : elle n'accepte ni nouveaux clippers ni nouveaux clips pour le moment.", { status: strong(t("en pause")) })
           : t("Cette campagne est {status} : elle n'accepte plus de clippers ni de clips.", { status: strong(t("terminée")) }))}</div>
@@ -35,7 +40,9 @@ function clCampaignSheet(c, u) {
       <ul class="mt-2 grid gap-2">${c.rules.map((r) => `<li class="flex gap-2.5 text-sm text-fg-muted">${icon("check", "mt-0.5 size-4 shrink-0 text-income")}<span>${esc(r)}</span></li>`).join("")}</ul>
       <h3 class="mt-6 text-section text-fg">${plats.length > 1 ? t("Plateformes acceptées") : t("Plateforme acceptée")}</h3>
       <div class="mt-2 flex flex-wrap gap-2">${plats.map(platformTag).join("")}</div>
-      ${open && plats.length > 1 ? `<p class="mt-2 text-xs text-fg-subtle">${t("Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}`,
+      ${open && plats.length > 1 ? `<p class="mt-2 text-xs text-fg-subtle">${capPerPlatform(c)
+        ? t("Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'à son propre plafond.")
+        : t("Publiez votre clip sur une seule de ces plateformes ou sur toutes : vous indiquerez un lien par plateforme, chacun payé selon ses vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}`,
     // Question à l'organisateur : sur une campagne active ou en pause, ou conversation déjà ouverte.
     footer: `<button type="button" data-action="close-modal" class="${btn(open ? "ghost" : "secondary")}">${t("Fermer")}</button>${clAskable(c) || clThreadOf(c.id)
       ? `<a href="#/clipper/messages/${encodeURIComponent(c.id)}" data-action="close-modal" class="${btn("secondary")}">${icon("message", "size-4")}${clThreadOf(c.id) ? t("Voir la conversation") : t("Poser une question")}</a>` : ""}${!open ? "" : joined
@@ -109,7 +116,9 @@ function clSubmitModal(m) {
 
   const links = targets.length
     ? `<div class="grid gap-4">
-        ${targets.length > 1 ? `<p class="text-xs text-fg-subtle">${t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}
+        ${targets.length > 1 ? `<p class="text-xs text-fg-subtle">${capPerPlatform(c)
+          ? t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'à son propre plafond.")
+          : t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}
         ${targets.map((p) => clUrlField(p, d[`url-${p}`], errOf(`url-${p}`), verified.get(p))).join("")}</div>`
     : `<div class="flex items-center gap-2.5 rounded-tile border border-dashed border-line-strong px-3.5 py-3 text-small text-fg-subtle">${icon("link", "size-4 shrink-0")}<span>${mode === "one" ? t("Choisissez la plateforme pour coller le lien de votre clip.") : t("Les champs de lien s'affichent selon votre choix.")}</span></div>`;
 

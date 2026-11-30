@@ -103,7 +103,8 @@ const paying = (c: { status: string }) => c.status === "Active" || c.status === 
  * (view_snapshots), sauf celui fait avant le début de la semaine du classement, date le dernier relevé et recalcule le
  * score de risque du clip.
  * Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
- * dans la limite du plafond par clip, partagé par les liens de son envoi (clipPaid). Un doublon (duplicateOf, migration
+ * dans la limite du plafond choisi pour la campagne (par clip, partagé par les liens de son envoi : clipPaid ; ou par
+ * plateforme : voir payoutDelta). Un doublon (duplicateOf, migration
  * 0012) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée par l'API ni confirmée par l'équipe
  * (ownership, migration 0013 : clip validé avant ce contrôle, en attente de confirmation).
  */
@@ -152,7 +153,7 @@ async function riskOf(tx: Tx, p: Pub, views: number, likes: number | null) {
 }
 
 /**
- * Déjà versé pour le clip entier, dont le plafond est partagé (payoutDelta) : tous les liens de son envoi (même lot, tous
+ * Déjà versé pour le clip entier, dont le plafond par clip est partagé (payoutDelta) : tous les liens de son envoi (même lot, tous
  * dans la campagne du clip : l'index de la campagne sert la recherche), ce lien compris ; un lien sans lot est seul. Lu
  * sous le verrou de la campagne (validateClip, recordViews) : deux liens du même lot sont payés l'un après l'autre, et le
  * second voit ce que le premier a reçu.
@@ -187,7 +188,8 @@ const confirmedOwnership = (admin: User, p: Pub, at: Date) => ({ ownership: "con
  * Validation d'un clip, verrouillé (for update) par l'appelant dans sa transaction : validation normale (reviewClip)
  * ou recours accepté (services/appeals.ts), mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon
  * l'erreur est levée et rien n'est enregistré. Le clip est validé (début de sa fenêtre de gains) et le gain de ses vues
- * relevées (seuil du lien, plafond par clip partagé par les liens de son envoi, budget restant) crédité au clipper, avec
+ * relevées (seuil du lien, plafond de la campagne : par clip, partagé par les liens de son envoi, ou par plateforme ;
+ * budget restant) crédité au clipper, avec
  * sa notification (credit). Renvoie le montant crédité.
  * Un doublon de vidéo (duplicateOf) n'est jamais validé : il ne peut qu'être refusé.
  * Propriété de la vidéo ni vérifiée par l'API ni confirmée (ownership) : l'équipe doit confirmer l'avoir vérifiée

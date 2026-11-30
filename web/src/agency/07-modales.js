@@ -113,7 +113,7 @@ function agencyModal() {
     const tiles = [
       [t("Tarif"), `${fmt(c.rate)}${NB}${t("DA")}`, t("pour 1 000 vues")],
       [t("Seuil"), da(c.minPayout), t("dès {views}", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") })],
-      [t("Plafond"), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") })],
+      [capLabel(c), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") })],
       ...(live ? [[t("Clippers"), fmt(c.clippers), t("ont rejoint")], [t("Clips"), fmt(clips.length), t("{count} en modération", { count: fmt(clips.filter((p) => p.status === "En attente").length) })], [t("Vues"), fmt(views), t("clips validés")]] : []),
     ];
     const notice = refused

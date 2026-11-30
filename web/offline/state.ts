@@ -132,7 +132,7 @@ export function stateFor(db: Store, user: UserRow) {
     })),
     campaigns: campaignRows.map((c) => ({
       id: c.id, ownerId: c.ownerId, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent,
-      minPayout: c.minPayout, maxPayout: c.maxPayout, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
+      minPayout: c.minPayout, maxPayout: c.maxPayout, capScope: c.capScope, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
       emoji: c.emoji, gradient: c.gradient, platforms: c.platforms, rules: c.rules, image: c.image, reviewNote: c.reviewNote,
       createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), startedAt: c.startedAt === null ? null : new Date(c.startedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
     })),

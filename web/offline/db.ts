@@ -129,6 +129,8 @@ function upgrade(s: Store): Store {
     c.updatedAt ??= c.createdAt;
     // Base d'avant la mise en ligne datée (comme la migration 0013) : la création pour une campagne qui a été en ligne.
     if (c.startedAt === undefined) c.startedAt = ["Active", "En pause", "Terminée"].includes(c.status) ? c.createdAt : null;
+    // Base d'avant le choix du plafond (comme la migration 0016) : plafond par clip, toutes plateformes confondues.
+    c.capScope ??= "clip";
   }
   for (const t of s.transactions) {
     t.provider ??= null;
@@ -312,11 +314,11 @@ export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" |
   return row;
 }
 
-type CampaignInsert = Omit<CampaignRow, "spent" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt" | "startedAt"> & Partial<CampaignRow>;
+type CampaignInsert = Omit<CampaignRow, "spent" | "capScope" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt" | "startedAt"> & Partial<CampaignRow>;
 /** Campagne : mise en ligne (startedAt) à sa création si elle est en ligne, sauf valeur donnée. */
 export function insertCampaign(db: Store, v: CampaignInsert) {
   const createdAt = v.createdAt ?? Date.now(), live = v.status === "Active" || v.status === "En pause" || v.status === "Terminée";
-  const row: CampaignRow = { spent: 0, commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, startedAt: live ? createdAt : null, ...v };
+  const row: CampaignRow = { spent: 0, capScope: "clip", commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, startedAt: live ? createdAt : null, ...v };
   db.campaigns.push(row);
   return row;
 }

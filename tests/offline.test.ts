@@ -490,7 +490,7 @@ test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage 
   delete store.oauth;
   delete store.social;
   for (const u of store.users) for (const k of ["avatar", "cover", "verification", "verificationNote", "locale"]) delete u[k];
-  for (const c of store.campaigns) for (const k of ["image", "reviewNote", "updatedAt"]) delete c[k];
+  for (const c of store.campaigns) for (const k of ["image", "reviewNote", "updatedAt", "capScope"]) delete c[k];
   for (const p of store.publications) for (const k of ["batch", "likes", "checkedAt", "riskScore", "riskFlags"]) delete p[k];
   for (const t of store.transactions) for (const k of ["provider", "providerRef"]) delete t[k];
   delete store.snapshots;
@@ -506,6 +506,8 @@ test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage 
   assert.deepEqual([(await state()).me.socialAccounts, (await state()).appeals], [[], []]);
   await login("agence@clipboost.dz");
   assert.ok(s.campaigns.every((c: { updatedAt: string; createdAt: string }) => c.updatedAt.startsWith(c.createdAt)));
+  // Base d'avant le choix du plafond (comme la migration 0016) : plafond par clip.
+  assert.ok(s.campaigns.length > 0 && s.campaigns.every((c: { capScope: string }) => c.capScope === "clip"));
   // Sans historique ni dernier relevé : le relevé des vues a été lancé au premier chargement, l'historique commence.
   await login("admin@clipboost.dz", "AdminClip2026");
   const adm = await state();
@@ -1452,6 +1454,45 @@ test("plafond par clip : partagé par les liens d'un même envoi, toutes platefo
   await login("yacine@clipboost.dz");
   const gains = ((await state()).transactions as { type: string; label: string; amount: number }[]).filter((t) => t.type === "gain" && t.label.startsWith("Derby Algérois"));
   assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 7230]);
+});
+
+test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le sien ; choix enregistré, par clip par défaut", async () => {
+  await offlineApi.reset();
+  type Camp = { id: string; capScope: string };
+  type Pub = { id: string; title: string; platform: string; paid: number; status: string };
+  // Choix enregistré avec la campagne, modifiable tant qu'elle n'est pas financée ; sans choix, par clip.
+  await login("agence@clipboost.dz");
+  const input = { title: "Tournoi des plages", category: "Sport", rate: 100, budget: 60_000, minPayout: 200, maxPayout: 20_000, platforms: ["TikTok", "Instagram"], rules: [] };
+  const scope = async (id: string) => ((await state()).campaigns as Camp[]).find((c) => c.id === id)!.capScope;
+  const created = await call("POST", "/api/campaigns", { ...input, capScope: "platform" });
+  assert.equal(created.status, 201);
+  assert.equal(await scope(created.data.id), "platform");
+  assert.equal((await call("PUT", `/api/campaigns/${created.data.id}`, { ...input, capScope: "clip" })).status, 200);
+  assert.equal(await scope(created.data.id), "clip");
+  assert.equal(await scope((await call("POST", "/api/campaigns", input)).data.id), "clip");
+  assert.deepEqual(await call("POST", "/api/campaigns", { ...input, capScope: "lien" }), { status: 400, data: { error: "Choix du plafond inconnu" } });
+  assert.deepEqual(await call("POST", "/api/campaigns", { ...input, maxPayout: 70_000, capScope: "platform" }), { status: 400, data: { error: "Le plafond par plateforme ne peut pas dépasser le budget" } });
+
+  // « But de la 89e » (Derby Algérois) avec un plafond de 8 000 DA par plateforme : TikTok validé (48 200 vues, 7 230 DA
+  // versés) et Instagram en attente (12 500 vues), du même envoi. Instagram reçoit ses 1 875 DA en entier, et les vues
+  // supplémentaires de TikTok (60 000, soit 9 000 DA seul) sont payées jusqu'à son propre plafond : 770 DA.
+  const store = await load();
+  Object.assign(store.campaigns.find((c) => c.title === "Derby Algérois")!, { maxPayout: 8000, capScope: "platform" });
+  await save(store);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const goal = async () => {
+    const pubs = ((await state()).publications as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
+    return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
+  };
+  const before = await goal();
+  assert.deepEqual([before.tiktok.paid, before.instagram.status], [7230, "En attente"]);
+  assert.equal((await call("POST", `/api/clips/${before.instagram.id}/review`, { approve: true, confirmOwnership: true, confirmRisk: true })).status, 200);
+  assert.equal((await call("POST", `/api/clips/${before.tiktok.id}/views`, { views: 60_000 })).status, 200);
+  const after = await goal();
+  assert.deepEqual([after.tiktok.paid, after.instagram.paid, after.instagram.status], [8000, 1875, "Validée"]);
+  await login("yacine@clipboost.dz");
+  const gains = ((await state()).transactions as { type: string; label: string; amount: number }[]).filter((t) => t.type === "gain" && t.label.startsWith("Derby Algérois"));
+  assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 1875, 7230]);
 });
 
 test("ajouts de budget : commission calculée sur le budget total ; fin de campagne : rien de plus que ce qui a été prélevé", async () => {

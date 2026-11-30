@@ -3,7 +3,7 @@ import { z } from "zod";
 // (web/offline/build.mjs écarte les autres de z.locales).
 import fr from "zod/v4/locales/fr.js";
 import { PLATFORMS } from "./gradients";
-import { normalizeReferralCode } from "./rules";
+import { CAP_SCOPES, normalizeReferralCode } from "./rules";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -76,6 +76,8 @@ export const campaignSchema = z.object({
   budget: money("Budget"),
   minPayout: money("Seuil minimum"),
   maxPayout: money("Plafond"),
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme : voir CAP_SCOPES et payoutDelta. */
+  capScope: z.enum(CAP_SCOPES, { error: "Choix du plafond inconnu" }).default("clip"),
   emoji: z.string().trim().min(1).max(8).default("🎬"),
   platforms: z.array(z.enum(PLATFORMS as [string, ...string[]])).min(1, "Choisissez au moins une plateforme")
     .refine((l) => new Set(l).size === l.length, "Plateforme en double"),

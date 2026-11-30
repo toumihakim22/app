@@ -40,11 +40,14 @@ const initials = (name) => {
 const campaignById = (id) => db.campaigns.find((c) => c.id === id);
 const userById = (id) => db.users.find((u) => u.id === id);
 const rawEarnings = (p) => (p.views / 1000) * campaignById(p.campaign).rate;
-// Sous le seuil minimum, un lien ne rapporte rien ; au-delà du plafond, ses gains s'arrêtent. Le plafond vaut pour le clip
-// entier, comme sur le serveur (payoutDelta) : les liens d'un même envoi (même lot, toutes plateformes confondues) le
-// partagent, et ce qu'ils ont déjà reçu (otherLinksPaid) réduit la marge de chacun (clipRoom).
+// Sous le seuil minimum, un lien ne rapporte rien ; au-delà du plafond, ses gains s'arrêtent. Comme sur le serveur
+// (payoutDelta), le plafond est choisi par l'agence (capScope) : par clip (par défaut), il vaut pour le clip entier, les
+// liens d'un même envoi (même lot, toutes plateformes confondues) le partagent et ce qu'ils ont déjà reçu (otherLinksPaid)
+// réduit la marge de chacun (clipRoom) ; par plateforme, chaque lien a le sien.
+const capPerPlatform = (c) => !!c && c.capScope === "platform";
+const capLabel = (c) => (capPerPlatform(c) ? t("Plafond par plateforme") : t("Plafond par clip"));
 const belowMin = (p) => rawEarnings(p) < (campaignById(p.campaign).minPayout || 0);
-const otherLinksPaid = (p) => (p.batch ? db.publications.filter((x) => x.batch === p.batch && x.id !== p.id).reduce((s, x) => s + (x.paid || 0), 0) : 0);
+const otherLinksPaid = (p) => (p.batch && !capPerPlatform(campaignById(p.campaign)) ? db.publications.filter((x) => x.batch === p.batch && x.id !== p.id).reduce((s, x) => s + (x.paid || 0), 0) : 0);
 const clipRoom = (p) => Math.max(0, (campaignById(p.campaign).maxPayout || Infinity) - otherLinksPaid(p));
 const isCapped = (p) => rawEarnings(p) >= clipRoom(p);
 const payoutOf = (p) => (belowMin(p) ? 0 : Math.min(rawEarnings(p), clipRoom(p)));

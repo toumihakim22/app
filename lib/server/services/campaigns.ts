@@ -1,6 +1,6 @@
 import { count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
-import type { CampaignStatus } from "../db/schema";
+import type { CampaignStatus, CapScope } from "../db/schema";
 import type { User } from "../auth";
 import { logActivity, notify, notifyRole } from "../events";
 import { badRequest, conflict, forbidden, notFound } from "../http";
@@ -13,6 +13,8 @@ import { GRADIENTS } from "../gradients";
 
 export type CampaignInput = {
   title: string; brand?: string; category: string; rate: number; budget: number; minPayout: number; maxPayout: number;
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme (voir payoutDelta). */
+  capScope?: CapScope;
   emoji: string; platforms: string[]; rules: string[];
   /** Photo de la campagne : data URL (nouvelle), adresse actuelle (inchangée), "" ou null (retirée), absente (inchangée). */
   image?: string | null;
@@ -45,7 +47,7 @@ export async function createCampaign(user: User, input: CampaignInput) {
     await tx.insert(schema.campaigns).values({
       id, ownerId: isAdmin ? null : user.id, brand: isAdmin ? input.brand!.trim() : user.name,
       title, category: input.category, rate: input.rate, budget: input.budget,
-      minPayout: input.minPayout, maxPayout: input.maxPayout, emoji: input.emoji,
+      minPayout: input.minPayout, maxPayout: input.maxPayout, capScope: input.capScope ?? "clip", emoji: input.emoji,
       platforms: input.platforms, rules: input.rules, image, gradient: GRADIENTS[n % GRADIENTS.length],
       status: isAdmin ? "Active" : "En attente", commissionRate: isAdmin ? 0 : settings.commissionRate,
       // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
@@ -82,7 +84,7 @@ export async function updateCampaign(user: User, id: string, input: CampaignInpu
     const relaunch = c.status === "Refusée", title = input.title.trim();
     await tx.update(schema.campaigns).set({
       title, category: input.category, rate: input.rate, budget: input.budget, minPayout: input.minPayout, maxPayout: input.maxPayout,
-      emoji: input.emoji, platforms: input.platforms, rules: input.rules,
+      capScope: input.capScope ?? "clip", emoji: input.emoji, platforms: input.platforms, rules: input.rules,
       image: await storeImage(tx, user.id, input.image, c.image),
       // Pas encore financée : la commission prélevée à l'approbation est celle affichée à l'agence dans le formulaire (réglage actuel).
       commissionRate: settings.commissionRate,

@@ -549,6 +549,7 @@ Object.assign(I18N.en, {
   "Rémunération des clippers": "Clipper pay",
   "Seuil par clip": "Threshold per clip",
   "Plafond par clip": "Cap per clip",
+  "Plafond par plateforme": "Cap per platform",
   "atteint à {views}": "reached at {views}",
   "Budget de la campagne": "Campaign budget",
   "Débité à l'approbation": "Charged on approval",

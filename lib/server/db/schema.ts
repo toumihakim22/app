@@ -116,6 +116,8 @@ export const emailCodes = pgTable("email_codes", {
 }, (t) => [primaryKey({ columns: [t.email, t.purpose] })]);
 
 export type CampaignStatus = "En attente" | "Active" | "En pause" | "Terminée" | "Refusée";
+/** Portée du plafond de gain d'une campagne (campaigns.capScope, voir payoutDelta dans rules.ts). */
+export type CapScope = "clip" | "platform";
 
 export const campaigns = pgTable("campaigns", {
   id: id(),
@@ -129,6 +131,12 @@ export const campaigns = pgTable("campaigns", {
   spent: integer("spent").notNull().default(0),
   minPayout: integer("min_payout").notNull(),
   maxPayout: integer("max_payout").notNull(),
+  /**
+   * Portée du plafond (maxPayout), choisie par l'agence à la création de la campagne : "clip" (par défaut) = une seule
+   * fois pour le clip entier, toutes plateformes confondues (les liens d'un même envoi se le partagent) ; "platform" =
+   * chaque lien (une plateforme) a son propre plafond. Campagnes d'avant la migration 0016 : "clip".
+   */
+  capScope: text("cap_scope").$type<CapScope>().notNull().default("clip"),
   // Commission ClipBoost (en %) fixée à l'approbation, et montant prélevé sur le crédit de l'agence.
   commissionRate: integer("commission_rate").notNull().default(0),
   reserved: integer("reserved").notNull().default(0),

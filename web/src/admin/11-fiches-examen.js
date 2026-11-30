@@ -77,7 +77,7 @@ function admCampSheet(m) {
     <dl class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
       ${admTile(t("Tarif"), da(c.rate), t("pour 1 000 vues · 100 000 vues = {amount}", { amount: da(c.rate * 100) }), "col-span-2 sm:col-span-1")}
       ${admTile(t("Seuil par clip"), da(c.minPayout), t("payé dès {views}", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }))}
-      ${admTile(t("Plafond par clip"), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") }))}
+      ${admTile(capLabel(c), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") }))}
     </dl>`;
 
   // Financement : ce qui sera débité à l'approbation (et le crédit de l'agence), ou ce qui a été consommé.
@@ -175,8 +175,9 @@ function admClipSheet(m) {
   if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   const pending = p.status === "En attente", validated = p.status === "Validée", appeal = admAppealOf(p);
   const seuil = viewsFor(c, c.minPayout), cap = viewsFor(c, c.maxPayout);
-  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond du clip partagé par
-  // les liens de son envoi (others : déjà crédité sur ses autres plateformes), budget restant.
+  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond choisi par l'agence
+  // (par clip : partagé par les liens de son envoi, others = déjà crédité sur ses autres plateformes ; par plateforme :
+  // others = 0), budget restant.
   const others = otherLinksPaid(p), room = clipRoom(p);
   const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, capped = raw >= room;
   const due = under ? 0 : Math.min(raw, room), remaining = Math.max(0, c.budget - c.spent), est = Math.min(due, remaining);
@@ -210,7 +211,7 @@ function admClipSheet(m) {
     <dl class="mt-2 grid grid-cols-3 gap-2">
       ${admTile(t("Vues relevées"), fmt(p.views))}
       ${admTile(t("Seuil"), plural(seuil, "vue", "vues"), da(c.minPayout))}
-      ${admTile(t("Plafond"), plural(cap, "vue", "vues"), da(c.maxPayout))}
+      ${admTile(capLabel(c), plural(cap, "vue", "vues"), da(c.maxPayout))}
     </dl>${threshold}${summary(rows)}
     ${validated ? `<p class="mt-2 text-xs text-fg-subtle">${t("Les vues relevées pendant {days} après la validation sont payées en plus, dans la limite du plafond et du budget restant.", { days: plural(db.settings.earningDays, "jour", "jours") })}</p>` : ""}`;
 
@@ -238,7 +239,7 @@ function admClipSheet(m) {
 }
 
 // Validation possible d'un clip (validation, recours accepté) et gain qu'elle créditerait : même règle que le serveur
-// (payoutDelta : plafond du clip partagé par les liens de son envoi, budget restant) ; impossible si la campagne ne paie
+// (payoutDelta : plafond choisi par l'agence, par clip ou par plateforme, budget restant) ; impossible si la campagne ne paie
 // plus ou si le seuil n'est pas atteint (blocked).
 function admClipCheck(p, c) {
   const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, ended = !["Active", "En pause"].includes(c.status);

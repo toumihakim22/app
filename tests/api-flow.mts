@@ -59,13 +59,15 @@ assert.equal((await fetch(BASE + firstAvatar)).status, 404); assert.equal((await
 assert.equal((await agency("POST", "/api/auth/password", { current: "Mauvais2026", next: "Atlas2027x" })).status, 400);
 step("photo de profil enregistrée, images remplacées supprimées, langue mémorisée");
 
-// 2. Règles de campagne : plafond > seuil, budget minimum.
+// 2. Règles de campagne : plafond > seuil, budget minimum, choix du plafond (par clip par défaut, ou par plateforme).
 assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 60000, minPayout: 300, maxPayout: 200, platforms: ["TikTok"], rules: [] })).status, 400);
+assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 60000, minPayout: 300, maxPayout: 3000, capScope: "lien", platforms: ["TikTok"], rules: [] })).data.error, "Choix du plafond inconnu");
 assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 1000, minPayout: 300, maxPayout: 600, platforms: ["TikTok"], rules: [] })).status, 400);
 r = await agency("POST", "/api/campaigns", { title: "Défi Sahara", category: "Sport", rate: 200, budget: 100000, minPayout: 400, maxPayout: 20000, emoji: "🏜️", platforms: ["TikTok", "Instagram"], rules: ["Mentionner @atlas"] });
 ok(r, "création campagne"); const campaignId = r.data.id;
 assert.equal(linkOf(await agency("GET", "/api/state"), /en cours de vérification/), `#/agence/campagnes/${campaignId}`);
-step("campagne créée (en attente), règles vérifiées");
+assert.equal((await agency("GET", "/api/state")).data.campaigns.find((c: { id: string }) => c.id === campaignId).capScope, "clip");
+step("campagne créée (en attente, plafond par clip par défaut), règles vérifiées");
 
 // 3. Admin : approbation impossible sans crédit, puis recharge confirmée, puis approbation (budget + 15 %). Chaque
 // validation porte le montant affiché dans la confirmation de l'équipe, contrôlé par le serveur.
@@ -123,11 +125,12 @@ assert.equal(r.status, 503);
 step("paiement en ligne simulé : crédit ajouté au paiement, annulation sans crédit, webhook refusé sans clé");
 
 // 3 ter. Campagne modifiée avant vérification, refusée avec motif, modifiée et relancée, puis supprimée ; annulation avant vérification.
-const draft = { title: "Nuit du Sahara", category: "Événementiel", rate: 180, budget: 80000, minPayout: 360, maxPayout: 18000, emoji: "🌙", platforms: ["TikTok", "Facebook"], rules: ["Montrer le coucher du soleil"] };
+const draft = { title: "Nuit du Sahara", category: "Événementiel", rate: 180, budget: 80000, minPayout: 360, maxPayout: 18000, capScope: "platform", emoji: "🌙", platforms: ["TikTok", "Facebook"], rules: ["Montrer le coucher du soleil"] };
 assert.equal((await agency("POST", "/api/campaigns", { ...draft, category: "Autre" })).status, 400);
 r = await agency("POST", "/api/campaigns", draft); ok(r, "seconde campagne"); const nightId = r.data.id;
 const edited = { ...draft, title: "Nuits du Sahara", category: "Astronomie" };
 ok(await agency("PUT", `/api/campaigns/${nightId}`, edited), "modification avant vérification");
+assert.equal((await agency("GET", "/api/state")).data.campaigns.find((c: { id: string }) => c.id === nightId).capScope, "platform");
 st = await admin("GET", "/api/state");
 assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} a modifié la campagne « Nuits du Sahara »`)), `#/admin/campagnes/${nightId}`);
 r = await admin("PATCH", `/api/campaigns/${nightId}`, { status: "Refusée" }); assert.equal(r.status, 400); assert.match(r.data.error, /motif/);

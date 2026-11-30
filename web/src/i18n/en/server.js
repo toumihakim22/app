@@ -111,6 +111,8 @@ Object.assign(I18N.en, {
   "Indiquez la marque": "Enter the brand",
   "Le plafond doit être supérieur au seuil minimum": "The payout cap must be higher than the minimum payout",
   "Le plafond par clip ne peut pas dépasser le budget": "The payout cap per clip cannot exceed the budget",
+  "Le plafond par plateforme ne peut pas dépasser le budget": "The payout cap per platform cannot exceed the budget",
+  "Choix du plafond inconnu": "Unknown payout cap option",
   "Cette campagne ne peut plus être modifiée": "This campaign can no longer be edited",
   "Cette campagne ne peut pas être supprimée": "This campaign cannot be deleted",
   "Action impossible sur cette campagne": "This action isn't possible on this campaign",

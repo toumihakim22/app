@@ -3,8 +3,8 @@
 
 // ---------- Modales ----------
 
-// Relevé de vues : gain estimé en direct (même règle que le serveur : rien sous le seuil, plafond du clip partagé par les
-// liens de son envoi).
+// Relevé de vues : gain estimé en direct (même règle que le serveur : rien sous le seuil, plafond choisi par l'agence, par
+// clip, partagé par les liens de son envoi, ou par plateforme).
 LIVE.admViews = (d) => {
   const p = state.modal && db.publications.find((x) => x.id === state.modal.id);
   if (!p) return "";

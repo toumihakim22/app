@@ -115,6 +115,8 @@ Object.assign(I18N.ar, {
   "Indiquez la marque": "أدخل اسم العلامة التجارية",
   "Le plafond doit être supérieur au seuil minimum": "يجب أن يكون سقف الدفع أعلى من الحد الأدنى للدفع",
   "Le plafond par clip ne peut pas dépasser le budget": "لا يمكن أن يتجاوز سقف الدفع لكل مقطع الميزانية",
+  "Le plafond par plateforme ne peut pas dépasser le budget": "لا يمكن أن يتجاوز سقف الدفع لكل منصة الميزانية",
+  "Choix du plafond inconnu": "خيار سقف الدفع غير معروف",
   "Cette campagne ne peut plus être modifiée": "لم يعد بالإمكان تعديل هذه الحملة",
   "Cette campagne ne peut pas être supprimée": "لا يمكن حذف هذه الحملة",
   "Action impossible sur cette campagne": "لا يمكن تنفيذ هذا الإجراء على هذه الحملة",

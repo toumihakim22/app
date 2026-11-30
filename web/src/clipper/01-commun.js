@@ -247,7 +247,7 @@ function campaignCard(c, o) {
       <div class="min-w-0"><p class="flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${org ? `${clOrgLink(c, "size-5 text-[9px]")}<span class="max-w-[60%] shrink-0 truncate">· ${clCatLabel(c)}</span>` : `<span class="truncate">${clCatLabel(c)}</span>`}</p><h3 class="mt-1 font-sans text-[15px] font-semibold leading-snug text-fg">${esc(c.title)}</h3></div>
       <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-small">
         <dt class="text-fg-subtle">${t("Payé dès")}</dt><dd class="text-end font-medium tabular-nums text-fg">${plural(clThresholdViews(c), "vue", "vues")}</dd>
-        <dt class="text-fg-subtle">${t("Plafond par clip")}</dt><dd class="text-end font-medium tabular-nums text-fg">${da(c.maxPayout)}</dd>
+        <dt class="text-fg-subtle">${capLabel(c)}</dt><dd class="text-end font-medium tabular-nums text-fg">${da(c.maxPayout)}</dd>
         ${joined ? `<dt class="text-fg-subtle">${t("Vos gains")}</dt><dd class="text-end font-medium">${money(clMyEarnings(c), { signed: true })}</dd>` : ""}
       </dl>
       ${progress(c.spent, c.budget, { aria: t("Budget utilisé") })}
@@ -281,7 +281,7 @@ function campaignRow(c) {
         <p class="mt-0.5 flex min-w-0 max-w-72 items-center gap-1 text-xs text-fg-subtle">${clOrgLink(c)}<span class="max-w-[60%] shrink-0 truncate">· ${clCatLabel(c)}</span></p></div></div></td>
     <td class="${TBL.td}">${clPlatformIcons(plats, "text-fg-muted")}</td>
     <td class="${TBL.td} ${TBL.tdNum}">${money(c.rate)}</td>
-    <td class="${TBL.td} ${TBL.tdNum}">${money(c.maxPayout)}</td>
+    <td class="${TBL.td} ${TBL.tdNum}">${money(c.maxPayout)}<span class="${TBL.tdSub} font-normal">${capPerPlatform(c) ? t("par plateforme") : t("par clip")}</span></td>
     <td class="${TBL.td} ${TBL.tdNum}">${fmt(c.clippers)}</td>
     <td class="${TBL.td} ${TBL.tdActions}"><div class="flex items-center justify-end gap-1.5">${clFavButton(c)}${clCampaignAction(c)}</div></td>
   </tr>`;
