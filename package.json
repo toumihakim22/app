@@ -13,6 +13,7 @@
     "db:seed:demo": "tsx scripts/seed.mts --demo",
     "cron:views": "tsx scripts/track-views.mts",
     "test": "tsx --test tests/*.test.ts",
+    "test:routes": "tsx --tsconfig tests/routes/tsconfig.json --test tests/routes/*.test.ts",
     "build:app": "node web/build.mjs",
     "build:offline": "next build && node web/build.mjs --offline"
   },
