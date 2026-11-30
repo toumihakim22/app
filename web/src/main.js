@@ -844,5 +844,7 @@ window.addEventListener("hashchange", onRoute);
 refresh()
   .then(onRoute)
   .catch((e) => {
-    root.innerHTML = `<div class="grid min-h-dvh place-items-center bg-canvas p-6">${emptyState("alert", esc(tServer(e.message)), t("Vérifiez votre connexion puis réessayez."), `<button type="button" onclick="location.reload()" class="${btn("primary")}">${t("Réessayer")}</button>`)}</div>`;
+    // Pas d'attribut onclick : la politique de contenu de la page (web/build.mjs) bloque les scripts en ligne.
+    root.innerHTML = `<div class="grid min-h-dvh place-items-center bg-canvas p-6">${emptyState("alert", esc(tServer(e.message)), t("Vérifiez votre connexion puis réessayez."), `<button type="button" data-reload class="${btn("primary")}">${t("Réessayer")}</button>`)}</div>`;
+    root.querySelector("[data-reload]").addEventListener("click", () => location.reload());
   });

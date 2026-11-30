@@ -5,6 +5,7 @@
 // Avec --offline : tout le site (accueil, application et API simulée dans le navigateur) en un seul
 // fichier HTML qui s'ouvre sans serveur, voir web/offline/build.mjs. Nécessite `next build` au préalable.
 // Usage : node web/build.mjs --offline [fichier-de-sortie]   (par défaut : web/dist/clipboost-site.html)
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,12 +43,24 @@ const files = ["i18n.js", ...dictionaries, "data.js", "ui.js", "auth.js", ...are
 const parts = files.map((f) => `// ---- web/src/${f.replace(/\\/g, "/")} ----\n${readFileSync(join(dir, "src", f), "utf8")}`);
 const js = `${readFileSync(join(dir, "theme.js"), "utf8")}\n(function () {\n"use strict";\nconst BRAND = ${JSON.stringify(brand.name)};\n${parts.join("\n")}\n})();`;
 
+// Politique de contenu de /espace, en plus de celle de l'en-tête (lib/security-headers.ts) : seuls les scripts en ligne de
+// la page, reconnus à leur empreinte sha256, s'exécutent ; un script injecté ou un attribut onclick est bloqué. Le
+// navigateur calcule l'empreinte sur le texte du script après la normalisation des fins de ligne du HTML (\r\n → \n).
+function withScriptPolicy(page) {
+  const hashes = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+    .filter(([, attrs]) => !/\bsrc\s*=/i.test(attrs))
+    .map(([, , body]) => `'sha256-${createHash("sha256").update(body.replace(/\r\n?/g, "\n"), "utf8").digest("base64")}'`);
+  const meta = `<meta http-equiv="Content-Security-Policy" content="script-src ${hashes.join(" ")}; object-src 'none'; base-uri 'none'" />`;
+  if (!page.includes('<meta charset="utf-8" />')) throw new Error("web/index.html : <meta charset=\"utf-8\" /> introuvable (politique de contenu).");
+  return page.replace('<meta charset="utf-8" />', (m) => `${m}\n  ${meta}`);
+}
+
 const template = readFileSync(join(dir, "index.html"), "utf8").replaceAll("%BRAND%", () => esc(brand.name));
 const html = offline
   ? await (await import("./offline/build.mjs")).buildOffline({ template, css, js })
-  : template
+  : withScriptPolicy(template
     .replace("<!--STYLES-->", () => `<style>${css}</style>`)
-    .replace("<!--SCRIPT-->", () => `<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`);
+    .replace("<!--SCRIPT-->", () => `<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`));
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);

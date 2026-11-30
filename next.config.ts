@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./lib/security-headers";
 import { assertProductionConfig } from "./lib/server/config";
 
 // Déploiement de production sur Vercel : une configuration invalide (lib/server/config.ts) fait échouer la construction,
@@ -7,19 +8,15 @@ if (process.env.VERCEL_ENV === "production") assertProductionConfig();
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite"],
+  // Pas d'en-tête « X-Powered-By: Next.js ».
+  poweredByHeader: false,
   // L'application (connexion, espaces Clipper, Agence et Admin) est une page unique générée par web/build.mjs.
   async rewrites() {
     return [{ source: "/espace", destination: "/espace.html" }];
   },
+  // En-têtes de sécurité (Content-Security-Policy, Strict-Transport-Security, Permissions-Policy…) : lib/security-headers.ts.
   async headers() {
-    return [{
-      source: "/:path*",
-      headers: [
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "X-Frame-Options", value: "DENY" },
-        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-      ],
-    }];
+    return securityHeaders(process.env.NODE_ENV !== "production");
   },
 };
 

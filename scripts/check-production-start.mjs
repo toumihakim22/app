@@ -1,7 +1,9 @@
 // Démarrage de production (après npm run build) : sans configuration valide, `next start` doit s'arrêter aussitôt avec
 // la liste des problèmes (instrumentation.ts, lib/server/config.ts) ; avec une configuration complète, il doit servir le
-// site. Lancement : node scripts/check-production-start.mjs (la CI le lance après le build de production).
+// site, avec ses en-têtes de sécurité (lib/security-headers.ts) et la politique de contenu de /espace (web/build.mjs).
+// Lancement : node scripts/check-production-start.mjs (la CI le lance après le build de production).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -50,7 +52,45 @@ const fail = (message, output) => {
     await new Promise((r) => setTimeout(r, 1_000));
     status = await fetch(`http://127.0.0.1:${PORT}/`).then((r) => r.status, () => 0);
   }
-  child.kill("SIGTERM");
-  if (status !== 200) fail(`avec une configuration complète, la page d'accueil devait répondre 200 (reçu : ${status || "aucune réponse"})`, output());
+  if (status !== 200) {
+    child.kill("SIGTERM");
+    fail(`avec une configuration complète, la page d'accueil devait répondre 200 (reçu : ${status || "aucune réponse"})`, output());
+  }
   console.log("✓ configuration complète : le site répond (200)");
+
+  // 3. En-têtes de sécurité servis : toutes les réponses ; politique de contenu sur les pages seulement (pas sur /api).
+  const problems = [];
+  const expect = (label, ok) => ok || problems.push(label);
+  const pages = { "/": 200, "/espace": 200, "/page-introuvable": 404, "/api/health": 503 };
+  const bodies = {};
+  for (const [path, code] of Object.entries(pages)) {
+    const res = await fetch(`http://127.0.0.1:${PORT}${path}`);
+    bodies[path] = await res.text();
+    const h = (name) => res.headers.get(name) ?? "";
+    expect(`${path} : statut ${res.status} au lieu de ${code}`, res.status === code);
+    expect(`${path} : Strict-Transport-Security`, /^max-age=\d{8,}; includeSubDomains$/.test(h("strict-transport-security")));
+    expect(`${path} : X-Content-Type-Options`, h("x-content-type-options") === "nosniff");
+    expect(`${path} : X-Frame-Options`, h("x-frame-options") === "DENY");
+    expect(`${path} : Permissions-Policy`, h("permissions-policy").includes("camera=()"));
+    expect(`${path} : Cross-Origin-Opener-Policy`, h("cross-origin-opener-policy") === "same-origin");
+    expect(`${path} : Cross-Origin-Resource-Policy`, h("cross-origin-resource-policy") === "same-origin");
+    expect(`${path} : X-Powered-By absent`, !res.headers.has("x-powered-by"));
+    const csp = h("content-security-policy");
+    if (path.startsWith("/api/")) {
+      expect(`${path} : pas de politique de contenu`, !csp);
+      expect(`${path} : Cache-Control no-store`, h("cache-control") === "no-store");
+    } else {
+      expect(`${path} : politique de contenu`, csp.includes("frame-ancestors 'none'") && csp.includes("object-src 'none'"));
+      expect(`${path} : politique de contenu de production (sans eval)`, csp.includes("script-src 'self' 'unsafe-inline';") && !csp.includes("unsafe-eval"));
+    }
+  }
+  // /espace : sa balise <meta> permet ses scripts en ligne, et eux seuls, par leur empreinte.
+  const page = bodies["/espace"];
+  const meta = /<meta http-equiv="Content-Security-Policy" content="script-src ([^;"]+);/.exec(page);
+  const hashes = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(([, body]) => `'sha256-${createHash("sha256").update(body).digest("base64")}'`);
+  expect("/espace : balise <meta> de la politique de contenu", meta && meta.index < page.indexOf("<script"));
+  expect("/espace : empreintes de ses scripts", meta && hashes.length === 3 && meta[1] === hashes.join(" "));
+  child.kill("SIGTERM");
+  if (problems.length) fail(`en-têtes de sécurité :\n- ${problems.join("\n- ")}`, "");
+  console.log("✓ en-têtes de sécurité servis (HSTS, politique de contenu des pages et de /espace, Permissions-Policy, COOP, CORP)");
 }

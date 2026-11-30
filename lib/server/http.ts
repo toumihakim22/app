@@ -14,8 +14,11 @@ export const notFound = (message = "Introuvable") => new ApiError(404, message);
 /** L'état a changé depuis l'affichage (montant, budget, risque) : l'interface recharge ses données. */
 export const conflict = (message: string) => new ApiError(409, message);
 
+/** Réponse JSON, jamais gardée en cache (données du compte connecté) sauf en-tête Cache-Control donné par la route. */
 export function json(data: unknown, init?: ResponseInit) {
-  return NextResponse.json(data, init);
+  const res = NextResponse.json(data, init);
+  if (!res.headers.has("Cache-Control")) res.headers.set("Cache-Control", "no-store");
+  return res;
 }
 
 type Handler<C> = (req: NextRequest, ctx: C) => Promise<Response>;
