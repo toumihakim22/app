@@ -1,0 +1,146 @@
+# Contrôles automatiques de chaque pull request et de chaque envoi sur main : lint, TypeScript, migrations (sur une base
+# PostgreSQL 16 vide), tests (unitaires, puis routes de l'API sur PostgreSQL 16), build de production et version hors
+# ligne. Un contrôle en échec fait échouer le pipeline. La tâche « CI » résume l'ensemble : c'est le contrôle à exiger
+# dans la protection de la branche main (Settings → Rules) pour qu'une pull request en échec ne puisse pas être fusionnée.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  quality:
+    name: Lint et TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint (ESLint, aucun avertissement toléré)
+        run: npm run lint
+      - name: Vérification TypeScript
+        run: npx tsc --noEmit -p .
+
+  migrations:
+    name: Migrations (PostgreSQL 16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Journal et instantanés des migrations cohérents
+        run: npx drizzle-kit check
+      - name: Schéma du code identique aux migrations (aucune migration oubliée)
+        run: |
+          timeout 120 npx drizzle-kit generate --name verification-ci
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "::error::Le schéma (lib/server/db/schema.ts) a changé sans migration : lancez npm run db:generate et ajoutez le dossier drizzle au commit."
+            git status --porcelain -- drizzle
+            exit 1
+          fi
+      - name: Migrations appliquées sur une base vide, puis rejouées sans effet
+        run: |
+          npm run db:migrate
+          npm run db:migrate
+      - name: Compte de l'équipe et données d'exemple sur la base migrée
+        env:
+          ADMIN_EMAIL: equipe@ci.invalid
+          ADMIN_PASSWORD: mot-de-passe-de-la-ci
+        run: npm run db:seed:demo -- --confirm-demo
+
+  tests:
+    name: Tests (unitaires et routes de l'API)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tests unitaires (règles, services sur PGlite, version hors ligne)
+        run: npm test
+      - name: Tests des routes de l'API (une base PostgreSQL 16 neuve par fichier)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: npm run test:routes
+
+  build:
+    name: Build de production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build de l'application (next build)
+        run: npm run build
+      - name: Version hors ligne (fichier HTML autonome)
+        run: node web/build.mjs --offline
+
+  ci:
+    name: CI
+    if: always()
+    needs: [quality, migrations, tests, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Résultat des contrôles
+        run: |
+          echo "Lint et TypeScript : ${{ needs.quality.result }}"
+          echo "Migrations : ${{ needs.migrations.result }}"
+          echo "Tests : ${{ needs.tests.result }}"
+          echo "Build : ${{ needs.build.result }}"
+      - name: Tous les contrôles doivent réussir
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
