@@ -4,9 +4,10 @@
 // des primes réservé à l'équipe.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { weekKey, weekNumber, weekStart } from "../../lib/server/rules";
+import { trackViews, VIEWS_JOB } from "../../lib/server/services/tracking";
 import { admin, fails, liveCampaign, ok, signup, state, submitClip, verifiedClipper, type Actor } from "./actors";
 import { avoidWeekStart } from "../clock";
 import { client, setEnv, withTestDb, warmPool } from "./harness";
@@ -58,13 +59,18 @@ test("classement de la semaine en direct, puis primes de la semaine écoulée ve
   assert.equal((await state(idle)).leaderboard.me.rank, null);
   assert.equal((await state(agency)).leaderboard, undefined);
 
-  // Une semaine passe (simulé en base : les relevés reculent de 7 jours) ; deux relevés planifiés se croisent à la clôture.
+  // Une semaine passe (simulé en base : les relevés reculent de 7 jours) ; deux relevés se croisent à la clôture, même
+  // sans le verrou de la tâche (deux instances) : la semaine n'est clôturée qu'une fois.
   const V = schema.viewSnapshots, db = await getDb();
   await db.update(V).set({ recordedAt: sql`${V.recordedAt} - interval '7 days'`, day: sql`to_char(${V.day}::date - 7, 'YYYY-MM-DD')` }).where(inArray(V.publicationId, ids));
   const week = weekKey(weekStart(Date.now()) - 1), n = weekNumber(week);
-  const runs = await cron(2);
+  await warmPool(2);
+  const runs = await Promise.all([trackViews("cron"), trackViews("admin")]);
   assert.deepEqual(runs.map((r) => r.closedWeeks).sort((a, b) => b.length - a.length), [[week], []]);
-  assert.deepEqual((await cron(1))[0].closedWeeks, []);
+  // Six heures plus tard, la tâche planifiée appelée en double : un seul relevé, plus rien à clôturer.
+  await db.update(schema.jobRuns).set({ lastRunAt: new Date(Date.now() - 7 * 3_600_000) }).where(eq(schema.jobRuns.name, VIEWS_JOB));
+  const later = await cron(2);
+  assert.deepEqual(later.filter((r) => r.skipped === undefined).map((r) => r.closedWeeks), [[]]);
 
   const prizes = async (c: Actor) => (await state(c)).transactions.filter((t: Tx) => t.type === "gain" && t.label.startsWith("Prime classement")).map((t: Tx) => [t.amount, t.label]);
   assert.deepEqual(await prizes(first), [[10_000, `Prime classement · semaine ${n} (1er)`]]);

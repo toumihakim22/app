@@ -127,9 +127,10 @@ function admOwnershipCheck(p, c, { alert = true } = {}) {
     <div class="mt-4 grid gap-1.5" data-field><label class="${CHOICE}"><input type="checkbox" name="confirmOwnership" class="${CHECKBOX} mt-0.5"/><span class="text-sm font-medium text-fg">${t("J'ai vérifié que cette vidéo vient du compte du clipper et qu'elle a été publiée après la mise en ligne de la campagne.")}</span></label></div>`;
 }
 
-// Relevé automatique des vues : intervalle, dernier passage et son bilan, plateformes simulées faute de clés d'API
-// (développement), plateformes sans clés d'API hors développement (ni vérification ni relevé : alerte) ;
-// le bouton lance un relevé tout de suite (POST /api/admin/track-views). Vide sans ces données (réservées à l'admin).
+// Relevé automatique des vues : intervalle, dernier passage et son bilan (clips pas lus faute de temps : lus en premier au
+// relevé suivant), plateformes simulées faute de clés d'API (développement), plateformes sans clés d'API hors
+// développement (ni vérification ni relevé : alerte) ; le bouton lance un relevé tout de suite (POST
+// /api/admin/track-views ; 409 pendant un relevé en cours). Vide sans ces données (réservées à l'admin).
 function admTrackingCard() {
   const tr = db.tracking;
   if (!tr) return "";
@@ -148,7 +149,7 @@ function admTrackingCard() {
     </div>
     <dl class="mt-4 grid grid-cols-3 gap-2">
       ${admTile(t("Dernier relevé"), tr.lastRunAt ? ago(tr.lastRunAt) : admDash, tr.lastRunAt ? by : "")}
-      ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash)}
+      ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash, s.deferred ? t("{count} lus en premier au prochain relevé", { count: fmt(s.deferred) }) : "")}
       ${admTile(t("Erreurs"), tr.lastRunAt ? fmt(s.failed || 0) : admDash, s.failed ? t("Réessayé au prochain relevé") : "")}
     </dl>${unconfigured}${simulated}`, "p-4 sm:p-5");
 }

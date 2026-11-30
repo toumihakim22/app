@@ -127,6 +127,13 @@
       "when": 1796046358190,
       "tag": "0017_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796048981661,
+      "tag": "0018_job_leases",
+      "breakpoints": true
     }
   ]
 }

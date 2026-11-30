@@ -300,6 +300,17 @@ export const jobRuns = pgTable("job_runs", {
   summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
 });
 
+/**
+ * Verrou d'une tâche planifiée (« views » : relevé des vues) : une seule exécution à la fois, sur toutes les instances du
+ * serveur (lib/server/services/tracking.ts). Il expire de lui-même (lockedUntil) : une exécution interrompue (durée
+ * maximale de la fonction dépassée, serveur arrêté) ne bloque pas les suivantes.
+ */
+export const jobLeases = pgTable("job_leases", {
+  name: text("name").primaryKey(),
+  owner: text("owner").notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
+});
+
 export type TransactionType = "gain" | "retrait" | "recharge";
 export type TransactionStatus = "Validé" | "En cours" | "Refusé";
 /** Passerelle d'un paiement en ligne (recharge payée par carte Edahabia ou CIB) ; null : confirmé à la main par l'équipe. */

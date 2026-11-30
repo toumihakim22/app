@@ -187,6 +187,7 @@ Object.assign(I18N.ar, {
   "Clips relevés": "المقاطع المرصودة",
   "Erreurs": "الأخطاء",
   "Réessayé au prochain relevé": "تُعاد المحاولة في الرصد التالي",
+  "{count} lus en premier au prochain relevé": "{count} تُرصد أولًا في الرصد التالي",
   "Tâche planifiée": "مهمة مجدولة",
   "Crontab du serveur": "مهمة cron على الخادم",
   "Lancé par l'équipe": "بدأه الفريق",

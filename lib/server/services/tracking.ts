@@ -6,7 +6,13 @@
 // recordViews (services/clips.ts) : historique du jour, score de risque, paiement des vues supplémentaires.
 // La dernière exécution de chaque tâche est gardée dans job_runs (relevé des vues : « views »). Chaque relevé clôture
 // aussi les semaines terminées du classement hebdomadaire (closeDueWeeks, services/leaderboard.ts).
-import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+// Les trois déclencheurs passent par runViewsJob : un seul relevé à la fois sur toutes les instances (verrou job_leases),
+// et une tâche planifiée appelée plus souvent (toutes les heures, pour rattraper un passage manqué, ou en double) ne
+// relève que lorsque le dernier relevé a 6 heures. Rejouer un relevé ne paie rien de plus : chaque relevé paie la
+// différence entre les vues payables et ce qui a déjà été versé (recordViews), une semaine du classement n'est clôturée
+// qu'une fois (closeWeek).
+import { randomUUID } from "node:crypto";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { fetchClipStats, PlatformNotConfigured, platformsWithoutKeys } from "../platforms";
 import { simulatedStats } from "../rules";
@@ -19,14 +25,37 @@ import { BRAND_NAME } from "../../brand";
 /** Nom de la tâche du relevé des vues dans job_runs, et intervalle entre deux relevés (heures). */
 export const VIEWS_JOB = "views";
 export const TRACK_EVERY_HOURS = 6;
+/**
+ * Marge sur l'intervalle : une tâche planifiée qui arrive un peu en avance (décalage du planificateur) n'attend pas le
+ * passage suivant. Le relevé est dû 6 heures moins cette marge après le début du dernier relevé terminé.
+ */
+export const DUE_MARGIN_MS = 15 * 60_000;
+/**
+ * Temps de lecture d'un relevé : passé ce délai, aucun nouveau lot de clips n'est lu, pour que le relevé se termine
+ * (bilan enregistré, classement clôturé) avant la durée maximale de la fonction (maxDuration des routes : 300 s, le
+ * maximum de l'offre Hobby de Vercel). Les clips restants sont lus en premier au relevé suivant (`deferred`).
+ */
+export const READ_BUDGET_MS = 200_000;
+/** Durée du verrou d'un relevé : plus que sa plus longue exécution possible (lecture, dernier lot, clôture du classement). */
+export const LEASE_MS = 10 * 60_000;
+/** Bouton de l'équipe pendant un relevé en cours (verrou pris) : réponse 409. */
+export const VIEWS_RUNNING = "Un relevé des vues est déjà en cours. Réessayez dans quelques minutes.";
 
 /** Origine d'un relevé : tâche planifiée (Vercel Cron), script (crontab), bouton de l'admin ; « auto » : version autonome. */
 export type TrackTrigger = "cron" | "script" | "admin" | "auto";
 /**
  * Bilan d'un relevé : clips suivis, relevés enregistrés (dont simulés), clips passés (API en erreur, vidéo introuvable,
- * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API.
+ * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API ; `deferred` :
+ * clips pas lus faute de temps (READ_BUDGET_MS), lus en premier au relevé suivant.
  */
-export type TrackSummary = { by: TrackTrigger; total: number; updated: number; simulated: number; failed: number; unconfigured: number };
+export type TrackSummary = { by: TrackTrigger; total: number; updated: number; simulated: number; failed: number; unconfigured: number; deferred: number };
+/** Relevé terminé : bilan, heure du relevé et semaines du classement clôturées. */
+export type TrackResult = TrackSummary & { at: string; closedWeeks: string[] };
+/**
+ * Relevé écarté par runViewsJob : un autre relevé est en cours (`running`), ou le dernier relevé terminé est trop récent
+ * (`not_due`, tâche planifiée seulement : il est dû à partir de `dueAt`).
+ */
+export type TrackSkip = { by: TrackTrigger; skipped: "running" } | { by: TrackTrigger; skipped: "not_due"; lastRunAt: string; dueAt: string };
 
 /** Dernière exécution d'une tâche planifiée, null si elle n'a jamais tourné. */
 export async function lastJobRun(name: string) {
@@ -41,6 +70,28 @@ export async function saveJobRun(name: string, summary: Record<string, unknown>,
   await db.insert(schema.jobRuns).values({ name, lastRunAt: at, summary }).onConflictDoUpdate({ target: schema.jobRuns.name, set: { lastRunAt: at, summary } });
 }
 
+export type Lease = { name: string; owner: string };
+
+/**
+ * Prend le verrou d'une tâche pour `ms` millisecondes, sur toutes les instances (table job_leases, heure de la base) :
+ * null s'il est déjà pris et pas encore expiré. Un verrou expiré (exécution interrompue) est repris. L'insertion ou la
+ * reprise est une seule requête : de deux demandes simultanées, une seule obtient le verrou.
+ */
+export async function acquireLease(name: string, ms: number): Promise<Lease | null> {
+  const db = await getDb(), L = schema.jobLeases, owner = randomUUID();
+  const [row] = await db.insert(L)
+    .values({ name, owner, lockedUntil: sql`now() + ${ms}::integer * interval '1 millisecond'` })
+    .onConflictDoUpdate({ target: L.name, set: { owner, lockedUntil: sql`excluded.locked_until` }, setWhere: sql`${L.lockedUntil} <= now()` })
+    .returning({ owner: L.owner });
+  return row?.owner === owner ? { name, owner } : null;
+}
+
+/** Rend le verrou, s'il est toujours à cette exécution (un verrou expiré puis repris par une autre n'est pas touché). */
+export async function releaseLease(lease: Lease) {
+  const db = await getDb(), L = schema.jobLeases;
+  await db.delete(L).where(and(eq(L.name, lease.name), eq(L.owner, lease.owner)));
+}
+
 /** Plateformes sans leurs clés d'API dont les vues sont simulées : développement et tests seulement (montré dans la modération). */
 export const simulatedPlatforms = () => (simulationAllowed() ? platformsWithoutKeys() : []);
 /** Plateformes sans leurs clés d'API hors développement : ni vérification des comptes ni relevé des vues (montré dans la modération). */
@@ -51,6 +102,8 @@ export const unconfiguredPlatforms = () => (simulationAllowed() ? [] : platforms
  * ou en pause (une campagne terminée ne paie plus, ses clips en attente ne peuvent plus qu'être refusés).
  * Avec le compte vérifié du clipper sur la plateforme du clip (Instagram : la Business Discovery passe par ce compte).
  * Les doublons de vidéo (duplicateOf) ne sont pas suivis : ils ne sont ni validés ni payés.
+ * Les clips jamais relevés d'abord, puis du plus ancien relevé au plus récent : un relevé interrompu faute de temps
+ * (READ_BUDGET_MS) reprend au suivant par les clips qu'il n'a pas lus.
  */
 async function trackedClips() {
   const db = await getDb();
@@ -61,7 +114,8 @@ async function trackedClips() {
     .from(P)
     .innerJoin(C, eq(C.id, P.campaignId))
     .leftJoin(S, and(eq(S.userId, P.userId), eq(S.platform, P.platform), eq(S.status, "verified")))
-    .where(and(inArray(C.status, ["Active", "En pause"]), isNull(P.duplicateOf), or(eq(P.status, "En attente"), and(eq(P.status, "Validée"), gt(P.approvedAt, since)))));
+    .where(and(inArray(C.status, ["Active", "En pause"]), isNull(P.duplicateOf), or(eq(P.status, "En attente"), and(eq(P.status, "Validée"), gt(P.approvedAt, since)))))
+    .orderBy(sql`${P.checkedAt} asc nulls first`, P.id);
 }
 
 type Tracked = Awaited<ReturnType<typeof trackedClips>>[number];
@@ -84,13 +138,21 @@ async function readClip(p: Tracked, now: number) {
  * introuvable est passé pour ce tour (compté dans `failed`, détail dans les journaux du serveur) : aucune vue inventée.
  * Un clip d'une plateforme sans clés d'API hors développement est passé aussi (compté dans `failed` et `unconfigured`,
  * signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé.
+ * Passé `budgetMs` (READ_BUDGET_MS), aucun nouveau lot n'est lu (au moins un l'est) : les clips restants sont comptés
+ * dans `deferred` et lus en premier au relevé suivant.
  * Ensuite, les semaines terminées du classement sont clôturées (`closedWeeks`).
+ * Sans verrou ni contrôle de l'intervalle : les déclencheurs passent par runViewsJob.
  */
-export async function trackViews(by: TrackTrigger): Promise<TrackSummary & { at: string; closedWeeks: string[] }> {
+export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS } = {}): Promise<TrackResult> {
   const clips = await trackedClips();
   const now = new Date();
-  const summary: TrackSummary = { by, total: clips.length, updated: 0, simulated: 0, failed: 0, unconfigured: 0 };
+  const summary: TrackSummary = { by, total: clips.length, updated: 0, simulated: 0, failed: 0, unconfigured: 0, deferred: 0 };
   for (let i = 0; i < clips.length; i += 4) {
+    if (i > 0 && Date.now() - now.getTime() >= budgetMs) {
+      summary.deferred = clips.length - i;
+      console.warn(`[${BRAND_NAME}] Relevé des vues arrêté faute de temps : ${summary.deferred} clips seront lus en premier au relevé suivant.`);
+      break;
+    }
     const batch = clips.slice(i, i + 4);
     const readings = await Promise.all(batch.map((p) => readClip(p, now.getTime()).catch((err: unknown) => {
       if (err instanceof PlatformNotConfigured) return "unconfigured" as const;
@@ -124,4 +186,26 @@ export async function trackViews(by: TrackTrigger): Promise<TrackSummary & { at:
     console.error(`[${BRAND_NAME}] Clôture du classement hebdomadaire : ${err instanceof Error ? err.message : String(err)}`);
   }
   return { ...summary, at: now.toISOString(), closedWeeks };
+}
+
+/**
+ * Relevé des vues lancé par la tâche planifiée, la crontab ou le bouton de l'équipe : verrou pris pour LEASE_MS (un seul
+ * relevé à la fois sur toutes les instances, sinon `skipped: "running"`), puis, sauf `force` (bouton de l'équipe, script
+ * avec --force), relevé seulement s'il est dû : aucun relevé terminé, ou le dernier a commencé il y a au moins
+ * TRACK_EVERY_HOURS heures moins DUE_MARGIN_MS (sinon `skipped: "not_due"`). Un relevé en échec ne compte pas : le
+ * passage suivant de la tâche planifiée le refait. Le verrou est rendu à la fin, même en cas d'erreur.
+ */
+export async function runViewsJob(by: TrackTrigger, { force = false } = {}): Promise<TrackResult | TrackSkip> {
+  const lease = await acquireLease(VIEWS_JOB, LEASE_MS);
+  if (!lease) return { by, skipped: "running" };
+  try {
+    if (!force) {
+      const last = await lastJobRun(VIEWS_JOB);
+      const dueAt = last ? last.lastRunAt.getTime() + TRACK_EVERY_HOURS * 3_600_000 - DUE_MARGIN_MS : 0;
+      if (last && Date.now() < dueAt) return { by, skipped: "not_due", lastRunAt: last.lastRunAt.toISOString(), dueAt: new Date(dueAt).toISOString() };
+    }
+    return await trackViews(by);
+  } finally {
+    await releaseLease(lease).catch((err: unknown) => console.error(`[${BRAND_NAME}] Verrou du relevé des vues non rendu (il expirera de lui-même) : ${err instanceof Error ? err.message : String(err)}`));
+  }
 }

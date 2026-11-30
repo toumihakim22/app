@@ -142,6 +142,7 @@ Object.assign(I18N.ar, {
   "Confirmez avoir vérifié la propriété de la vidéo": "أكّد أنك تحققت من ملكية الفيديو",
   "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "مقطع أُرسل قبل التحقق من الملكية: يتحقق الفريق من الملكية",
   "Relevé planifié désactivé : définissez CRON_SECRET": "الرصد المجدول معطَّل: عرِّف CRON_SECRET",
+  "Un relevé des vues est déjà en cours. Réessayez dans quelques minutes.": "رصد المشاهدات جارٍ بالفعل. أعد المحاولة بعد بضع دقائق.",
   "Ce clip a déjà été traité": "سبقت مراجعة هذا المقطع",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
   "Message manquant": "الرسالة مفقودة",

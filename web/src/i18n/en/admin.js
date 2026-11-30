@@ -186,6 +186,7 @@ Object.assign(I18N.en, {
   "Clips relevés": "Clips checked",
   "Erreurs": "Errors",
   "Réessayé au prochain relevé": "Retried on the next run",
+  "{count} lus en premier au prochain relevé": "{count} checked first on the next run",
   "Tâche planifiée": "Scheduled job",
   "Crontab du serveur": "Server crontab",
   "Lancé par l'équipe": "Started by the team",

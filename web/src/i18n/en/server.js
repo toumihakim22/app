@@ -138,6 +138,7 @@ Object.assign(I18N.en, {
   "Confirmez avoir vérifié la propriété de la vidéo": "Confirm that you checked who owns the video",
   "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "Clip submitted before the ownership check: ownership to be checked by the team",
   "Relevé planifié désactivé : définissez CRON_SECRET": "Scheduled tracking disabled: set CRON_SECRET",
+  "Un relevé des vues est déjà en cours. Réessayez dans quelques minutes.": "A view check is already running. Please try again in a few minutes.",
   "Ce clip a déjà été traité": "This clip has already been reviewed",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
   "Message manquant": "Message is missing",
