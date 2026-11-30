@@ -23,7 +23,10 @@ export async function register() {
  * demandée, qui peut contenir des paramètres. Côté serveur Node.js seulement (le suivi écrit en base).
  */
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { captureError } = await import("./lib/server/monitoring");
-  await captureError(`${request.method} ${context.routePath}`, err);
+  // Import dans le bloc conditionnel : Next.js remplace NEXT_RUNTIME à la compilation, et la version edge de ce fichier
+  // (compilée par next dev) ne doit pas contenir le suivi, qui dépend de modules de Node.js (pg, fs).
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { captureError } = await import("./lib/server/monitoring");
+    await captureError(`${request.method} ${context.routePath}`, err);
+  }
 };
