@@ -10,6 +10,7 @@
 import { createHash, createPrivateKey, randomBytes, sign, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { captureError } from "./monitoring";
 import { normalizeReferralCode } from "./rules";
 import { OAUTH_PROVIDERS, type OAuthProvider } from "./validation";
 
@@ -82,11 +83,18 @@ export function appOrigin(req: NextRequest) {
   return req.nextUrl.origin;
 }
 
-/** Retour vers l'app après un échec : le code d'erreur devient un message sur la page de connexion (web/src/auth.js). */
-export function oauthErrorRedirect(req: NextRequest, err: unknown) {
+/**
+ * Retour vers l'app après un échec : le code d'erreur devient un message sur la page de connexion (web/src/auth.js).
+ * Une erreur inattendue (fournisseur injoignable, réponse invalide, base en panne) est suivie comme les autres erreurs du
+ * serveur (lib/server/monitoring.ts) ; son détail technique n'est jamais montré à la personne.
+ */
+export async function oauthErrorRedirect(req: NextRequest, err: unknown) {
   const code: OAuthErrorCode = err instanceof OAuthError ? err.code : "failed";
-  // Détail technique dans les journaux du serveur seulement (jamais de secret ni de jeton).
-  if (code === "failed") console.error("[oauth]", err instanceof Error ? err.message : err);
+  if (code === "failed") {
+    // /api/auth/oauth/<fournisseur>[/callback] : le fournisseur est connu ici (sinon l'erreur serait « config »).
+    const [, , , , provider, step] = req.nextUrl.pathname.split("/");
+    await captureError(`connexion ${provider}${step === "callback" ? " (retour du fournisseur)" : ""}`, err);
+  }
   return NextResponse.redirect(new URL(`/espace?oauth_error=${code}#/connexion`, appOrigin(req)), 303);
 }
 

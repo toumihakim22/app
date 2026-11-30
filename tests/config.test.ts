@@ -1,5 +1,6 @@
 // Configuration de production (lib/server/config.ts) : variables obligatoires (base, Resend, expéditeur, secret de la
-// tâche planifiée), valeurs mal écrites, clé de test de Chargily refusée pour un déploiement de production sur Vercel.
+// tâche planifiée), valeurs mal écrites, clé de test de Chargily refusée pour un déploiement de production sur Vercel,
+// adresses des alertes (ALERT_EMAIL : facultative, avertissement si absente, refusée si mal écrite).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertProductionConfig, productionConfigErrors, productionConfigWarnings } from "../lib/server/config";
@@ -9,6 +10,7 @@ const VALID = {
   RESEND_API_KEY: "re_123456789_abcdefghijkl",
   EMAIL_FROM: "ClipBoost <no-reply@clipboost.dz>",
   CRON_SECRET: "0123456789abcdef0123456789abcdef",
+  ALERT_EMAIL: "equipe@clipboost.dz",
 };
 const errorsWith = (change: Record<string, string | undefined>) => productionConfigErrors({ ...VALID, ...change });
 
@@ -43,4 +45,14 @@ test("clé de test de Chargily : refusée pour la production sur Vercel, avertis
   assert.equal(productionConfigWarnings({ ...VALID, CHARGILY_SECRET_KEY: "test_sk_abc" }).length, 1);
   assert.deepEqual(productionConfigWarnings({ ...VALID, VERCEL_ENV: "production", CHARGILY_SECRET_KEY: "test_sk_abc" }), []);
   assert.deepEqual(productionConfigWarnings({ ...VALID, CHARGILY_SECRET_KEY: "live_sk_abc" }), []);
+});
+
+test("adresses des alertes : facultatives (avertissement), une ou plusieurs, refusées si mal écrites", () => {
+  assert.deepEqual(errorsWith({ ALERT_EMAIL: undefined }), []);
+  assert.deepEqual(errorsWith({ ALERT_EMAIL: "  " }), []);
+  for (const value of [undefined, "", " "]) assert.match(productionConfigWarnings({ ...VALID, ALERT_EMAIL: value }).join(), /^ALERT_EMAIL absente/);
+  assert.deepEqual(errorsWith({ ALERT_EMAIL: "a@clipboost.dz, b@exemple.dz" }), []);
+  for (const value of ["equipe", "equipe@clipboost", "a@clipboost.dz,,b@clipboost.dz", "a@clipboost.dz; b@clipboost.dz", "Équipe <a@clipboost.dz>"]) {
+    assert.match(errorsWith({ ALERT_EMAIL: value }).join(), /^ALERT_EMAIL invalide/, value);
+  }
 });

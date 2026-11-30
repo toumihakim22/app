@@ -3,13 +3,14 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { SignupPayload } from "../db/schema";
 import { createSession, endOtherSessions, type User } from "../auth";
-import { sendEmail } from "../email";
+import { EmailError, sendEmail } from "../email";
 import { logActivity } from "../events";
 import { badRequest, forbidden } from "../http";
 import { newId } from "../ids";
 import { OAuthError, type OAuthIdentity, type OAuthMode, type OAuthRole } from "../oauth";
 import { hashPassword, strongEnough, verifyPassword } from "../password";
 import { rateLimit } from "../rate-limit";
+import { EMAIL_SOURCE, captureError } from "../monitoring";
 import { mailboxKey } from "../rules";
 import { getSettings } from "../settings";
 import { referralFields } from "./referrals";
@@ -43,7 +44,9 @@ async function issueCode(email: string, purpose: "signup" | "reset", payload: Si
     await sendEmail(email, subject, `Votre code : ${code}\n\nIl expire dans ${CODE_MINUTES} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`, { idempotencyKey: `code-${randomUUID()}` });
   } catch (err) {
     // Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un nouveau »), et l'erreur remonte
-    // (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès.
+    // (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. L'échec est suivi (GET /api/health), sans
+    // l'adresse ni le contenu de l'email.
+    await captureError(EMAIL_SOURCE, err instanceof EmailError ? new Error(err.detail) : err);
     await db.delete(schema.emailCodes).where(where);
     throw err;
   }

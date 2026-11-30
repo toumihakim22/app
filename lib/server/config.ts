@@ -9,6 +9,8 @@ type Env = Record<string, string | undefined>;
 
 /** Expéditeur accepté par Resend : « Nom <adresse@domaine> » ou « adresse@domaine ». */
 const SENDER = /^(?:[^<>@\r\n]+<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/;
+/** Adresse email simple (destinataires des alertes, ALERT_EMAIL). */
+const ADDRESS = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
 
 /** Problèmes qui empêchent la production de fonctionner (liste vide : configuration valide). */
 export function productionConfigErrors(env: Env = process.env): string[] {
@@ -19,6 +21,9 @@ export function productionConfigErrors(env: Env = process.env): string[] {
   if (!env.EMAIL_FROM) errors.push("EMAIL_FROM manquante : expéditeur des emails, par exemple « ClipBoost <no-reply@votre-domaine> », sur un domaine vérifié chez Resend.");
   else if (!SENDER.test(env.EMAIL_FROM)) errors.push("EMAIL_FROM invalide : « Nom <adresse@domaine> » ou « adresse@domaine ».");
   if (!env.CRON_SECRET || env.CRON_SECRET.length < 16) errors.push("CRON_SECRET manquante ou trop courte (16 caractères au moins) : secret de la tâche planifiée qui relève les vues.");
+  if (env.ALERT_EMAIL?.trim() && !env.ALERT_EMAIL.split(",").every((a) => ADDRESS.test(a.trim()))) {
+    errors.push("ALERT_EMAIL invalide : une ou plusieurs adresses email séparées par des virgules (alertes des erreurs du serveur).");
+  }
   if (env.APP_URL) {
     let origin = "";
     try {
@@ -40,6 +45,7 @@ export function productionConfigErrors(env: Env = process.env): string[] {
 /** Avertissements sans blocage : configuration valable pour un serveur de test, risquée pour la vraie production. */
 export function productionConfigWarnings(env: Env = process.env): string[] {
   const warnings: string[] = [];
+  if (!env.ALERT_EMAIL?.trim()) warnings.push("ALERT_EMAIL absente : les erreurs du serveur ne sont envoyées à personne par email (vue d'ensemble de l'espace Admin et journaux seulement).");
   if (env.VERCEL_ENV !== "production" && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
     warnings.push("CHARGILY_SECRET_KEY est une clé de test : les recharges en ligne sont créditées sans paiement réel. À remplacer par « live_sk_… » sur le site public.");
   }

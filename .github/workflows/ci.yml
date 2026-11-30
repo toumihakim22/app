@@ -1,6 +1,6 @@
 # Contrôles automatiques de chaque pull request et de chaque envoi sur main : lint, TypeScript, migrations (sur une base
-# PostgreSQL 16 vide), tests (unitaires, puis routes de l'API sur PostgreSQL 16), build de production, démarrage de
-# production (refusé sans configuration) et version hors ligne. Un contrôle en échec fait échouer le pipeline. La tâche
+# PostgreSQL 16 vide), sauvegarde et restauration réelles de la base migrée, tests (unitaires, puis routes de l'API sur
+# PostgreSQL 16), build de production, démarrage de production (refusé sans configuration) et version hors ligne. Un contrôle en échec fait échouer le pipeline. La tâche
 # « CI » résume l'ensemble : c'est le contrôle à exiger dans la protection de la branche main (Settings → Rules) pour
 # qu'une pull request en échec ne puisse pas être fusionnée.
 name: CI
@@ -82,6 +82,26 @@ jobs:
           ADMIN_EMAIL: equipe@ci.invalid
           ADMIN_PASSWORD: mot-de-passe-de-la-ci
         run: npm run db:seed:demo -- --confirm-demo
+      - name: Outils pg_dump et pg_restore (PostgreSQL 16 ou plus récent)
+        run: |
+          command -v pg_dump >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16; }
+          pg_dump --version && pg_restore --version
+      - name: Sauvegarde chiffrée de la base remplie, puis restauration vérifiée dans une base neuve (rôle sans droits de superutilisateur)
+        env:
+          BACKUP_PASSPHRASE: phrase-secrete-de-la-ci-0123
+          BACKUP_DIR: ${{ runner.temp }}/sauvegardes
+          RESTORE_DATABASE_URL: postgres://restaurateur:restaurateur@localhost:5432/restauration
+          PGPASSWORD: postgres
+        run: |
+          npm run db:backup
+          backup=$(ls "$BACKUP_DIR"/*.backup)
+          npm run db:restore -- --check "$backup"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create role restaurateur login password 'restaurateur'" -c "create database restauration owner restaurateur"
+          npm run db:restore -- "$backup"
+          # Une seconde restauration dans la même base est refusée : rien n'est écrasé.
+          if npm run db:restore -- "$backup"; then echo "::error::Restauration acceptée dans une base non vide"; exit 1; fi
+          # L'application tourne sur la base restaurée : migrations déjà toutes appliquées.
+          DATABASE_URL="$RESTORE_DATABASE_URL" npm run db:migrate
 
   tests:
     name: Tests (unitaires et routes de l'API)
@@ -106,8 +126,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Tests unitaires (règles, services sur PGlite, version hors ligne)
-        run: npm test
+      - name: Tests unitaires (règles, services sur PGlite, version hors ligne ; sauvegardes sur PostgreSQL 16)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: |
+          command -v pg_dump >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16; }
+          npm test
       - name: Tests des routes de l'API (une base PostgreSQL 16 neuve par fichier)
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres

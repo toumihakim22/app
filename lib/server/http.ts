@@ -30,6 +30,36 @@ function hostOf(origin: string) {
 }
 
 /**
+ * Route d'une requête pour le suivi des erreurs : méthode et chemin, paramètres remplacés par leur nom
+ * (« POST /api/clips/[id]/review ») pour qu'une même erreur sur deux clips soit une seule sorte d'erreur.
+ */
+async function routeLabel(req: NextRequest, ctx: unknown) {
+  let path = req.nextUrl.pathname;
+  try {
+    const params = await (ctx as { params?: Promise<Record<string, string | string[]>> } | undefined)?.params;
+    for (const [name, value] of Object.entries(params ?? {})) {
+      for (const v of [value].flat()) path = path.replace(`/${encodeURIComponent(v)}`, `/[${name}]`);
+    }
+  } catch {
+    // Paramètres illisibles : chemin brut.
+  }
+  return `${req.method} ${path}`;
+}
+
+/**
+ * Erreur inattendue d'une route (réponse 500) : suivie par lib/server/monitoring.ts (journaux, table server_errors,
+ * alerte). Import dynamique : monitoring.ts dépend de modules qui importent celui-ci.
+ */
+async function reportUnexpected(req: NextRequest, ctx: unknown, err: unknown) {
+  try {
+    const { captureError } = await import("./monitoring");
+    await captureError(await routeLabel(req, ctx), err);
+  } catch {
+    console.error(err);
+  }
+}
+
+/**
  * Enveloppe commune des routes : erreurs JSON homogènes et protection CSRF
  * (une requête qui modifie des données doit venir du site lui-même).
  * `crossSite` : route appelée par un autre serveur (webhook de Chargily), sans contrôle de l'origine ; elle doit
@@ -47,7 +77,7 @@ export function route<C>(handler: Handler<C>, { crossSite = false } = {}): Handl
     } catch (err) {
       if (err instanceof ApiError) return json({ error: err.message }, { status: err.status, headers: err.headers });
       if (err instanceof ZodError) return json({ error: err.issues[0]?.message ?? "Données invalides" }, { status: 400 });
-      console.error(err);
+      await reportUnexpected(req, ctx, err);
       return json({ error: "Erreur interne du serveur" }, { status: 500 });
     }
   };

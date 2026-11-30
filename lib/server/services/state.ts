@@ -17,6 +17,7 @@ import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
+import { alertRecipients, recentServerErrors } from "../monitoring";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const time = (d: Date) => d.toISOString().slice(11, 16);
@@ -199,6 +200,9 @@ export async function stateFor(user: User) {
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
     ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms() } } : {}),
+    // Erreurs du serveur des dernières 24 heures (admin, vue d'ensemble ; lib/server/monitoring.ts) : nombre de sortes
+    // d'erreur, les plus récentes, et si les alertes par email sont actives (ALERT_EMAIL).
+    ...(isAdmin ? { serverErrors: { ...(await recentServerErrors()), alerts: alertRecipients().length > 0 } } : {}),
     // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
     ...(isAdmin ? { accounting: await accountingState(db, campaignRows, userRows) } : {}),
   };

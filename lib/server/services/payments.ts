@@ -6,11 +6,12 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
-import { ChargilyError, chargilyConfigured, checkoutOutcome, createCheckout, getCheckout, parseEvent, verifySignature, type OnlineMethod } from "../chargily";
+import { chargilyConfigured, checkoutOutcome, createCheckout, getCheckout, parseEvent, verifySignature, type OnlineMethod } from "../chargily";
 import { logActivity, notify, notifyRole } from "../events";
 import { ApiError, badRequest, forbidden, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
+import { captureError } from "../monitoring";
 import { simulationAllowed } from "../simulation";
 import { validateRecharge } from "./wallet";
 import { BRAND_NAME } from "../../brand";
@@ -49,7 +50,7 @@ export async function startOnlineTopUp(user: User, amount: number, method: Onlin
     await db.update(T).set({ providerRef: checkout.id }).where(eq(T.id, id));
     return { id, ref, checkoutUrl: checkout.checkoutUrl, simulated: false };
   } catch (err) {
-    console.error("[chargily]", err instanceof Error ? err.message : err);
+    await captureError("chargily", err);
     await db.delete(T).where(eq(T.id, id));
     throw unavailable();
   }
@@ -107,7 +108,7 @@ export async function handleChargilyWebhook(raw: string, signature: string | nul
   }
   if (!t || t.provider !== "chargily") throw notFound("Paiement introuvable");
   if (event.paid && event.amount !== null && event.amount !== t.amount) {
-    console.error(`[chargily] checkout ${event.checkoutId} : ${event.amount} DA payés pour une recharge de ${t.amount} DA (réf. ${t.ref})`);
+    await captureError("chargily", new Error(`Montant inattendu (webhook) : ${event.amount} DA payés pour une recharge de ${t.amount} DA (réf. ${t.ref}, checkout ${event.checkoutId})`));
     throw badRequest("Montant du paiement inattendu");
   }
   return { handled: await settleOnlinePayment(t.id, event.paid) };
@@ -148,12 +149,15 @@ export async function resumeOnlineTopUp(user: User, id: string): Promise<{ statu
   try {
     checkout = await getCheckout(t.providerRef);
   } catch (err) {
-    console.error("[chargily]", err instanceof ChargilyError ? err.message : err);
+    await captureError("chargily", err);
     throw unavailable();
   }
   const outcome = checkoutOutcome(checkout.status);
   if (outcome !== null) {
-    if (outcome && checkout.amount !== null && checkout.amount !== t.amount) throw badRequest("Montant du paiement inattendu");
+    if (outcome && checkout.amount !== null && checkout.amount !== t.amount) {
+      await captureError("chargily", new Error(`Montant inattendu (paiement repris) : ${checkout.amount} DA payés pour une recharge de ${t.amount} DA (réf. ${t.ref}, checkout ${t.providerRef})`));
+      throw badRequest("Montant du paiement inattendu");
+    }
     await settleOnlinePayment(t.id, outcome);
     return { status: outcome ? "Validé" : "Refusé", checkoutUrl: null };
   }

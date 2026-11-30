@@ -62,10 +62,11 @@ En local, le relevé automatique des vues se lance à la main (`npm run cron:vie
 | `CHARGILY_SECRET_KEY` | Paiement en ligne des recharges par carte Edahabia ou CIB via [Chargily Pay](https://chargily.com) : clé secrète `test_sk_…` (mode test de Chargily) ou `live_sk_…`. Elle signe aussi les webhooks. Sans elle, le paiement en ligne est simulé en développement et refusé ailleurs, production comprise (voir « Paiement en ligne des recharges »). |
 | `COMPANY_NAME`, `COMPANY_ADDRESS`, `COMPANY_TAX_ID` | Mentions légales de l'émetteur sur les factures et reçus PDF (facultatives) : raison sociale, adresse (`\n` pour aller à la ligne), identifiant fiscal (NIF). Vides, elles sont omises (« ClipBoost » seul). |
 | `CRON_SECRET` | Secret de la tâche planifiée du relevé des vues : `GET /api/cron/views` exige l'en-tête `Authorization: Bearer <CRON_SECRET>` (Vercel Cron l'envoie de lui-même ; un planificateur externe doit l'envoyer). **Obligatoire en production** (16 caractères au moins) ; facultatif en développement. |
+| `ALERT_EMAIL` | Adresses qui reçoivent les alertes des erreurs du serveur, séparées par des virgules (voir « Suivi des erreurs et alertes »). Facultative : sans elle, les erreurs restent visibles dans la vue d'ensemble de l'espace Admin et dans les journaux (avertissement au démarrage de production) ; refusée si une adresse est mal écrite. |
 
-**Configuration de production vérifiée** (`lib/server/config.ts`) : une instance de production (`NODE_ENV=production`) refuse de démarrer, avec la liste des problèmes dans ses journaux, s'il manque `DATABASE_URL`, `RESEND_API_KEY` ou `EMAIL_FROM`, si `CRON_SECRET` fait moins de 16 caractères, si l'une de ces valeurs ou `APP_URL` est mal écrite, ou, pour un déploiement de production sur Vercel, si `CHARGILY_SECRET_KEY` est une clé de test (une recharge serait créditée sans paiement réel ; ailleurs, simple avertissement). Sur Vercel, un déploiement de production mal configuré échoue dès sa construction : la version en ligne reste en place. Les déploiements de prévisualisation de Vercel tournent aussi en `NODE_ENV=production` : donnez-leur ces variables.
+**Configuration de production vérifiée** (`lib/server/config.ts`) : une instance de production (`NODE_ENV=production`) refuse de démarrer, avec la liste des problèmes dans ses journaux, s'il manque `DATABASE_URL`, `RESEND_API_KEY` ou `EMAIL_FROM`, si `CRON_SECRET` fait moins de 16 caractères, si l'une de ces valeurs, `APP_URL` ou `ALERT_EMAIL` est mal écrite, ou, pour un déploiement de production sur Vercel, si `CHARGILY_SECRET_KEY` est une clé de test (une recharge serait créditée sans paiement réel ; ailleurs, simple avertissement). Sur Vercel, un déploiement de production mal configuré échoue dès sa construction : la version en ligne reste en place. Les déploiements de prévisualisation de Vercel tournent aussi en `NODE_ENV=production` : donnez-leur ces variables.
 
-**Emails** : un envoi qui échoue n'est jamais présenté comme réussi. Resend est appelé avec une clé d'idempotence propre à chaque code et un délai de 6 secondes ; une erreur passagère (réseau, délai, limite de débit de Resend, erreur de son serveur) est réessayée une fois avec la même clé, sans risque de doublon ; un refus (clé, expéditeur ou domaine non vérifié, quota du jour atteint) ne l'est pas. La personne voit « L'email n'a pas pu être envoyé. Réessayez dans quelques minutes. » (503), le code jamais reçu est effacé et le détail va dans les journaux du serveur (`[email] échec de l'envoi`, sans le contenu de l'email). Un même formulaire n'est envoyé qu'une fois à la fois, et le serveur refuse un second code pour la même boîte mail dans la minute (« Un code vient d'être envoyé à cette adresse… »), que le compte existe ou non pour le mot de passe oublié.
+**Emails** : un envoi qui échoue n'est jamais présenté comme réussi. Resend est appelé avec une clé d'idempotence propre à chaque code et un délai de 6 secondes ; une erreur passagère (réseau, délai, limite de débit de Resend, erreur de son serveur) est réessayée une fois avec la même clé, sans risque de doublon ; un refus (clé, expéditeur ou domaine non vérifié, quota du jour atteint) ne l'est pas. La personne voit « L'email n'a pas pu être envoyé. Réessayez dans quelques minutes. » (503), le code jamais reçu est effacé et le détail va dans les journaux du serveur (`[email] échec de l'envoi`, sans le contenu de l'email) ; l'échec est compté par le suivi des erreurs et `GET /api/health` le signale dès 3 échecs en 15 minutes. Un même formulaire n'est envoyé qu'une fois à la fois, et le serveur refuse un second code pour la même boîte mail dans la minute (« Un code vient d'être envoyé à cette adresse… »), que le compte existe ou non pour le mot de passe oublié.
 
 Un bouton « Continuer avec … » n'apparaît que si les variables de son fournisseur sont toutes définies. Une plateforme sans toutes ses variables est vérifiée, et ses vues relevées, en **mode simulé** en développement seulement ; en production, ni ses comptes ni ses clips ne sont acceptés comme vérifiés ou relevés (voir ci-dessous).
 
@@ -225,8 +226,10 @@ Boutons : « Reçu PDF » sur les retraits versés du Portefeuille (clipper), «
    DATABASE_URL=postgres://… ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run db:seed
    ```
    À chaque mise à jour, relancez `npm run db:migrate` (migrations SQL de `drizzle/`, appliquées une seule fois). En développement avec la base embarquée, elles s'appliquent au démarrage.
-3. Déployer (Vercel ou tout hébergeur Node.js) avec `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `CRON_SECRET`, `CHARGILY_SECRET_KEY` (et l'adresse du webhook déclarée chez Chargily), les clés des API des plateformes (vérification des comptes sociaux, relevé des vues) et, si besoin, les identifiants Google, Apple et Discord, puis `npm run build` et `npm start`.
+3. Déployer (Vercel ou tout hébergeur Node.js) avec `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `CRON_SECRET`, `ALERT_EMAIL`, `CHARGILY_SECRET_KEY` (et l'adresse du webhook déclarée chez Chargily), les clés des API des plateformes (vérification des comptes sociaux, relevé des vues) et, si besoin, les identifiants Google, Apple et Discord, puis `npm run build` et `npm start`.
 4. Planifier la tâche du relevé des vues toutes les heures (elle ne relève que toutes les 6 heures) : sur Vercel Pro, `vercel.json` s'en charge ; sur Vercel Hobby ou ailleurs, un planificateur externe ou une crontab (voir « Relevé automatique des vues et score de risque »).
+5. Faire surveiller `GET /api/health` par un service de surveillance extérieur (voir « Suivi des erreurs et alertes »).
+6. Activer les sauvegardes de l'hébergeur de la base et planifier `npm run db:backup` vers un stockage privé (voir « Sauvegardes et restauration »).
 
 ## Images
 
@@ -292,13 +295,99 @@ Les limites de requêtes sont gardées en base (table `rate_limits`, `lib/server
 
 L'adresse IP est la première de `X-Forwarded-For`, que Vercel réécrit (un client ne peut pas l'imposer) ; derrière un autre hébergeur, son proxy doit faire de même. Les opérateurs mobiles partagent souvent une adresse IP entre beaucoup d'abonnés : si les limites par adresse IP gênent des inscriptions légitimes, elles se règlent dans `LIMITS`. La version autonome n'a pas de limites.
 
+## Suivi des erreurs et alertes
+
+Le suivi des erreurs du serveur est intégré (`lib/server/monitoring.ts`), sans service extérieur. Sont suivies : toute réponse 500 d'une route (la personne ne voit que « Erreur interne du serveur »), une erreur qu'aucune route n'a rattrapée (`onRequestError` de `instrumentation.ts`), l'API de Chargily en erreur et tout paiement en ligne d'un montant inattendu (webhook ou paiement repris), l'API d'une plateforme en erreur (relevé des vues, vérification d'un compte social, propriété d'une vidéo), un relevé non enregistré, la clôture du classement hebdomadaire en échec, une connexion Google, Apple ou Discord en échec inattendu, et chaque email non envoyé. Chaque erreur est :
+
+- écrite tout de suite dans les journaux du serveur (`[erreur] <source> :`, avec sa pile) ;
+- comptée dans la table `server_errors` (migration 0019), une ligne par sorte d'erreur : même source et même message une fois retirés les identifiants, références et nombres (« Clip 4k2… introuvable » et « Clip 9xq… introuvable » sont une seule sorte, « POST /api/clips/[id]/review » nomme la route par son modèle). La ligne garde le dernier message et sa pile, le nombre d'occurrences, la première et la dernière fois. Une requête SQL en échec y est gardée sans ses valeurs (qui peuvent être des emails ou des messages), avec sa cause PostgreSQL en tête ; les sortes d'erreur plus vues depuis 30 jours sont supprimées au fil de l'eau ;
+- montrée à l'équipe dans la vue d'ensemble de l'espace Admin (sortes d'erreur des dernières 24 heures, les 5 plus récentes avec leurs occurrences), jamais aux clippers ni aux agences ;
+- envoyée par email à `ALERT_EMAIL` : au plus une alerte par heure et par sorte d'erreur (le nombre d'occurrences y est donné), 20 alertes par heure en tout pour ménager le quota de Resend.
+
+L'enregistrement et l'alerte sont faits après l'envoi de la réponse (`after` de Next.js) : une réponse d'erreur n'attend ni la base ni Resend, et le suivi ne fait jamais échouer la requête qui l'appelle (une base injoignable laisse l'erreur dans les journaux seulement, après 3 secondes au plus). Un email non envoyé n'est pas signalé par email, puisque c'est le canal en panne : il est compté, et `GET /api/health` le signale.
+
+**État du service : `GET /api/health`** (public, jamais mis en cache) répond 200 si tout va bien, 503 sinon, avec `{ ok, database, views, email, lastViewsRunAt }` et aucun message d'erreur : `database` vaut `down` si la base ne répond pas en 3 secondes ; `views` vaut `late` si aucun relevé des vues n'a commencé depuis 8 heures (6 heures plus 2 de marge ; `never` avant le tout premier relevé, sans échec) ; `email` vaut `failing` dès 3 échecs d'envoi en 15 minutes. C'est le contrôle à confier à un service de surveillance extérieur (UptimeRobot, Better Stack, cron-job.org…) toutes les 5 minutes, avec une alerte par email ou SMS sur une réponse autre que 200 : il prévient l'équipe même quand le serveur entier, sa base ou ses emails sont en panne, cas où les alertes de `ALERT_EMAIL` ne peuvent plus partir. Ce service n'est pas activé par ce dépôt : il se crée chez le prestataire choisi, avec l'adresse publique du site.
+
+## Sauvegardes et restauration
+
+Deux protections complémentaires :
+
+1. **Les sauvegardes de l'hébergeur de la base** (Neon, Supabase, RDS…) : à activer en premier, avec la restauration à un instant donné (« point-in-time recovery ») si l'offre la propose. Elles permettent de revenir quelques minutes avant un incident ; vérifiez dans l'offre choisie leur durée de conservation et comment lancer une restauration.
+2. **Les sauvegardes chiffrées du projet** (`npm run db:backup`, `scripts/backup.ts`) : une copie indépendante de l'hébergeur (panne ou fermeture du compte, suppression par erreur, changement d'hébergeur), gardée ailleurs.
+
+**Sauvegarde.** `npm run db:backup` copie par `pg_dump` les schémas `public` (toutes les données de l'application) et `drizzle` (journal des migrations), dans un instantané figé de la base : ce qui s'écrit pendant la copie n'y entre pas à moitié. Un manifeste est calculé dans le même instantané : nombre de lignes et empreinte du contenu de chaque table, valeur de chaque séquence. Le tout est chiffré (AES-256-GCM, clé dérivée de la phrase secrète par scrypt) dans un seul fichier `<nom>-AAAAMMJJ-HHMMSSZ.backup` (droits 600), écrit sous un nom provisoire puis renommé : un fichier `.backup` est toujours complet. Les plus anciens au-delà de `BACKUP_KEEP` sont supprimés du dossier.
+
+| Variable | Rôle |
+|---|---|
+| `DATABASE_URL` | Base à sauvegarder : l'adresse directe, pas celle d'un pooler de connexions. |
+| `BACKUP_PASSPHRASE` | Phrase secrète du chiffrement, 16 caractères au moins (par exemple `openssl rand -base64 32`). À garder dans un gestionnaire de mots de passe, hors du serveur et hors du stockage des sauvegardes : sans elle, une sauvegarde ne peut pas être restaurée. |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Dossier des sauvegardes (par défaut `backups/`, ignoré par Git) et nombre de sauvegardes gardées (par défaut 14). |
+| `PG_BIN` | Dossier de `pg_dump` et `pg_restore` s'ils ne sont pas dans le `PATH`. Leur version doit être au moins celle du serveur PostgreSQL. |
+
+Une sauvegarde contient des données personnelles et les empreintes des mots de passe : même chiffrée, elle ne va jamais dans le dépôt (public) ni dans les artefacts de GitHub Actions d'un dépôt public, mais dans un stockage privé (bucket S3, R2 ou B2 privé, disque d'un serveur de l'équipe).
+
+**Planification (proposée, pas activée).** Ce dépôt ne lance aucune sauvegarde de la production de lui-même : il faut choisir où les garder. Deux façons :
+
+- une crontab sur un serveur de l'équipe, chaque nuit, suivie d'une copie vers un stockage externe :
+  ```cron
+  30 2 * * * cd /srv/clipboost && DATABASE_URL=… BACKUP_PASSPHRASE=… BACKUP_DIR=/srv/sauvegardes npm run db:backup >> /var/log/clipboost-sauvegardes.log 2>&1
+  ```
+- un workflow GitHub Actions planifié (`.github/workflows/sauvegarde.yml`, à ajouter une fois le stockage choisi), qui envoie le fichier dans un bucket privé, jamais en artefact :
+  ```yaml
+  name: Sauvegarde de la base
+  on:
+    schedule:
+      - cron: "30 2 * * *"
+    workflow_dispatch:
+  permissions:
+    contents: read
+  jobs:
+    sauvegarde:
+      runs-on: ubuntu-24.04
+      timeout-minutes: 30
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22
+            cache: npm
+        - run: npm ci
+        - name: Sauvegarde chiffrée
+          env:
+            DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+            BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+            BACKUP_DIR: ${{ runner.temp }}/sauvegardes
+          run: npm run db:backup
+        - name: Copie vers le stockage privé (bucket compatible S3)
+          env:
+            AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_BUCKET_KEY_ID }}
+            AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_BUCKET_SECRET }}
+            AWS_DEFAULT_REGION: auto
+          run: aws s3 cp "$RUNNER_TEMP"/sauvegardes/ "s3://${{ secrets.BACKUP_BUCKET }}/" --recursive --endpoint-url "${{ secrets.BACKUP_BUCKET_ENDPOINT }}"
+  ```
+  À adapter avant de l'activer : le serveur PostgreSQL de production doit accepter les connexions des machines de GitHub, la version de `pg_dump` du runner doit être au moins celle du serveur (sinon installer `postgresql-client-<version>` dans une étape) et l'outil `aws` doit être disponible sur le runner. La conservation des anciennes copies se règle alors dans le bucket (règle de cycle de vie).
+
+**Vérifier une sauvegarde** sans rien restaurer : `BACKUP_PASSPHRASE=… npm run db:restore -- --check <fichier>` (phrase secrète, intégrité du fichier, tables et lignes qu'il contient).
+
+**Restaurer.** La restauration se fait toujours dans une base neuve et vide : `npm run db:restore` refuse une base qui contient déjà des tables, et n'utilise jamais `DATABASE_URL`.
+
+1. Mettre le site en maintenance (espace Admin → Réglages) : plus d'inscriptions ni de nouvelles connexions, sauf pour l'équipe. Ce mode ne déconnecte pas les sessions ouvertes et n'arrête ni les webhooks de Chargily ni la tâche planifiée : ce qui s'écrit encore dans l'ancienne base après l'heure de la sauvegarde est à rapprocher (étape 6).
+2. Créer une base vide chez l'hébergeur (ou restaurer d'abord sa propre sauvegarde à un instant donné, si elle couvre l'incident : c'est plus récent).
+3. `BACKUP_PASSPHRASE=… RESTORE_DATABASE_URL=postgres://…/base-neuve npm run db:restore -- <fichier>` : le fichier est déchiffré et authentifié en entier avant toute écriture (phrase secrète incorrecte ou fichier altéré : refusé), restauré en une seule transaction (une erreur n'y laisse rien), puis la base restaurée est comparée au manifeste, table par table (lignes, contenu, séquences). Code de sortie 0 seulement si tout est identique.
+4. Remplacer `DATABASE_URL` par l'adresse de la base restaurée et redéployer ; `npm run db:migrate` ne doit rien avoir à appliquer. La base restaurée reprend les réglages du site au moment de la sauvegarde : remettre tout de suite le mode maintenance s'il n'y était pas.
+5. Contrôler : `GET /api/health` répond 200, l'équipe se connecte, les dernières transactions et les soldes sont ceux attendus, un relevé des vues (bouton de la modération) se termine.
+6. Rapprocher ce qui manque à la base restaurée, de l'heure de la sauvegarde à la bascule : paiements en ligne (tableau de bord de Chargily), retraits payés et recharges confirmées par l'équipe, inscriptions. Puis retirer le mode maintenance.
+
+La CI fait ce parcours à chaque pull request sur une base PostgreSQL 16 remplie par les données d'exemple : sauvegarde, vérification du fichier, restauration par un rôle sans droits de superutilisateur, comparaison, seconde restauration refusée, migrations sans rien à appliquer. Un exercice de restauration à intervalle régulier (par exemple chaque mois, dans une base de test) avec une vraie sauvegarde de production confirme en plus que la phrase secrète et le stockage sont bons.
+
 ## API
 
 Les routes répondent en JSON (`{ ok: true, … }` ou `{ error: "message" }`), sauf les images (`/api/media/<id>`), les factures et reçus PDF, l'export CSV et les redirections de la connexion Google, Apple ou Discord ; celles qui modifient des données refusent les requêtes venant d'un autre site (sauf le retour d'Apple, protégé par l'état à usage unique du cookie `cb_oauth`). Un corps de requête est limité à 8 Mo.
 
 | Route | Qui | Rôle |
 |---|---|---|
-| `GET /api/state` | tous | Données visibles par le compte connecté, ou données publiques (dont les fournisseurs de connexion configurés) |
+| `GET /api/state` | tous | Données visibles par le compte connecté, ou données publiques (dont les fournisseurs de connexion configurés) ; pour l'équipe, `serverErrors` : erreurs du serveur des dernières 24 heures |
+| `GET /api/health` | public | État du service pour une surveillance extérieure : 200 ou 503, `{ ok, database, views, email, lastViewsRunAt }` (voir « Suivi des erreurs et alertes ») |
 | `POST /api/auth/signup`, `verify`, `login`, `logout`, `forgot`, `reset`, `password` | tous | Comptes et sessions ; `signup` accepte `ref` (code de parrainage, ignoré s'il n'est pas valable) ; `password` définit aussi le premier mot de passe d'un compte créé avec Google, Apple ou Discord |
 | `GET /api/auth/oauth/<google\|apple\|discord>?mode=login\|signup&role=clipper\|agence&ref=<code>` | tous | Début de la connexion avec un fournisseur (retour sur `…/callback`) ; `ref` : code de parrainage d'une inscription de clipper, facultatif |
 | `GET /api/referral/<code>` | public | Lien de parrainage : `{ code, firstName }` du parrain (prénom seulement), 404 « Code de parrainage inconnu » ; 60 par quart d'heure |
@@ -339,14 +428,14 @@ Les routes répondent en JSON (`{ ok: true, … }` ou `{ error: "message" }`), s
 
 ```bash
 npm run lint                               # contrôle du code (ESLint, réglages dans eslint.config.mjs) : aucun avertissement toléré
-npm run test:routes                        # vraies routes de l'API (tests/routes/) : base PGlite temporaire par fichier ou, avec TEST_DATABASE_URL, base PostgreSQL neuve sur ce serveur (créée, migrée puis supprimée) ; campagnes, clips, validations et refus, relevés des vues (tâche toutes les 6 heures même appelée toutes les heures ou en double, verrou partagé, rattrapage après un échec, relevé trop long repris au suivant), retraits, recharges, parrainage, classement, remboursements, limites de requêtes, emails des codes (Resend simulé : erreurs, nouvel essai sans doublon, un code par minute)
+npm run test:routes                        # vraies routes de l'API (tests/routes/) : base PGlite temporaire par fichier ou, avec TEST_DATABASE_URL, base PostgreSQL neuve sur ce serveur (créée, migrée puis supprimée) ; campagnes, clips, validations et refus, relevés des vues (tâche toutes les 6 heures même appelée toutes les heures ou en double, verrou partagé, rattrapage après un échec, relevé trop long repris au suivant), retraits, recharges, parrainage, classement, remboursements, limites de requêtes, emails des codes (Resend simulé : erreurs, nouvel essai sans doublon, un code par minute), suivi des erreurs (500 sans détail, sortes d'erreur, une alerte par heure et 20 par heure en tout, valeurs SQL jamais gardées, emails en échec comptés sans alerte, paiement d'un montant inattendu, API d'une plateforme en erreur, erreurs visibles par l'équipe seulement) et /api/health
 node scripts/check-production-start.mjs    # après npm run build : démarrage de production refusé sans configuration, accepté avec
-npm test                                   # configuration de production exigée, règles de calcul et score de risque, semaines du classement (heure d'Alger) et rangs, PDF (structure, factures et reçus) et export CSV, numérotation des documents et migration 0007, leçons de départ de la migration 0011 et services de l'Académie (base PGlite temporaire), API simulée hors ligne (relevé des vues, clôture du classement hebdomadaire payée une seule fois, parrainage et prime au seul premier retrait, refusée pour un second compte de la même boîte mail, un filleul suspendu ou à clips à risque élevé, retrait versé sur le compte de sa demande même après un changement de compte, plafond par clip partagé par les plateformes d'un même envoi ou par plateforme au choix de l'agence, commission des ajouts de budget sur le budget total et remboursement de fin de campagne, comptabilité de l'administration et catégorie des gains dans l'export, Académie avec leçons cachées aux clippers tant qu'elles ne sont pas publiées, retour au français et contenu échappé, recours et paiement en ligne compris), lecture des bios et des statistiques, auteur et date des vidéos (API des plateformes simulées), contrôle de propriété des vidéos (migration 0013, refus, vérification et confirmation par l'équipe, paiements et classement bloqués avant confirmation, base PGlite temporaire), classement sans les vues d'avant la soumission (migration 0014, vues au premier relevé, classement en direct et primes de la clôture, base PGlite temporaire), parrainage (code ignoré pour un compte de la même boîte mail, prime refusée pour un compte suspendu, le même compte de retrait, y compris celui d'une demande de retrait, la même boîte mail ou des clips validés à risque élevé, base PGlite temporaire), retraits (migration 0015, compte enregistré avec la demande et gardé après un changement de compte, retrait sans compte seulement rejeté, frais qui atteignent le montant refusés à la demande et jamais payés, base PGlite temporaire), plafond par clip partagé par les liens d'un même envoi (validation et vues supplémentaires dans les deux ordres, lien seul, ancien lot déjà payé au-delà) ou par plateforme au choix de l'agence (chaque lien le sien, choix enregistré et modifiable, par clip par défaut, base PGlite temporaire), commission des ajouts de budget calculée sur le budget total et remboursement de fin de campagne borné à ce qui a été prélevé (petits ajouts, budget en partie dépensé, ancienne campagne, base PGlite temporaire), comptabilité de l'administration (commissions, primes du classement et de parrainage, campagnes de l'équipe, catégorie de chaque gain dans l'export, base PGlite temporaire), confirmations de l'équipe (clip et recours à risque élevé, retrait à risque, montant d'un retrait, d'une recharge ou d'une approbation de campagne changé pendant l'examen, base PGlite temporaire), paiement Chargily (signature et webhook sur une base PGlite temporaire, API de Chargily simulée)
+npm test                                   # configuration de production exigée, règles de calcul et score de risque, semaines du classement (heure d'Alger) et rangs, PDF (structure, factures et reçus) et export CSV, numérotation des documents et migration 0007, leçons de départ de la migration 0011 et services de l'Académie (base PGlite temporaire), API simulée hors ligne (relevé des vues, clôture du classement hebdomadaire payée une seule fois, parrainage et prime au seul premier retrait, refusée pour un second compte de la même boîte mail, un filleul suspendu ou à clips à risque élevé, retrait versé sur le compte de sa demande même après un changement de compte, plafond par clip partagé par les plateformes d'un même envoi ou par plateforme au choix de l'agence, commission des ajouts de budget sur le budget total et remboursement de fin de campagne, comptabilité de l'administration et catégorie des gains dans l'export, Académie avec leçons cachées aux clippers tant qu'elles ne sont pas publiées, retour au français et contenu échappé, recours et paiement en ligne compris), lecture des bios et des statistiques, auteur et date des vidéos (API des plateformes simulées), contrôle de propriété des vidéos (migration 0013, refus, vérification et confirmation par l'équipe, paiements et classement bloqués avant confirmation, base PGlite temporaire), classement sans les vues d'avant la soumission (migration 0014, vues au premier relevé, classement en direct et primes de la clôture, base PGlite temporaire), parrainage (code ignoré pour un compte de la même boîte mail, prime refusée pour un compte suspendu, le même compte de retrait, y compris celui d'une demande de retrait, la même boîte mail ou des clips validés à risque élevé, base PGlite temporaire), retraits (migration 0015, compte enregistré avec la demande et gardé après un changement de compte, retrait sans compte seulement rejeté, frais qui atteignent le montant refusés à la demande et jamais payés, base PGlite temporaire), plafond par clip partagé par les liens d'un même envoi (validation et vues supplémentaires dans les deux ordres, lien seul, ancien lot déjà payé au-delà) ou par plateforme au choix de l'agence (chaque lien le sien, choix enregistré et modifiable, par clip par défaut, base PGlite temporaire), commission des ajouts de budget calculée sur le budget total et remboursement de fin de campagne borné à ce qui a été prélevé (petits ajouts, budget en partie dépensé, ancienne campagne, base PGlite temporaire), comptabilité de l'administration (commissions, primes du classement et de parrainage, campagnes de l'équipe, catégorie de chaque gain dans l'export, base PGlite temporaire), confirmations de l'équipe (clip et recours à risque élevé, retrait à risque, montant d'un retrait, d'une recharge ou d'une approbation de campagne changé pendant l'examen, base PGlite temporaire), paiement Chargily (signature et webhook sur une base PGlite temporaire, API de Chargily simulée), suivi des erreurs (sortes d'erreur, valeurs des requêtes SQL retirées, adresses des alertes), sauvegardes (chiffrement, fichier altéré ou mauvaise phrase secrète refusés ; avec TEST_DATABASE_URL et pg_dump : vraie sauvegarde et restauration vérifiée par un rôle sans droits de superutilisateur, base non vide refusée)
 npm run dev                                # puis, dans un autre terminal :
 BASE_URL=http://localhost:3000 npx tsx tests/api-flow.mts   # parcours API complet
 ```
 
-La CI (`.github/workflows/ci.yml`) lance ces contrôles à chaque pull request et à chaque envoi sur `main` : lint, TypeScript, migrations (appliquées deux fois sur une base PostgreSQL 16 vide, schéma du code identique aux migrations, données d'exemple), `npm test`, `npm run test:routes` sur PostgreSQL 16, `npm run build`, le démarrage de production (`scripts/check-production-start.mjs`) et la version autonome. La tâche « CI » résume l'ensemble : c'est le contrôle à exiger dans la protection de la branche `main` pour qu'une pull request en échec ne puisse pas être fusionnée.
+La CI (`.github/workflows/ci.yml`) lance ces contrôles à chaque pull request et à chaque envoi sur `main` : lint, TypeScript, migrations (appliquées deux fois sur une base PostgreSQL 16 vide, schéma du code identique aux migrations, données d'exemple, puis sauvegarde et restauration vérifiée de cette base), `npm test`, `npm run test:routes` sur PostgreSQL 16, `npm run build`, le démarrage de production (`scripts/check-production-start.mjs`) et la version autonome. La tâche « CI » résume l'ensemble : c'est le contrôle à exiger dans la protection de la branche `main` pour qu'une pull request en échec ne puisse pas être fusionnée.
 
 Le parcours API crée une agence et un clipper, envoie des images, finance et approuve une campagne, en modifie, refuse, relance et supprime une autre, traite une demande de badge, vérifie les comptes TikTok et Instagram du clipper (mode simulé : lancez-le sans les clés des API), valide un clip publié sur deux plateformes, envoie les montants confirmés (recharge, approbation : refusés s'ils manquent ou diffèrent) et vérifie les paiements (dont le paiement en ligne simulé : lancez-le sans `CHARGILY_SECRET_KEY`), les rôles et la protection CSRF. Il lit le code de vérification renvoyé en développement : lancez-le contre `npm run dev`, pas contre `npm start`.
 
@@ -368,11 +457,11 @@ app/                 accueil (React) et routes API
 components/landing/  sections de la page d'accueil
 lib/server/          base de données, authentification, règles et services
 drizzle/             migrations SQL
-scripts/             migrate, seed et relevé des vues (cron:views)
+scripts/             migrate, seed, relevé des vues (cron:views), sauvegarde et restauration de la base (db:backup, db:restore)
 web/                 application /espace (JavaScript, sans framework) et version autonome (web/offline/)
   src/clipper/, src/admin/, src/agency/   un fichier par partie de chaque espace (01-commun.js, 02-…), collés dans l'ordre par web/build.mjs
 tests/               tests des règles, des routes de l'API (tests/routes/) et du parcours API
-.github/workflows/   CI : lint, TypeScript, migrations, tests, build
+.github/workflows/   CI : lint, TypeScript, migrations, sauvegarde et restauration, tests, build
 ```
 
 ## Reste à faire avant un lancement public
@@ -385,6 +474,8 @@ tests/               tests des règles, des routes de l'API (tests/routes/) et d
 - Relevé des vues : choisir l'hébergement de la tâche planifiée (Vercel Pro, ou planificateur externe avec Vercel Hobby : voir « Relevé automatique des vues et score de risque ») ; quand des clips sont reportés à chaque relevé (note dans la modération), lire plus de clips par relevé (appels groupés aux API, YouTube lisant plusieurs vidéos par appel), sans quoi chaque clip est relevé moins souvent que toutes les 6 heures.
 - Relevé des vues des liens courts (`vm.tiktok.com`, `fb.watch`) : suivre la redirection pour trouver l'identifiant de la vidéo (ces clips sont aujourd'hui comptés en erreur quand la plateforme a ses clés).
 - Pages légales (CGU, confidentialité) validées par un juriste.
+- Sauvegardes : choisir le stockage privé des sauvegardes chiffrées et activer leur planification (crontab ou workflow proposé dans « Sauvegardes et restauration »), activer les sauvegardes de l'hébergeur de la base, puis faire un premier exercice de restauration avec une vraie sauvegarde de production.
+- Surveillance : créer le contrôle de `GET /api/health` chez un service de surveillance extérieur et définir `ALERT_EMAIL`.
 - Passage à Next.js 16 (version majeure, à préparer) : Next.js est figé en 15.5.29, qui corrige ses failles connues, mais embarque PostCSS 8.4.31, signalé par `npm audit` pour des CSS non fiables ; sans effet ici, où seul le CSS du projet est traité, à la construction. Les autres alertes de `npm audit` viennent d'outils de développement (`drizzle-kit` et son ancien `esbuild`), absents du serveur en production.
 - Parrainage : contrôles anti-abus plus fins (même appareil ou même adresse IP à l'inscription, comptes de retrait proches, téléphone ou identité vérifiés par un service externe) ; aujourd'hui, une suspension, le même compte de retrait, la même boîte mail ou des clips validés à risque élevé privent de la prime, mais deux comptes d'une même personne avec deux boîtes mail et deux comptes de retrait différents ne sont pas reconnus.
 - Académie : vidéos hébergées par ClipBoost (aujourd'hui un lien vers YouTube, TikTok…), suivi des leçons lues par chaque clipper.

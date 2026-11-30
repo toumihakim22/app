@@ -469,3 +469,19 @@ I18N_RX.en.push(
   [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "This transaction's amount is $1, not $2: check it again"],
   [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "This campaign's budget changed during your review: $1 will be charged to the agency, not $2. Check it again"],
 );
+
+// Suivi des erreurs du serveur (lib/server/monitoring.ts) : où une erreur est arrivée, dans la vue d'ensemble de l'admin.
+// Les routes (« GET /api/state ») et les messages d'erreur restent tels quels.
+Object.assign(I18N.en, {
+  "email": "email",
+  "chargily": "Chargily",
+  "clôture du classement hebdomadaire": "weekly leaderboard closing",
+  "relevé des vues (enregistrement)": "view tracking (saving)",
+});
+I18N_RX.en.push(
+  [/^relevé des vues \((.+)\)$/, "view tracking ($1)"],
+  [/^vérification de compte \((.+)\)$/, "account verification ($1)"],
+  [/^propriété de la vidéo \((.+)\)$/, "video ownership ($1)"],
+  [/^connexion (\S+) \(retour du fournisseur\)$/, "sign-in with $1 (provider callback)"],
+  [/^connexion (\S+)$/, "sign-in with $1"],
+);

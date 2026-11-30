@@ -24,11 +24,12 @@ const RETRYABLE = new Set(["rate_limit_exceeded", "concurrent_idempotent_request
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Envoie un email texte. `idempotencyKey` (1 à 256 caractères) : clé propre à cet envoi, gardée 24 heures par Resend ;
- * un second essai avec la même clé ne renvoie pas l'email s'il était déjà parti (réponse perdue, délai dépassé).
+ * Envoie un email texte, à une adresse ou à plusieurs (alertes de l'équipe). `idempotencyKey` (1 à 256 caractères) : clé
+ * propre à cet envoi, gardée 24 heures par Resend ; un second essai avec la même clé ne renvoie pas l'email s'il était
+ * déjà parti (réponse perdue, délai dépassé).
  * Deux essais au plus, avec une clé d'idempotence et pour une erreur passagère seulement ; sinon EmailError.
  */
-export async function sendEmail(to: string, subject: string, text: string, { idempotencyKey }: { idempotencyKey?: string } = {}) {
+export async function sendEmail(to: string | string[], subject: string, text: string, { idempotencyKey }: { idempotencyKey?: string } = {}) {
   const key = process.env.RESEND_API_KEY;
   if (!key) {
     if (process.env.NODE_ENV === "production") {

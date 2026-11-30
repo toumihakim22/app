@@ -10,10 +10,13 @@
 // et une tâche planifiée appelée plus souvent (toutes les heures, pour rattraper un passage manqué, ou en double) ne
 // relève que lorsque le dernier relevé a 6 heures. Rejouer un relevé ne paie rien de plus : chaque relevé paie la
 // différence entre les vues payables et ce qui a déjà été versé (recordViews), une semaine du classement n'est clôturée
-// qu'une fois (closeWeek).
+// qu'une fois (closeWeek). Une API en erreur, un relevé non enregistré ou une clôture en échec sont suivis comme les autres
+// erreurs du serveur (captureError, lib/server/monitoring.ts).
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
+import { ApiError } from "../http";
+import { captureError } from "../monitoring";
 import { fetchClipStats, PlatformNotConfigured, platformsWithoutKeys } from "../platforms";
 import { simulatedStats } from "../rules";
 import { simulationAllowed } from "../simulation";
@@ -135,7 +138,8 @@ async function readClip(p: Tracked, now: number) {
 /**
  * Relève les vues (et les likes) de chaque clip suivi. Les API sont interrogées 4 clips à la fois ; chaque relevé est
  * ensuite enregistré dans sa propre transaction (recordViews). Un clip dont l'API échoue ou dont la vidéo est
- * introuvable est passé pour ce tour (compté dans `failed`, détail dans les journaux du serveur) : aucune vue inventée.
+ * introuvable est passé pour ce tour (compté dans `failed` ; une API en erreur est suivie par lib/server/monitoring.ts :
+ * journaux, vue d'ensemble de l'espace Admin, alerte) : aucune vue inventée.
  * Un clip d'une plateforme sans clés d'API hors développement est passé aussi (compté dans `failed` et `unconfigured`,
  * signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé.
  * Passé `budgetMs` (READ_BUDGET_MS), aucun nouveau lot n'est lu (au moins un l'est) : les clips restants sont comptés
@@ -156,8 +160,7 @@ export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS }
     const batch = clips.slice(i, i + 4);
     const readings = await Promise.all(batch.map((p) => readClip(p, now.getTime()).catch((err: unknown) => {
       if (err instanceof PlatformNotConfigured) return "unconfigured" as const;
-      console.error(`[${BRAND_NAME}] Relevé des vues du clip ${p.id} (${p.platform}) : ${err instanceof Error ? err.message : String(err)}`);
-      return null;
+      return captureError(`relevé des vues (${p.platform})`, new Error(`Clip ${p.id} : ${err instanceof Error ? err.message : String(err)}`)).then(() => null);
     })));
     for (const [j, reading] of readings.entries()) {
       if (!reading || reading === "unconfigured") {
@@ -170,9 +173,10 @@ export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS }
         summary.updated++;
         if (reading.simulated) summary.simulated++;
       } catch (err) {
-        // Clip supprimé entre-temps (campagne supprimée) : passé.
+        // Clip supprimé entre-temps (campagne supprimée, 404) : passé. Une autre erreur est suivie.
         summary.failed++;
-        console.error(`[${BRAND_NAME}] Relevé des vues du clip ${batch[j].id} non enregistré : ${err instanceof Error ? err.message : String(err)}`);
+        if (err instanceof ApiError) console.warn(`[${BRAND_NAME}] Relevé des vues du clip ${batch[j].id} non enregistré : ${err.message}`);
+        else await captureError("relevé des vues (enregistrement)", err);
       }
     }
   }
@@ -183,7 +187,7 @@ export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS }
   try {
     closedWeeks = await closeDueWeeks(now.getTime());
   } catch (err) {
-    console.error(`[${BRAND_NAME}] Clôture du classement hebdomadaire : ${err instanceof Error ? err.message : String(err)}`);
+    await captureError("clôture du classement hebdomadaire", err);
   }
   return { ...summary, at: now.toISOString(), closedWeeks };
 }

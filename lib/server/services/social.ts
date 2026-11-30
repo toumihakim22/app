@@ -11,6 +11,7 @@ import type { User } from "../auth";
 import { logActivity, type Tx } from "../events";
 import { ApiError, badRequest, notFound } from "../http";
 import { newId } from "../ids";
+import { captureError } from "../monitoring";
 import { fetchProfileBio, PlatformError, PlatformNotConfigured, type BioResult } from "../platforms";
 import { bioHasCode, normalizeHandle, socialCode } from "../rules";
 
@@ -96,7 +97,7 @@ export async function verifySocialAccount(user: User, id: string) {
     await db.update(S).set({ checkedAt: new Date() }).where(eq(S.id, a.id));
     // Clés d'API absentes hors développement (déjà signalé dans les journaux par platforms.ts) : rien n'est accordé.
     if (err instanceof PlatformNotConfigured) throw new ApiError(503, `Vérification ${a.platform} impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée. Votre compte reste en attente.`);
-    console.error(err.message);
+    await captureError(`vérification de compte (${a.platform})`, err);
     throw new ApiError(502, `Vérification ${a.platform} indisponible pour le moment, réessayez plus tard`);
   }
   if (bio.status !== "simulated") {

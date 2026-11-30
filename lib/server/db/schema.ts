@@ -311,6 +311,22 @@ export const jobLeases = pgTable("job_leases", {
   lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
 });
 
+/**
+ * Erreurs du serveur (lib/server/monitoring.ts) : une ligne par sorte d'erreur (empreinte de sa source et de son message
+ * sans les nombres ni les identifiants), avec le dernier message et sa pile, le nombre d'occurrences, la première et la
+ * dernière fois, et la dernière alerte envoyée par email (au plus une par heure).
+ */
+export const serverErrors = pgTable("server_errors", {
+  fingerprint: text("fingerprint").primaryKey(),
+  source: text("source").notNull(),
+  message: text("message").notNull(),
+  stack: text("stack"),
+  count: integer("count").notNull().default(1),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
+}, (t) => [index("server_errors_last_seen_idx").on(t.lastSeen)]);
+
 export type TransactionType = "gain" | "retrait" | "recharge";
 export type TransactionStatus = "Validé" | "En cours" | "Refusé";
 /** Passerelle d'un paiement en ligne (recharge payée par carte Edahabia ou CIB) ; null : confirmé à la main par l'équipe. */

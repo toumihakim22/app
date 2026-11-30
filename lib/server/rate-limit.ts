@@ -4,7 +4,7 @@
 // chaque requête de la fenêtre est comptée (réussie ou non) et, au-delà de `max`, refusée (429, en-tête Retry-After)
 // jusqu'à la fin de la fenêtre. L'heure de référence est celle de PostgreSQL : toutes les instances partagent la même.
 import { createHash, randomInt } from "node:crypto";
-import { lte, sql } from "drizzle-orm";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { ApiError } from "./http";
 
@@ -51,7 +51,7 @@ export const CODE_JUST_SENT = "Un code vient d'être envoyé à cette adresse. P
 const MESSAGES: Partial<Record<LimitName, string>> = { codeResend: CODE_JUST_SENT };
 
 /** Clé d'une limite pour un sujet : le sujet (adresse IP, email, identifiant de compte) n'est gardé qu'en empreinte. */
-export const rateLimitKey = (name: LimitName, subject: string) => `${name}:${createHash("sha256").update(subject).digest("base64url")}`;
+export const rateLimitKey = (name: string, subject: string) => `${name}:${createHash("sha256").update(subject).digest("base64url")}`;
 
 /** Une fois sur PURGE_ONE_IN, l'appel supprime aussi les fenêtres écoulées : la table ne grossit pas sans fin. */
 const PURGE_ONE_IN = 200;
@@ -63,6 +63,12 @@ const PURGE_ONE_IN = 200;
  */
 export async function rateLimit(name: LimitName, subject: string): Promise<void> {
   const [max, windowMs] = LIMITS[name];
+  const row = await hit(name, subject, windowMs);
+  if (row.count > max) throw new ApiError(429, MESSAGES[name] ?? TOO_MANY, { "Retry-After": String(row.retryAfter) });
+}
+
+/** Compte un de plus pour `name` et `subject` dans la fenêtre en cours (une nouvelle fenêtre de `windowMs` si elle est écoulée). */
+async function hit(name: string, subject: string, windowMs: number) {
   const db = await getDb(), R = schema.rateLimits;
   const expired = sql`${R.resetAt} <= now()`;
   const [row] = await db
@@ -77,7 +83,21 @@ export async function rateLimit(name: LimitName, subject: string): Promise<void>
     })
     .returning({ count: R.count, retryAfter: sql<number>`greatest(1, ceil(extract(epoch from ${R.resetAt} - now())))::integer` });
   if (randomInt(PURGE_ONE_IN) === 0) await purgeExpiredRateLimits().catch((err) => console.error("[rate-limit] purge", err));
-  if (row.count > max) throw new ApiError(429, MESSAGES[name] ?? TOO_MANY, { "Retry-After": String(row.retryAfter) });
+  return row;
+}
+
+/**
+ * Compteur d'événements partagé par toutes les instances (même table et même écriture atomique que les limites) : compte
+ * un événement de plus et renvoie le nombre d'événements de la fenêtre en cours (suivi des erreurs : échecs d'envoi des
+ * emails, alertes envoyées).
+ */
+export const countEvent = async (name: string, subject: string, windowMs: number) => (await hit(name, subject, windowMs)).count;
+
+/** Nombre d'événements de la fenêtre en cours (0 si elle est écoulée ou n'a jamais commencé), sans en compter un de plus. */
+export async function eventsInWindow(name: string, subject: string): Promise<number> {
+  const db = await getDb(), R = schema.rateLimits;
+  const [row] = await db.select({ count: R.count }).from(R).where(and(eq(R.key, rateLimitKey(name, subject)), gt(R.resetAt, sql`now()`)));
+  return row?.count ?? 0;
 }
 
 /** Supprime les fenêtres écoulées (une ligne écoulée vaut une ligne absente) ; renvoie le nombre de lignes supprimées. */
