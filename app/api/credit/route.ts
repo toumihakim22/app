@@ -1,4 +1,5 @@
 import { route, json, body } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/server/auth";
 import { requestCredit } from "@/lib/server/services/wallet";
 import { creditSchema } from "@/lib/server/validation";
@@ -9,6 +10,7 @@ import { creditSchema } from "@/lib/server/validation";
  */
 export const POST = route(async (req) => {
   const user = await requireUser("agence");
+  await rateLimit("credit", user.id);
   const { amount, method, card } = await body(req, creditSchema);
   const ref = await requestCredit(user, amount, method, card);
   return json({ ok: true, ref }, { status: 201 });

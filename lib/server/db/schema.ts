@@ -115,6 +115,17 @@ export const emailCodes = pgTable("email_codes", {
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.email, t.purpose] })]);
 
+/**
+ * Limites de requêtes (lib/server/rate-limit.ts), partagées par toutes les instances du serveur : nombre de requêtes
+ * de la fenêtre en cours pour chaque limite et chaque sujet. La clé est « <limite>:<empreinte SHA-256 du sujet> » :
+ * aucune adresse IP ni adresse email en clair. Une fenêtre écoulée vaut une ligne absente (supprimée de temps en temps).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+}, (t) => [index("rate_limits_reset_idx").on(t.resetAt)]);
+
 export type CampaignStatus = "En attente" | "Active" | "En pause" | "Terminée" | "Refusée";
 /** Portée du plafond de gain d'une campagne (campaigns.capScope, voir payoutDelta dans rules.ts). */
 export type CapScope = "clip" | "platform";

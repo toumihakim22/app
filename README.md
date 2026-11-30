@@ -235,6 +235,28 @@ Les réglages sont modifiables par l'administrateur (page « Réglages du site �
 
 Le code des règles est dans `lib/server/rules.ts` et `lib/server/services/`.
 
+## Limites de requêtes
+
+Les limites de requêtes sont gardées en base (table `rate_limits`, `lib/server/rate-limit.ts`) : elles valent pour toutes les instances du serveur et survivent à un redémarrage. Chaque requête de la fenêtre est comptée, réussie ou non ; au-delà du maximum, la route répond 429 « Trop de tentatives, réessayez dans quelques minutes » avec l'en-tête `Retry-After` (en secondes) jusqu'à la fin de la fenêtre. Le comptage est atomique (deux instances ne laissent jamais passer plus que le maximum). Adresses IP, emails et comptes n'y figurent qu'en empreinte SHA-256, et les fenêtres écoulées sont supprimées au fil de l'eau.
+
+| Limite | Sujet | Maximum |
+|---|---|---|
+| Connexion | adresse IP et email ; email ; adresse IP | 10 par quart d'heure ; 30 par heure ; 100 par quart d'heure |
+| Codes email (inscription, mot de passe oublié) | boîte mail (« +étiquette » et points Gmail ignorés), que le compte existe ou non | 5 par heure |
+| Inscription ; code d'inscription ; mot de passe oublié ; nouveau mot de passe | adresse IP | 10 ; 20 ; 5 ; 10 par quart d'heure |
+| Connexion avec Google, Apple ou Discord | adresse IP | 30 par quart d'heure |
+| Changement de mot de passe | compte | 10 par quart d'heure |
+| Comptes sociaux : ajouts ; vérifications | compte | 30 par heure ; 10 par quart d'heure |
+| Clips ; recours | compte | 30 par heure ; 10 par heure |
+| Messages | compte | 60 par 10 minutes |
+| Retraits ; recharges annoncées ; budgets ajoutés | compte | 10 ; 10 ; 20 par heure |
+| Paiements en ligne (création, reprise) | compte | 10 par quart d'heure |
+| Profil et moyen de retrait | compte | 30 par quart d'heure |
+| Retraits payés et recharges confirmées par l'équipe ; relevé des vues à la main | compte de l'équipe | 120 par 10 minutes ; 5 par quart d'heure |
+| Liens de parrainage | adresse IP | 60 par quart d'heure |
+
+L'adresse IP est la première de `X-Forwarded-For`, que Vercel réécrit (un client ne peut pas l'imposer) ; derrière un autre hébergeur, son proxy doit faire de même. Les opérateurs mobiles partagent souvent une adresse IP entre beaucoup d'abonnés : si les limites par adresse IP gênent des inscriptions légitimes, elles se règlent dans `LIMITS`. La version autonome n'a pas de limites.
+
 ## API
 
 Les routes répondent en JSON (`{ ok: true, … }` ou `{ error: "message" }`), sauf les images (`/api/media/<id>`), les factures et reçus PDF, l'export CSV et les redirections de la connexion Google, Apple ou Discord ; celles qui modifient des données refusent les requêtes venant d'un autre site (sauf le retour d'Apple, protégé par l'état à usage unique du cookie `cb_oauth`). Un corps de requête est limité à 8 Mo.
@@ -282,10 +304,13 @@ Les routes répondent en JSON (`{ ok: true, … }` ou `{ error: "message" }`), s
 
 ```bash
 npm run lint                               # contrôle du code (ESLint, réglages dans eslint.config.mjs) : aucun avertissement toléré
+npm run test:routes                        # vraies routes de l'API (tests/routes/) : base PGlite temporaire par fichier ou, avec TEST_DATABASE_URL, base PostgreSQL neuve sur ce serveur (créée, migrée puis supprimée) ; campagnes, clips, validations et refus, relevés des vues, retraits, recharges, parrainage, classement, remboursements, limites de requêtes
 npm test                                   # règles de calcul et score de risque, semaines du classement (heure d'Alger) et rangs, PDF (structure, factures et reçus) et export CSV, numérotation des documents et migration 0007, leçons de départ de la migration 0011 et services de l'Académie (base PGlite temporaire), API simulée hors ligne (relevé des vues, clôture du classement hebdomadaire payée une seule fois, parrainage et prime au seul premier retrait, refusée pour un second compte de la même boîte mail, un filleul suspendu ou à clips à risque élevé, retrait versé sur le compte de sa demande même après un changement de compte, plafond par clip partagé par les plateformes d'un même envoi ou par plateforme au choix de l'agence, commission des ajouts de budget sur le budget total et remboursement de fin de campagne, comptabilité de l'administration et catégorie des gains dans l'export, Académie avec leçons cachées aux clippers tant qu'elles ne sont pas publiées, retour au français et contenu échappé, recours et paiement en ligne compris), lecture des bios et des statistiques, auteur et date des vidéos (API des plateformes simulées), contrôle de propriété des vidéos (migration 0013, refus, vérification et confirmation par l'équipe, paiements et classement bloqués avant confirmation, base PGlite temporaire), classement sans les vues d'avant la soumission (migration 0014, vues au premier relevé, classement en direct et primes de la clôture, base PGlite temporaire), parrainage (code ignoré pour un compte de la même boîte mail, prime refusée pour un compte suspendu, le même compte de retrait, y compris celui d'une demande de retrait, la même boîte mail ou des clips validés à risque élevé, base PGlite temporaire), retraits (migration 0015, compte enregistré avec la demande et gardé après un changement de compte, retrait sans compte seulement rejeté, frais qui atteignent le montant refusés à la demande et jamais payés, base PGlite temporaire), plafond par clip partagé par les liens d'un même envoi (validation et vues supplémentaires dans les deux ordres, lien seul, ancien lot déjà payé au-delà) ou par plateforme au choix de l'agence (chaque lien le sien, choix enregistré et modifiable, par clip par défaut, base PGlite temporaire), commission des ajouts de budget calculée sur le budget total et remboursement de fin de campagne borné à ce qui a été prélevé (petits ajouts, budget en partie dépensé, ancienne campagne, base PGlite temporaire), comptabilité de l'administration (commissions, primes du classement et de parrainage, campagnes de l'équipe, catégorie de chaque gain dans l'export, base PGlite temporaire), confirmations de l'équipe (clip et recours à risque élevé, retrait à risque, montant d'un retrait, d'une recharge ou d'une approbation de campagne changé pendant l'examen, base PGlite temporaire), paiement Chargily (signature et webhook sur une base PGlite temporaire, API de Chargily simulée)
 npm run dev                                # puis, dans un autre terminal :
 BASE_URL=http://localhost:3000 npx tsx tests/api-flow.mts   # parcours API complet
 ```
+
+La CI (`.github/workflows/ci.yml`) lance ces contrôles à chaque pull request et à chaque envoi sur `main` : lint, TypeScript, migrations (appliquées deux fois sur une base PostgreSQL 16 vide, schéma du code identique aux migrations, données d'exemple), `npm test`, `npm run test:routes` sur PostgreSQL 16, `npm run build` et la version autonome. La tâche « CI » résume l'ensemble : c'est le contrôle à exiger dans la protection de la branche `main` pour qu'une pull request en échec ne puisse pas être fusionnée.
 
 Le parcours API crée une agence et un clipper, envoie des images, finance et approuve une campagne, en modifie, refuse, relance et supprime une autre, traite une demande de badge, vérifie les comptes TikTok et Instagram du clipper (mode simulé : lancez-le sans les clés des API), valide un clip publié sur deux plateformes, envoie les montants confirmés (recharge, approbation : refusés s'ils manquent ou diffèrent) et vérifie les paiements (dont le paiement en ligne simulé : lancez-le sans `CHARGILY_SECRET_KEY`), les rôles et la protection CSRF. Il lit le code de vérification renvoyé en développement : lancez-le contre `npm run dev`, pas contre `npm start`.
 
@@ -310,7 +335,8 @@ drizzle/             migrations SQL
 scripts/             migrate, seed et relevé des vues (cron:views)
 web/                 application /espace (JavaScript, sans framework) et version autonome (web/offline/)
   src/clipper/, src/admin/, src/agency/   un fichier par partie de chaque espace (01-commun.js, 02-…), collés dans l'ordre par web/build.mjs
-tests/               tests des règles et du parcours API
+tests/               tests des règles, des routes de l'API (tests/routes/) et du parcours API
+.github/workflows/   CI : lint, TypeScript, migrations, tests, build
 ```
 
 ## Reste à faire avant un lancement public

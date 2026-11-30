@@ -120,6 +120,13 @@
       "when": 1796036105009,
       "tag": "0016_cap_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796046358190,
+      "tag": "0017_rate_limits",
+      "breakpoints": true
     }
   ]
 }

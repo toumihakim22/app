@@ -99,6 +99,7 @@ const AUTH_OAUTH_ERRORS = {
   signups_closed: "Les inscriptions sont fermées pour le moment.",
   config: "Ce mode de connexion n'est pas disponible.",
   maintenance: "{brand} est en maintenance, réessayez plus tard.",
+  rate: "Trop de tentatives, réessayez dans quelques minutes",
 };
 function authOAuthMessage({ code, provider }) {
   if (code === "email") {

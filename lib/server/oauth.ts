@@ -13,8 +13,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { normalizeReferralCode } from "./rules";
 import { OAUTH_PROVIDERS, type OAuthProvider } from "./validation";
 
-/** Codes d'erreur transmis à l'app (/espace?oauth_error=<code>), qui affiche le message correspondant (web/src/auth.js). */
-export type OAuthErrorCode = "config" | "state" | "denied" | "email" | "no_account" | "admin" | "suspended" | "signups_closed" | "maintenance" | "failed";
+/**
+ * Codes d'erreur transmis à l'app (/espace?oauth_error=<code>), qui affiche le message correspondant (web/src/auth.js).
+ * rate : trop de connexions commencées depuis la même adresse IP (limite « oauth », lib/server/rate-limit.ts).
+ */
+export type OAuthErrorCode = "config" | "state" | "denied" | "email" | "no_account" | "admin" | "suspended" | "signups_closed" | "maintenance" | "rate" | "failed";
 
 export class OAuthError extends Error {
   constructor(public code: OAuthErrorCode, detail?: string) {

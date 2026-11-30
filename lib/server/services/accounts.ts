@@ -9,6 +9,8 @@ import { badRequest, forbidden } from "../http";
 import { newId } from "../ids";
 import { OAuthError, type OAuthIdentity, type OAuthMode, type OAuthRole } from "../oauth";
 import { hashPassword, strongEnough, verifyPassword } from "../password";
+import { rateLimit } from "../rate-limit";
+import { mailboxKey } from "../rules";
 import { getSettings } from "../settings";
 import { referralFields } from "./referrals";
 import { BRAND_NAME } from "../../brand";
@@ -59,6 +61,8 @@ export async function requestSignup(input: { role: "clipper" | "agence"; name: s
   if (await emailTaken(email)) throw badRequest("Un compte existe déjà avec cet email");
   if (!strongEnough(input.password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
+  // Codes envoyés à une même boîte mail, toutes demandes confondues (inscription, mot de passe oublié) : limités.
+  await rateLimit("emailCode", mailboxKey(email));
   const devCode = await issueCode(email, "signup", payload);
   return { email, devCode };
 }
@@ -138,7 +142,8 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
 
 export async function requestPasswordReset(emailInput: string) {
   const email = normalizeEmail(emailInput);
-  // Réponse identique que le compte existe ou non.
+  // Réponse identique que le compte existe ou non : la limite des codes de la boîte mail est comptée avant de le savoir.
+  await rateLimit("emailCode", mailboxKey(email));
   if (!(await emailTaken(email))) return { devCode: undefined };
   return { devCode: await issueCode(email, "reset", null) };
 }
