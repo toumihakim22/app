@@ -244,6 +244,8 @@ Object.assign(I18N.en, {
   "Jour": "Day",
   "Gain du jour": "Daily gain",
   "Aucun relevé sur les 14 derniers jours.": "No checks in the last 14 days.",
+  "Chargement de l'historique…": "Loading the history…",
+  "Historique indisponible pour le moment.": "History unavailable for now.",
 
   // Paiements
   "Rejeter": "Decline",

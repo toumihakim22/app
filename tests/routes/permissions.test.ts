@@ -49,6 +49,7 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/campaigns/[id]/messages": { POST: ["clipper", "agence", "admin"] },
   "/api/clips": { POST: CLIPPER },
   "/api/clips/[id]/appeal": { POST: CLIPPER },
+  "/api/clips/[id]/history": { GET: ADMIN },
   "/api/clips/[id]/ownership": { POST: ADMIN },
   "/api/clips/[id]/review": { POST: ADMIN },
   "/api/clips/[id]/views": { POST: ADMIN },

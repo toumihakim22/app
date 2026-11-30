@@ -653,6 +653,17 @@ function render() {
 let pointerDownTarget = null;
 root.addEventListener("pointerdown", (e) => { pointerDownTarget = e.target; }, true);
 
+// Notifications lues (« Tout marquer comme lu », notification sans lien) : seules leurs pastilles changent, retirées sur
+// place, et la lecture est enregistrée en arrière-plan sans recharger toutes les données. En cas d'échec, l'action est
+// refaite par act() (données rechargées, message d'erreur, retour à la connexion si la session a expiré).
+function notifsRead(list, body) {
+  const unread = list.filter((n) => n.unread);
+  if (!unread.length) return;
+  unread.forEach((n) => { n.unread = false; });
+  render();
+  api("POST", "/api/notifications/read", body).catch(() => act("POST", "/api/notifications/read", body));
+}
+
 // Actions de la coquille et des écrans de connexion. Renvoie false si l'action appartient à l'espace affiché.
 function shellAction(action, el) {
   switch (action) {
@@ -661,11 +672,11 @@ function shellAction(action, el) {
     case "account-menu": state.menuOpen = !state.menuOpen; state.notifOpen = false; break;
     // Mentions légales, Aide et support : pages à créer.
     case "soon": toast(t("Bientôt disponible"), "info"); return true;
-    case "read-all": act("POST", "/api/notifications/read", {}); return true;
+    case "read-all": notifsRead(myNotifs(), {}); return true;
     case "read-one": {
       // Avec un lien : le panneau se ferme et la page de l'élément s'ouvre ; la lecture est enregistrée en arrière-plan.
       const n = myNotifs().find((x) => x.id === el.dataset.id);
-      if (!n || !n.link) { act("POST", "/api/notifications/read", { ids: [el.dataset.id] }); return true; }
+      if (!n || !n.link) { notifsRead(n ? [n] : [], { ids: [el.dataset.id] }); return true; }
       state.notifOpen = false;
       if (n.unread) { n.unread = false; api("POST", "/api/notifications/read", { ids: [n.id] }).catch(() => {}); }
       // Déjà sur la page visée : l'entrée d'historique est remplacée (Retour ne repasse pas par la même page).

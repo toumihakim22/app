@@ -77,7 +77,10 @@ export function stateFor(db: Store, user: UserRow) {
   const ownerIds = new Set(isClipper ? campaignRows.flatMap((c) => (c.ownerId ? [c.ownerId] : [])) : []);
   const agencyRows = db.users.filter((u) => ownerIds.has(u.id));
 
-  const txRows = newestFirst(db.transactions.filter((t) => (isAdmin ? t.type !== "gain" : t.userId === user.id))).slice(0, isAdmin ? 500 : 200);
+  // Opérations : les plus récentes, et toutes celles encore en cours quel que soit leur âge (comme le serveur).
+  const scopedTx = newestFirst(db.transactions.filter((t) => (isAdmin ? t.type !== "gain" : t.userId === user.id)));
+  const recentTx = scopedTx.slice(0, isAdmin ? 500 : 200), shownTx = new Set(recentTx.map((t) => t.id));
+  const txRows = [...recentTx, ...scopedTx.filter((t) => t.status === "En cours" && !shownTx.has(t.id))];
   // Facture (recharge) ou reçu (retrait) des transactions validées : son numéro, pour le bouton de téléchargement.
   const docOf = new Map(db.documents.map((d) => [d.transactionId, d.number]));
   const notifRows = newestFirst(db.notifications.filter((n) => n.userId === user.id)).slice(0, 30);

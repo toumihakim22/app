@@ -245,6 +245,8 @@ Object.assign(I18N.ar, {
   "Jour": "اليوم",
   "Gain du jour": "زيادة اليوم",
   "Aucun relevé sur les 14 derniers jours.": "لا يوجد رصد خلال آخر 14 يومًا.",
+  "Chargement de l'historique…": "جارٍ تحميل السجل…",
+  "Historique indisponible pour le moment.": "السجل غير متاح حاليًا.",
 
   // Paiements
   "Rejeter": "رفض",
