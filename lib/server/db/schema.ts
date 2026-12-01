@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -384,6 +384,53 @@ export const referralRewards = pgTable("referral_rewards", {
   transactionId: text("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 }, (t) => [index("referral_rewards_referrer_idx").on(t.referrerId)]);
+
+/**
+ * Sorte d'un mouvement du registre (lib/server/ledger.ts, LEDGER_KINDS) : recharge validée d'une agence, financement d'une
+ * campagne à son approbation, complément de budget, remboursement de fin de campagne, gain d'un clip (budget d'une agence),
+ * commission de ClipBoost sur ce gain, gain d'un clip d'une campagne de l'équipe, prime du classement, prime de parrainage,
+ * retrait versé (net de ses frais), frais d'un retrait, frais d'un prestataire de paiement, correction (auditée), et
+ * écart repris à l'ouverture du registre.
+ */
+export type LedgerKind =
+  | "recharge" | "financement" | "complement" | "remboursement" | "gain" | "commission" | "gain_interne" | "prime" | "parrainage"
+  | "retrait" | "frais_retrait" | "frais_prestataire" | "correction" | "ouverture";
+
+/**
+ * Registre des mouvements d'argent (lib/server/ledger.ts) : chaque ligne fait passer un montant (positif, en DA) d'un compte
+ * à un autre. Comptes : « externe » (banque et moyens de paiement, d'où viennent les recharges et où partent les retraits),
+ * « clipboost » (l'argent de ClipBoost : ses revenus y entrent, ses coûts en sortent), « agence:<id> » (crédit prépayé),
+ * « campagne:<id> » (budget réservé d'une campagne d'agence, commission comprise), « clipper:<id> » (gains d'un clipper).
+ * Écrit dans la même transaction SQL que chaque changement de solde (crédit d'une agence, réserve d'une campagne, gains et
+ * retraits) : le solde d'un compte est la somme de ses lignes, comparée chaque jour aux soldes enregistrés (anomalies du
+ * tableau de bord financier). Jamais modifié ni effacé, sans clé étrangère (il survit à la suppression d'un compte ou d'une
+ * campagne) : une erreur se corrige par une nouvelle écriture, une correction signée par l'équipe avec son motif.
+ * Une ligne par transaction et par sorte au plus (index unique) : une recharge, un gain ou un retrait n'est jamais compté
+ * deux fois. occurred_at : date du fait (filtres par période) ; created_at : date d'enregistrement.
+ */
+export const ledgerEntries = pgTable("ledger_entries", {
+  id: id(),
+  kind: text("kind").$type<LedgerKind>().notNull(),
+  fromAccount: text("from_account").notNull(),
+  toAccount: text("to_account").notNull(),
+  amount: integer("amount").notNull(),
+  /** Agence ou clipper concerné (filtres, export), campagne, transaction d'origine (recharge, gain, retrait). */
+  userId: text("user_id"),
+  campaignId: text("campaign_id"),
+  transactionId: text("transaction_id"),
+  /** Membre de l'équipe ou agence qui a déclenché le mouvement ; null : automatique (paiement en ligne, relevé, clôture). */
+  actorId: text("actor_id"),
+  /** Motif d'une correction, précision d'une écriture de l'équipe ou d'un écart repris à l'ouverture. */
+  note: text("note"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [
+  index("ledger_entries_occurred_idx").on(t.occurredAt),
+  index("ledger_entries_from_idx").on(t.fromAccount),
+  index("ledger_entries_to_idx").on(t.toAccount),
+  uniqueIndex("ledger_entries_transaction_kind_idx").on(t.transactionId, t.kind).where(sql`${t.transactionId} is not null`),
+  check("ledger_entries_amount_positive", sql`${t.amount} > 0`),
+]);
 
 /** Texte d'une leçon dans chaque langue : le français est obligatoire, l'anglais et l'arabe facultatifs (affichage en français à défaut). */
 export type LessonText = { fr: string; en?: string; ar?: string };

@@ -70,7 +70,7 @@ export async function settleOnlinePayment(txId: string, paid: boolean): Promise<
     const [owner] = await tx.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, t.userId));
     const name = owner?.name ?? "", amount = fmt(t.amount);
     if (paid) {
-      await validateRecharge(tx, t);
+      await validateRecharge(tx, t, null);
       // Même phrase qu'une confirmation par l'équipe : l'agence voit sa recharge validée.
       await notify(tx, t.userId, "✅", `Votre recharge de ${amount} a été validée.`, link.userTx(t.type, t.id));
       await notifyRole(tx, "admin", "💳", `${name} a payé en ligne une recharge de ${amount} par ${t.method} (réf. ${t.ref}).`, link.adminPayment(t.id));

@@ -14,8 +14,10 @@ import { logActivity, notify, type Tx } from "../events";
 import { notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
+import { bonusMove } from "../ledger";
 import { acceptedReferrer, normalizeReferralCode, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText, withdrawalRisks } from "../rules";
 import type { Settings } from "../settings";
+import { recordMoves } from "./ledger";
 
 const U = schema.users, T = schema.transactions, R = schema.referralRewards, P = schema.publications;
 
@@ -92,6 +94,7 @@ export async function rewardReferral(tx: Tx, t: Transaction, settings: Settings)
       id: transactionId, ref: newRef(), userId: referrer.id, type: "gain", label: referralLabel(referee.name), amount, status: "Validé",
       availableAt: new Date(now + settings.holdDays * 86_400_000), publicationId: null,
     });
+    await recordMoves(tx, [bonusMove("parrainage", { id: transactionId, userId: referrer.id, amount })]);
     await notify(tx, referrer.id, "🎁", referralNotice(referee.name, amount), link.clipperTx(transactionId));
     await logActivity(tx, "🎁", referralPaidText(referrer.name, referee.name, amount));
   }

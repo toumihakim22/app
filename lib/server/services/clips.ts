@@ -6,9 +6,11 @@ import { logActivity, notify } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { belowMin, clipRisk, isHighRisk, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
+import { gainMoves } from "../ledger";
+import { belowMin, clipRisk, isHighRisk, isTeamCampaign, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
 import { getSettings } from "../settings";
 import { checkOwnership, isOwnershipPayable } from "./ownership";
+import { recordMoves } from "./ledger";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
@@ -174,6 +176,11 @@ async function credit(tx: Tx, p: Pub, c: Camp, amount: number, label: string, ho
     id: txId, ref: newRef(), userId: p.userId, type: "gain", label, amount, status: "Validé",
     availableAt: new Date(Date.now() + holdDays * 86_400_000), publicationId: p.id,
   });
+  // Registre : gain pris sur la réserve de la campagne avec la commission de ClipBoost sur ce montant, ou payé par
+  // ClipBoost pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
+  const [owner] = c.ownerId ? await tx.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, c.ownerId)) : [];
+  const team = isTeamCampaign(c.ownerId, owner?.role);
+  await recordMoves(tx, gainMoves({ transactionId: txId, clipperId: p.userId, amount }, { id: c.id, ownerId: c.ownerId, team, commissionRate: c.commissionRate, spent: c.spent }));
   await notify(tx, p.userId, "💸", `+${fmt(amount)} pour « ${p.title} ». Retirable dans ${holdDays} jours.`, link.clipperTx(txId));
   if (spent >= c.budget) {
     await notify(tx, c.ownerId, "🏁", `Le budget de « ${c.title} » est entièrement consommé : la campagne est terminée.`, link.agencyCampaign(c.id));

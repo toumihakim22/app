@@ -297,7 +297,7 @@ export const csvCategory = (type: string, source: GainSource | null) => (type ==
  * Cellule CSV : entre guillemets si elle contient le séparateur, un guillemet ou un retour à la ligne. Un texte saisi
  * par un utilisateur qui commence par = + - @ est préfixé d'une apostrophe (pas de formule exécutée par le tableur).
  */
-function cell(value: string | number, text = true) {
+export function csvCell(value: string | number, text = true) {
   let s = String(value);
   if (text && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -309,8 +309,8 @@ export function transactionsCsv(rows: CsvTransaction[]): string {
   for (const r of rows) {
     const iso = r.createdAt.toISOString();
     lines.push([
-      cell(r.ref), `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`, iso.slice(11, 16), cell(TYPE_LABEL[r.type] ?? r.type), cell(r.userName), cell(r.email),
-      cell(ROLE_LABEL[r.role] ?? r.role), cell(r.label), cell(r.amount, false), cell(r.fee, false), cell(r.status), cell(r.method ?? ""), cell(r.document ?? ""), cell(r.category),
+      csvCell(r.ref), `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`, iso.slice(11, 16), csvCell(TYPE_LABEL[r.type] ?? r.type), csvCell(r.userName), csvCell(r.email),
+      csvCell(ROLE_LABEL[r.role] ?? r.role), csvCell(r.label), csvCell(r.amount, false), csvCell(r.fee, false), csvCell(r.status), csvCell(r.method ?? ""), csvCell(r.document ?? ""), csvCell(r.category),
     ].join(";"));
   }
   return `﻿${lines.join("\r\n")}\r\n`;

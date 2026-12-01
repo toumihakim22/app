@@ -15,6 +15,7 @@ import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
+import { openLedger } from "../lib/server/services/ledger";
 import { openDb } from "./db";
 import { BRAND_NAME } from "../lib/brand";
 
@@ -289,6 +290,10 @@ if (process.argv.includes("--demo")) {
     // Les événements de plus de 2 jours sont déjà lus ; les plus récents restent à lire.
     await db.insert(schema.activity).values(acts.map(([days, icon, text]) => ({ id: newId(), icon, text, createdAt: daysAgo(days) })));
     await db.insert(schema.notifications).values(notes.map(([u, days, icon, text, href]) => ({ id: newId(), userId: u.id, icon, text, link: href, read: days > 2, createdAt: daysAgo(days) })));
+    // Registre des mouvements d'argent (lib/server/ledger.ts) : ouvert, vide, par migrate() ; les opérations d'exemple
+    // ci-dessus y sont reprises comme à l'ouverture d'une base existante (écarts de crédit des agences compris).
+    const entries = await db.transaction((tx) => openLedger(tx));
+    console.log(`Registre : ${entries} mouvements d'exemple enregistrés.`);
     console.log(`Données d'exemple créées (mot de passe des comptes d'exemple : ${DEMO_PASSWORD}).`);
     console.log("Comptes : yacine@, amira@, lina@ (clippers), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @clipboost.dz.");
   }

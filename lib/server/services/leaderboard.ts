@@ -10,9 +10,11 @@ import { logActivity, notify, type Tx } from "../events";
 import { badRequest } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
+import { bonusMove } from "../ledger";
 import { firstViewsOf, PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../rules";
 import { getSettings } from "../settings";
 import { payableOwnershipValues } from "./ownership";
+import { recordMoves } from "./ledger";
 
 /** Nom de la tâche du classement dans job_runs : son bilan garde la dernière semaine clôturée (`week`). */
 export const WEEKLY_JOB = "weekly";
@@ -76,6 +78,7 @@ export async function closeWeek(week: string, now = Date.now()): Promise<CloseSu
           id: transactionId, ref: newRef(), userId: r.userId, type: "gain", label: prizeLabel(week, r.rank), amount: r.prize, status: "Validé",
           availableAt: new Date(now + settings.holdDays * 86_400_000), publicationId: null, createdAt: at,
         });
+        await recordMoves(tx, [{ ...bonusMove("prime", { id: transactionId, userId: r.userId, amount: r.prize }), occurredAt: now }]);
         await notify(tx, r.userId, "🏆", prizeNotice(week, r.rank, r.prize), link.clipperTx(transactionId));
         winners++;
         paid += r.prize;
