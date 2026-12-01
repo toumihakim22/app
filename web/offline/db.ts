@@ -4,6 +4,7 @@
 import type * as schema from "../../lib/server/db/schema";
 import { documentKindOf, numberDocuments } from "../../lib/server/documents";
 import { STARTER_LESSONS } from "../../lib/server/academy-lessons";
+import { ledgerOpening, type LedgerMove } from "../../lib/server/ledger";
 import { OWNERSHIP_LEGACY_NOTE, referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/server/settings";
 import { seed } from "./seed";
@@ -38,6 +39,8 @@ export type WeeklyAwardRow = Row<typeof schema.weeklyAwards.$inferSelect, "creat
 export type ReferralRewardRow = Row<typeof schema.referralRewards.$inferSelect, "createdAt">;
 /** Leçon de l'Académie (tutoriel court des clippers, géré par l'équipe). */
 export type LessonRow = Row<typeof schema.lessons.$inferSelect, "createdAt" | "updatedAt">;
+/** Mouvement d'argent du registre (lib/server/ledger.ts) : jamais modifié ni effacé. */
+export type LedgerRow = Row<typeof schema.ledgerEntries.$inferSelect, "occurredAt" | "createdAt">;
 
 export type Store = {
   version: number;
@@ -59,6 +62,7 @@ export type Store = {
   weeklyAwards: WeeklyAwardRow[];
   referralRewards: ReferralRewardRow[];
   lessons: LessonRow[];
+  ledger: LedgerRow[];
   settings: Partial<Settings>;
   /** Session du navigateur (l'équivalent du cookie cb_session). */
   session: { userId: string; expiresAt: number } | null;
@@ -71,7 +75,7 @@ export const STORAGE_KEY = `clipboost-offline-v${VERSION}`;
 
 export const emptyStore = (): Store => ({
   version: VERSION, users: [], emailCodes: [], campaigns: [], members: [], publications: [], transactions: [],
-  notifications: [], activity: [], oauth: [], social: [], snapshots: [], jobRuns: [], appeals: [], documents: [], messages: [], weeklyAwards: [], referralRewards: [], lessons: [], settings: {}, session: null,
+  notifications: [], activity: [], oauth: [], social: [], snapshots: [], jobRuns: [], appeals: [], documents: [], messages: [], weeklyAwards: [], referralRewards: [], lessons: [], ledger: [], settings: {}, session: null,
 });
 
 // ---------- Persistance ----------
@@ -171,6 +175,12 @@ function upgrade(s: Store): Store {
       p.riskScore = 100;
       if (!p.riskFlags.includes(RISK_DUPLICATE)) p.riskFlags = [RISK_DUPLICATE, ...p.riskFlags];
     }
+  }
+  // Base d'avant le registre des mouvements d'argent (comme openLedgerOnce après la migration 0020) : les opérations
+  // déjà enregistrées y sont reprises, une seule fois (la colonne existe ensuite, même vide).
+  if (!s.ledger) {
+    s.ledger = [];
+    openLedger(s);
   }
   return s;
 }
@@ -334,6 +344,42 @@ export function insertTransaction(db: Store, v: Pick<TxRow, "id" | "ref" | "user
   const row: TxRow = { fee: 0, method: null, payoutAccount: null, availableAt: null, publicationId: null, provider: null, providerRef: null, createdAt: Date.now(), ...v };
   db.transactions.push(row);
   return row;
+}
+
+// ---------- Registre des mouvements d'argent (lib/server/services/ledger.ts) ----------
+
+/**
+ * Enregistre des mouvements (recordMoves du serveur), dans la requête de l'opération qui change les soldes : un mouvement
+ * de 0 DA n'est pas écrit ; un montant négatif ou non entier, ou une recharge, un gain ou un retrait déjà enregistrés
+ * (même transaction, même sorte), font échouer la requête et rien n'est enregistré, comme la contrainte et l'index unique
+ * de la base.
+ */
+export function recordMoves(db: Store, moves: LedgerMove[]) {
+  const now = Date.now();
+  for (const m of moves) {
+    if (m.amount === 0) continue;
+    if (!Number.isInteger(m.amount) || m.amount < 0) throw new ApiError(500, "Mouvement du registre invalide");
+    if (m.transactionId && db.ledger.some((e) => e.transactionId === m.transactionId && e.kind === m.kind)) throw new ApiError(500, "Mouvement déjà enregistré au registre");
+    db.ledger.push({
+      id: newId(), kind: m.kind, fromAccount: m.fromAccount, toAccount: m.toAccount, amount: m.amount, userId: m.userId ?? null, campaignId: m.campaignId ?? null,
+      transactionId: m.transactionId ?? null, actorId: m.actorId ?? null, note: m.note ?? null, occurredAt: m.occurredAt ?? now, createdAt: now,
+    });
+  }
+}
+
+/** Reprise des opérations antérieures au registre (openLedger du serveur) : à son ouverture, ou après les données d'exemple. */
+export function openLedger(s: Store) {
+  const moves = ledgerOpening({
+    users: s.users, campaigns: s.campaigns, transactions: s.transactions.filter((t) => t.status === "Validé"),
+    clipCampaign: new Map(s.publications.map((p) => [p.id, p.campaignId])),
+    prizes: new Set(s.weeklyAwards.flatMap((a) => (a.transactionId ? [a.transactionId] : []))),
+    referrals: new Set(s.referralRewards.flatMap((r) => (r.transactionId ? [r.transactionId] : []))),
+    existing: s.ledger,
+  }, Date.now());
+  recordMoves(s, moves);
+  // Tâche « ledger » de job_runs, comme openLedgerOnce : date d'ouverture du registre (tableau de bord financier).
+  if (!s.jobRuns.some((j) => j.name === "ledger")) s.jobRuns.push({ name: "ledger", lastRunAt: Date.now(), summary: { entries: moves.length } });
+  return moves.length;
 }
 
 /** Tri du plus récent au plus ancien ; à date égale, la dernière ligne insérée d'abord. */

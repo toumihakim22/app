@@ -6,8 +6,11 @@ import {
   amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
   loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
+  financeSchema, ledgerEntrySchema,
 } from "../../lib/server/validation";
 import { csvFilename } from "../../lib/server/documents";
+import { ledgerCsvFilename } from "../../lib/server/ledger";
+import { addManualEntry, exportLedger, financeReport } from "./finance";
 import { exportTransactions, transactionDocument } from "./documents";
 import { ApiError, badRequest, clear, forbidden, load, logActivity, save } from "./db";
 import * as svc from "./services";
@@ -342,6 +345,29 @@ const routes: Record<string, Record<string, Handler>> = {
       const q = req.query;
       const filters = exportSchema.parse({ type: q.get("type"), status: q.get("status"), from: q.get("from"), to: q.get("to") });
       return { body: exportTransactions(req.db, filters), headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFilename()}"` } };
+    },
+  },
+  // Tableau de bord financier (registre des mouvements d'argent) : mêmes filtres, mêmes réponses que le serveur.
+  "/api/admin/finance": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      const q = req.query;
+      return { data: financeReport(req.db, financeSchema.parse({ from: q.get("from"), to: q.get("to"), group: q.get("group"), page: q.get("page") })) };
+    },
+  },
+  "/api/admin/finance/export": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      const q = req.query;
+      const filters = financeSchema.parse({ from: q.get("from"), to: q.get("to"), group: q.get("group") });
+      return { body: exportLedger(req.db, filters), headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${ledgerCsvFilename()}"` } };
+    },
+  },
+  "/api/admin/finance/entries": {
+    POST: (req) => {
+      const admin = svc.requireUser(req.db, "admin");
+      addManualEntry(req, admin, body(req, ledgerEntrySchema));
+      return ok({}, 201);
     },
   },
   "/api/admin/users/:id": {

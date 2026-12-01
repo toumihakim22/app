@@ -2,9 +2,10 @@
 // mêmes messages, mêmes effets), sur la base locale. Les règles de calcul viennent de lib/server/rules.ts.
 import type { CampaignStatus, CapScope, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
+import { fundingMove, gainMoves, rechargeMove, refundMove, withdrawalMoves } from "../../lib/server/ledger";
 import { link } from "../../lib/server/links";
 import {
-  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk,
+  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk, isTeamCampaign,
   keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutChangedText, payoutDelta, RISK_UNCONFIRMED,
   RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH,
   WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
@@ -12,7 +13,7 @@ import {
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
   ApiError, badRequest, conflict, forbidden, getSettings, insertCampaign, insertPublication, insertTransaction, insertUser, logActivity,
-  newId, newRef, newSocialCode, notFound, notify, notifyRole, randomInt, type CampaignRow, type PubRow, type Store, type TxRow, type UserRow,
+  newId, newRef, newSocialCode, notFound, notify, notifyRole, randomInt, recordMoves, type CampaignRow, type PubRow, type Store, type TxRow, type UserRow,
 } from "./db";
 import { issueDocument } from "./documents";
 import { hashPassword, sha256Hex, strongEnough, verifyPassword } from "./password";
@@ -360,12 +361,14 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
     const owner = userOf(db, c.ownerId);
     if (owner.credit < cost) throw badRequest(`Crédit de l'agence insuffisant : ${fmt(cost)} nécessaires (budget + ${c.commissionRate} % de commission), ${fmt(owner.credit)} disponibles`);
     owner.credit -= cost;
+    recordMoves(db, [fundingMove("financement", { id: c.id, ownerId: owner.id }, cost, user.id)]);
     patch.reserved = cost;
   }
   if (next === "Terminée" && c.ownerId && c.reserved > 0) {
     const refund = endRefund(c);
     if (refund > 0) {
       userOf(db, c.ownerId).credit += refund;
+      recordMoves(db, [refundMove({ id: c.id, ownerId: c.ownerId }, refund, user.id)]);
       patch.reserved = c.reserved - refund;
       notify(db, c.ownerId, "💰", `${fmt(refund)} non consommés sur « ${c.title} » ont été rendus à votre crédit.`, link.agencyBudget(c.id));
     }
@@ -396,6 +399,7 @@ export function addBudget({ db }: Ctx, user: UserRow, id: string, amount: number
   owner.credit -= cost;
   c.budget += amount;
   c.reserved += cost;
+  recordMoves(db, [fundingMove("complement", { id: c.id, ownerId: user.id }, cost, user.id)]);
   logActivity(db, "💰", `${user.name} a ajouté ${fmt(amount)} au budget de « ${c.title} ».`);
 }
 
@@ -523,7 +527,7 @@ function riskOf(db: Store, p: PubRow, views: number, likes: number | null) {
 const clipPaid = (db: Store, p: PubRow) => (p.batch ? db.publications.filter((x) => x.campaignId === p.campaignId && x.batch === p.batch).reduce((s, x) => s + x.paid, 0) : p.paid);
 
 function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: string, holdDays: number) {
-  const spent = c.spent + amount;
+  const before = c.spent, spent = before + amount;
   p.paid += amount;
   c.spent = spent;
   if (spent >= c.budget) c.status = "Terminée";
@@ -532,6 +536,10 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
     id: txId, ref: newRef(), userId: p.userId, type: "gain", label, amount, status: "Validé",
     availableAt: Date.now() + holdDays * 86_400_000, publicationId: p.id,
   });
+  // Registre : gain pris sur la réserve de la campagne avec la commission de ClipBoost sur ce montant, ou payé par
+  // ClipBoost pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
+  const team = isTeamCampaign(c.ownerId, c.ownerId ? db.users.find((u) => u.id === c.ownerId)?.role : null);
+  recordMoves(db, gainMoves({ transactionId: txId, clipperId: p.userId, amount }, { id: c.id, ownerId: c.ownerId, team, commissionRate: c.commissionRate, spent: before }));
   notify(db, p.userId, "💸", `+${fmt(amount)} pour « ${p.title} ». Retirable dans ${holdDays} jours.`, link.clipperTx(txId));
   if (spent >= c.budget) {
     notify(db, c.ownerId, "🏁", `Le budget de « ${c.title} » est entièrement consommé : la campagne est terminée.`, link.agencyCampaign(c.id));
@@ -653,9 +661,10 @@ export function requestCredit({ db }: Ctx, user: UserRow, amount: number, method
  * l'agence augmente, confirmation de l'équipe (reviewTransaction) ou paiement en ligne (settleOnlinePayment, payments.ts).
  * La facture de la recharge est créée ici (documents.ts).
  */
-export function validateRecharge(db: Store, t: TxRow) {
+export function validateRecharge(db: Store, t: TxRow, actorId: string | null) {
   t.status = "Validé";
   userOf(db, t.userId).credit += t.amount;
+  recordMoves(db, [rechargeMove(t, actorId)]);
   issueDocument(db, t);
 }
 
@@ -686,11 +695,13 @@ export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decis
       if (hasWithdrawalRisk(risk)) riskAccepted = withdrawalRiskAcceptedText(amount, u?.name ?? "", withdrawalRiskDetail(risk), admin.name);
     }
   }
-  if (t.type === "recharge" && approve) validateRecharge(db, t);
+  if (t.type === "recharge" && approve) validateRecharge(db, t, admin.id);
   else {
     t.status = approve ? "Validé" : "Refusé";
-    // Retrait versé : son reçu, puis la prime du parrain s'il s'agit du premier retrait d'un filleul (referrals.ts).
+    // Retrait versé : ses mouvements au registre (montant versé, frais), son reçu, puis la prime du parrain s'il s'agit du
+    // premier retrait d'un filleul (referrals.ts). Refusé : aucun mouvement, le montant reste dans ses gains.
     if (approve) {
+      recordMoves(db, withdrawalMoves(t, admin.id));
       issueDocument(db, t);
       rewardReferral(db, t, getSettings(db));
     }

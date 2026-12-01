@@ -1569,6 +1569,59 @@ test("comptabilité de l'admin : coûts payés par la plateforme (primes, parrai
   assert.equal((await state()).accounting, undefined);
 });
 
+test("tableau de bord financier : registre des données d'exemple concordant, opérations enregistrées, écritures de l'équipe, export CSV", async () => {
+  await offlineApi.reset();
+  type Anomaly = { code: string; severity: string };
+  type Report = { indicators: Record<string, { amount: number; count: number } | number | null>; anomalies: Anomaly[]; entries: { rows: { kind: string; amount: number }[]; total: number } };
+  const report = async (query = ""): Promise<Report> => (await call("GET", `/api/admin/finance${query}`)).data;
+  const serious = (r: Report) => r.anomalies.filter((a) => a.severity !== "info").map((a) => a.code);
+  // Réservé à l'équipe.
+  await login("agence@clipboost.dz");
+  assert.equal((await call("GET", "/api/admin/finance")).status, 403);
+  assert.equal((await call("POST", "/api/admin/finance/entries", { kind: "frais_prestataire", amount: 10, note: "Relevé" })).status, 403);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  // Données d'exemple reprises au registre à leur création : soldes, réserves et statistiques concordent.
+  const start = await report();
+  assert.deepEqual(serious(start), []);
+  assert.ok(start.entries.total > 10);
+  // Opérations de l'équipe : recharge annoncée confirmée, retrait versé, campagne en attente approuvée.
+  const s = await state();
+  type Tx = { id: string; type: string; status: string; amount: number; provider: string | null };
+  const recharge = (s.transactions as Tx[]).find((t) => t.type === "recharge" && t.status === "En cours" && !t.provider)!;
+  const withdrawal = (s.transactions as Tx[]).find((t) => t.type === "retrait" && t.status === "En cours")!;
+  assert.equal((await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: recharge.amount })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${withdrawal.id}/review`, { approve: true, expectedAmount: -withdrawal.amount, confirmRisk: true })).status, 200);
+  const pending = (s.campaigns as { id: string; status: string; budget: number; commissionRate: number }[]).find((c) => c.status === "En attente")!;
+  const cost = pending.budget + Math.round((pending.budget * pending.commissionRate) / 100);
+  assert.equal((await call("PATCH", `/api/campaigns/${pending.id}`, { status: "Active", expectedCost: cost })).status, 200);
+  const after = await report();
+  assert.deepEqual(serious(after), []);
+  const flow = (r: Report, k: string) => r.indicators[k] as { amount: number; count: number };
+  assert.deepEqual(flow(after, "recharges"), { amount: flow(start, "recharges").amount + recharge.amount, count: flow(start, "recharges").count + 1 });
+  assert.equal(flow(after, "budgetReserved").amount, flow(start, "budgetReserved").amount + cost);
+  assert.equal(flow(after, "clipperPaid").amount, flow(start, "clipperPaid").amount - withdrawal.amount);
+  assert.equal(after.indicators.revenue, (start.indicators.revenue as number) + (flow(after, "withdrawalFees").amount - flow(start, "withdrawalFees").amount));
+  // Écritures de l'équipe : motif obligatoire, frais de prestataire, correction du crédit d'une agence.
+  assert.deepEqual((await call("POST", "/api/admin/finance/entries", { kind: "frais_prestataire", amount: 10, note: "" })).data, { error: "Indiquez le motif (3 caractères minimum)" });
+  assert.equal((await call("POST", "/api/admin/finance/entries", { kind: "frais_prestataire", amount: 250, note: "Relevé bancaire" })).status, 201);
+  const agencyId = (s.users as { id: string; role: string }[]).find((u) => u.role === "agence")!.id;
+  assert.equal((await call("POST", "/api/admin/finance/entries", { kind: "correction", agencyId, direction: "credit", amount: 700, note: "Virement reçu sans recharge annoncée" })).status, 201);
+  const fixed = await report();
+  assert.deepEqual(serious(fixed), []);
+  assert.deepEqual(flow(fixed, "providerFees"), { amount: 250, count: 1 });
+  assert.equal(fixed.indicators.grossMargin, (after.indicators.grossMargin as number) - 250);
+  assert.equal(fixed.indicators.agencyCredit, (after.indicators.agencyCredit as number) + 700);
+  // Filtres et export CSV.
+  assert.deepEqual((await report("?group=corrections")).entries.rows.map((e) => [e.kind, e.amount]).filter(([k]) => k === "correction"), [["correction", 700]]);
+  assert.deepEqual((await call("GET", "/api/admin/finance?group=inconnu")).data, { error: "Type d'opération invalide" });
+  assert.deepEqual((await call("GET", "/api/admin/finance?from=2026-12-10&to=2026-12-01")).data, { error: "La date de début doit précéder la date de fin" });
+  const res = await offlineApi.fetch("/api/admin/finance/export?group=prestataires", { method: "GET" });
+  assert.match(res.headers.get("Content-Disposition") ?? "", new RegExp(`${BRAND_SLUG}-registre-\\d{4}-\\d{2}-\\d{2}\\.csv`));
+  const lines = (await res.text()).trim().split("\r\n");
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /;Frais de prestataire de paiement;.+;Extérieur \(banque, paiement\);250;/);
+});
+
 test("réinitialisation : retour aux données d'exemple", async () => {
   await offlineApi.reset();
   assert.equal((await call("GET", "/api/state")).data.user, null);

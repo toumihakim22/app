@@ -1,9 +1,10 @@
 // Parrainage des clippers, version autonome : la copie de lib/server/services/referrals.ts (mêmes règles, mêmes textes,
 // mêmes effets). Le code d'un clipper est créé avec son compte (insertUser, db.ts).
+import { bonusMove } from "../../lib/server/ledger";
 import { link } from "../../lib/server/links";
 import { acceptedReferrer, normalizeReferralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText, withdrawalRisks } from "../../lib/server/rules";
 import type { Settings } from "../../lib/server/settings";
-import { insertTransaction, logActivity, newId, newRef, notFound, notify, newestFirst, type Store, type TxRow, type UserRow } from "./db";
+import { insertTransaction, logActivity, newId, newRef, notFound, notify, newestFirst, recordMoves, type Store, type TxRow, type UserRow } from "./db";
 
 /** Clipper actif qui porte ce code (null : code mal formé, inconnu, ou compte qui ne peut pas parrainer). */
 function referrerByCode(db: Store, value: unknown) {
@@ -53,6 +54,7 @@ export function rewardReferral(db: Store, t: TxRow, settings: Settings) {
       id: transactionId, ref: newRef(), userId: referrer.id, type: "gain", label: referralLabel(referee.name), amount, status: "Validé",
       availableAt: now + settings.holdDays * 86_400_000, publicationId: null, createdAt: now,
     });
+    recordMoves(db, [{ ...bonusMove("parrainage", { id: transactionId, userId: referrer.id, amount }), occurredAt: now }]);
     notify(db, referrer.id, "🎁", referralNotice(referee.name, amount), link.clipperTx(transactionId));
     logActivity(db, "🎁", referralPaidText(referrer.name, referee.name, amount));
   }

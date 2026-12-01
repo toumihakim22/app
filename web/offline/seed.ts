@@ -11,7 +11,7 @@ import { numberDocuments } from "../../lib/server/documents";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
 import { DEFAULT_SETTINGS } from "../../lib/server/settings";
-import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTransaction, insertUser, newId, newRef, newSocialCode, type CampaignRow, type Store, type UserRow } from "./db";
+import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTransaction, insertUser, newId, newRef, newSocialCode, openLedger, type CampaignRow, type Store, type UserRow } from "./db";
 import { hashPassword } from "./password";
 import { BRAND_NAME } from "../../lib/brand";
 
@@ -243,5 +243,7 @@ export async function seed(): Promise<Store> {
   acts.push([0.5, "🎓", lessonCreatedText(DEMO_DRAFT_LESSON.title.fr, `Équipe ${BRAND_NAME}`, false)]);
   for (const [days, icon, text] of acts) db.activity.push({ id: newId(), icon, text, createdAt: daysAgo(days) });
   for (const [u, days, icon, text, href] of notes) db.notifications.push({ id: newId(), userId: u.id, icon, text, link: href, read: days > 2, createdAt: daysAgo(days) });
+  // Registre des mouvements d'argent : les opérations d'exemple y sont reprises comme à l'ouverture (scripts/seed.mts).
+  openLedger(db);
   return db;
 }
