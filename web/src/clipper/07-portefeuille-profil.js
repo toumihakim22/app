@@ -25,7 +25,7 @@ function cPortefeuille() {
     ${list.length ? `<div class="mt-4 grid grid-cols-1 gap-5">${groups.map((g) => {
       const month = clMonthLabel(g.key);
       return `<section aria-label="${esc(month)}"><h3 class="font-sans text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle rtl:tracking-normal">${esc(month)}</h3>
-        <ul class="mt-1 divide-y divide-line">${g.items.map(txRow).join("")}</ul></section>`;
+        <ul class="mt-1 divide-y divide-line">${g.items.map((x) => txRow(x)).join("")}</ul></section>`;
     }).join("")}</div>`
       : emptyState("wallet", all.length ? t("Aucune opération de ce type") : t("Aucune opération pour le moment"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
   return `${pageHeader(t("Portefeuille"), t("Vos gains, versements et retraits."))}

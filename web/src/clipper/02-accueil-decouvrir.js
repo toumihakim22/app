@@ -40,7 +40,7 @@ function cAccueil() {
 
   const ops = myTx().slice(0, 4);
   const opsCard = card(`${cardHeader(t("Dernières opérations"), "", ops.length ? clLink("#/clipper/portefeuille", t("Tout voir")) : "")}
-    ${ops.length ? `<ul class="mt-1 divide-y divide-line">${ops.map(txRow).join("")}</ul>`
+    ${ops.length ? `<ul class="mt-1 divide-y divide-line">${ops.map((x) => txRow(x, { compact: true })).join("")}</ul>`
       : emptyState("wallet", t("Aucune opération"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
 
   // Statistiques (après le premier clip) : la période choisie règle les chiffres clés et le graphique.
