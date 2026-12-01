@@ -52,7 +52,7 @@ function agCampaignRow(c) {
     ${coverThumb(c, "sm")}
     <div class="min-w-0 flex-1">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" data-action="ag-open" data-id="${c.id}" class="min-w-0 truncate text-start text-sm font-medium text-fg after:absolute after:inset-0 after:rounded-tile focus-visible:outline-hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-focus">${esc(c.title)}</button>
+        <button type="button" data-action="ag-open" data-id="${c.id}" class="min-w-0 text-start text-sm font-medium text-fg after:absolute after:inset-0 after:rounded-tile focus-visible:outline-hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-focus"><span class="line-clamp-2 [overflow-wrap:anywhere]">${esc(c.title)}</span></button>
         <span class="shrink-0">${statusBadge(c.status)}</span>
       </div>
       ${sub}

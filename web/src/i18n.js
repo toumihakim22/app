@@ -23,9 +23,15 @@ function t(s, params) {
     if (typeof entry === "string") out = entry;
     else if (entry && typeof entry === "object") out = entry.other || s;
   }
+  out = nbAmounts(out);
   if (params) out = String(out).replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m));
   return withBrand(out);
 }
+
+// Montants écrits avec des espaces ordinaires (« 2 000 DA » dans un texte du serveur ou une traduction) : espaces
+// insécables entre les groupes de chiffres et avant la devise, pour qu'un montant ne soit jamais coupé sur deux lignes.
+// Appliqué au texte traduit avant l'insertion des paramètres (déjà formatés par fmt/da, et parfois en HTML).
+const nbAmounts = (s) => (typeof s === "string" ? s.replace(/(\d) (?=\d{3}(?!\d)|DA\b|دج)/g, "$1\u00a0") : s);
 
 // Nom de la plateforme : les textes l'écrivent « {brand} », remplacé ici par BRAND (brand.json, injecté par web/build.mjs).
 const withBrand = (s) => (typeof s === "string" ? s.replaceAll("{brand}", BRAND) : s);
@@ -44,16 +50,18 @@ function tPlural(n, one, many) {
 
 // Texte venu du serveur : traduction exacte, sinon premier motif qui correspond, sinon le texte d'origine.
 // Le serveur écrit le nom de la plateforme en toutes lettres : il est remis en « {brand} » pour chercher la traduction.
+// Les montants du texte obtenu passent en espaces insécables (nbAmounts), en français comme dans les autres langues.
 function tServer(s) {
-  if (LANG === "fr" || !s) return s;
+  if (!s) return s;
+  if (LANG === "fr") return nbAmounts(s);
   const key = String(s).replaceAll(BRAND, "{brand}");
   const exact = I18N[LANG][key];
-  if (typeof exact === "string") return withBrand(exact);
+  if (typeof exact === "string") return nbAmounts(withBrand(exact));
   for (const [rx, out] of I18N_RX[LANG]) {
     const m = key.match(rx);
-    if (m) return withBrand(out.replace(/\$(\d)/g, (_, i) => (m[+i] !== undefined ? tServer(withBrand(m[+i])) : "")));
+    if (m) return nbAmounts(withBrand(out.replace(/\$(\d)/g, (_, i) => (m[+i] !== undefined ? tServer(withBrand(m[+i])) : ""))));
   }
-  return s;
+  return nbAmounts(s);
 }
 
 const isRtl = () => LOCALES[LANG].dir === "rtl";

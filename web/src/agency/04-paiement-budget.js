@@ -119,7 +119,7 @@ function gBudget() {
           <td class="${TBL.td} ${TBL.tdActions}">${action(c, false)}</td></tr>`).join("")}</tbody>
       </table>
       <ul class="${TBL.list.replace("md:hidden", "xl:hidden")}">${list.map((c) => `<li data-row="${c.id}" class="${TBL.item}">
-        <div class="flex items-start gap-3">${coverThumb(c, "sm")}<div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${esc(c.title)}</p><p class="truncate text-xs text-fg-subtle">${rate(c.rate)}</p></div>${statusBadge(c.status)}</div>
+        <div class="flex items-start gap-3">${coverThumb(c, "sm")}<div class="min-w-0 flex-1"><p class="line-clamp-2 text-sm font-medium text-fg [overflow-wrap:anywhere]">${esc(c.title)}</p><p class="truncate text-xs text-fg-subtle">${rate(c.rate)}</p></div>${statusBadge(c.status)}</div>
         ${c.status === "Refusée" ? "" : progress(c.spent, c.budget, { aria: t("Budget consommé de {title}", { title: c.title }) })}
         ${c.status === "Terminée" ? `<p class="text-xs text-fg-subtle">${t("Archivée")}</p>`
           : `${c.status === "Refusée" ? "" : `<div class="flex items-center justify-between text-small"><span class="text-fg-subtle">${t("Restant")}</span><span class="font-medium">${remaining(c)}</span></div>`}<div class="sm:flex sm:justify-end">${action(c, true)}</div>`}
@@ -139,9 +139,9 @@ function gBudget() {
       </table>
       <ul class="${TBL.list}">${recharges.map((x) => `<li data-row="${x.id}" class="flex items-center gap-3 px-4 py-3">
         <span class="grid size-8 shrink-0 place-items-center rounded-full ${x.status === "Validé" ? "bg-income-soft text-income" : "bg-muted text-fg-muted"}" aria-hidden="true">${icon(x.method === AG_CARD || agOnline(x) ? "card" : "arrowDownLeft", "size-4")}</span>
-        <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${agMethod(x)}</p><p class="flex items-center gap-1 truncate text-xs text-fg-subtle">${date(x.date)} · ${agRef(x.ref)}</p></div>
+        <div class="min-w-0 flex-1"><p class="text-sm font-medium text-fg [overflow-wrap:anywhere]">${agMethod(x)}</p><p class="flex flex-wrap items-center gap-x-1 text-xs text-fg-subtle"><span class="whitespace-nowrap">${date(x.date)} ·</span><span class="inline-flex items-center gap-1">${agRef(x.ref)}${agCopyBtn(x.ref)}</span></p></div>
         <div class="shrink-0 text-end"><p class="text-sm font-medium">${agRechargeAmount(x)}</p>${x.status === "Validé" ? "" : `<div class="mt-1 flex justify-end">${agRechargeStatus(x, true)}</div>`}</div>
-        ${txDocBtn(x, { compact: true })}${agCopyBtn(x.ref)}
+        ${txDocBtn(x, { compact: true })}
       </li>`).join("")}</ul>
     </div>`;
 
