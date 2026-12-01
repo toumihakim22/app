@@ -32,12 +32,53 @@ function admRiskTag(p) {
   const tip = [t("Score de risque : {score} sur 100", { score: fmt(p.riskScore) }), ...(p.riskFlags || []).map((f) => admRiskFlag(f)[0])].join(" · ");
   return `<span class="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 text-micro font-semibold tabular-nums ring-1 ring-inset ${ADM_RISK_TAG[tone]}" title="${esc(tip)}">${icon(tone === "success" ? "shield" : "alert", "size-3")}${label}<span aria-hidden="true">·</span>${fmt(p.riskScore)}</span>`;
 }
+// Historique jour par jour d'un clip (fiche d'examen, fiche d'un recours) : envoyé à part par le serveur
+// (GET /api/clips/<id>/history) pour ne pas alourdir /api/state, chargé à l'ouverture de la fiche et gardé jusqu'au relevé
+// suivant du clip (checkedAt) ; la version hors ligne l'inclut dans ses données (p.history). Une fois chargé, seul le bloc
+// de l'historique est réaffiché (la fiche garde son défilement et le focus). Échec : nouvel essai à la prochaine
+// ouverture, 10 secondes après au plus tôt.
+const admHistories = new Map();
+function admHistoryOf(p) {
+  if (Array.isArray(p.history)) return { history: p.history, failedAt: 0 };
+  const key = `${p.id}:${p.checkedAt || ""}`;
+  let entry = admHistories.get(key);
+  if (!entry || (entry.failedAt && Date.now() - entry.failedAt > 10_000)) {
+    admHistories.set(key, (entry = { history: null, failedAt: 0 }));
+    api("GET", `/api/clips/${encodeURIComponent(p.id)}/history`)
+      .then((r) => { entry.history = Array.isArray(r.history) ? r.history : []; })
+      .catch(() => { entry.failedAt = Date.now(); })
+      .then(() => root.querySelectorAll("[data-adm-history]").forEach((el) => { if (el.dataset.admHistory === p.id) el.outerHTML = admHistoryBlock(p); }));
+  }
+  return entry;
+}
+// Historique des 14 derniers jours (admRiskPanel) : vues gagnées par jour en graphique, détail vues, likes et gain du jour
+// en tableau replié ; pendant le chargement, ou s'il a échoué, une ligne qui le dit.
+function admHistoryBlock(p) {
+  const { history: hist, failedAt } = admHistoryOf(p);
+  if (!hist) return `<p data-adm-history="${esc(p.id)}" class="mt-3 text-small text-fg-muted">${failedAt ? t("Historique indisponible pour le moment.") : t("Chargement de l'historique…")}</p>`;
+  // Jours UTC (comme les relevés) des 14 derniers jours, aujourd'hui en dernier ; un jour sans relevé ne gagne rien.
+  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
+  const byDay = new Map(hist.map((h) => [h.day, h]));
+  const gains = days.map((d) => Math.max(0, (byDay.get(d) || {}).gain || 0));
+  const dayOf = (iso) => { const [y, m, d] = iso.split("-"); return dayLabel(new Date(+y, +m - 1, +d)); };
+  const TH = "h-8 whitespace-nowrap px-3 text-xs font-medium text-fg-subtle", TD = "h-9 whitespace-nowrap px-3 tabular-nums";
+  return hist.length
+    ? `<div data-adm-history="${esc(p.id)}"><div class="mt-3">${barChart(gains, { tone: "brand", unit: "vue", unitPlural: "vues", integer: true, h: "h-28", caption: t("Vues gagnées par jour") })}</div>
+      <details class="group mt-3">
+        <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-small font-medium text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden ${FOCUS}">${t("Détail jour par jour")}${icon("chevronDown", "size-4 shrink-0 transition-transform duration-150 group-open:rotate-180")}</summary>
+        <div class="mt-2 overflow-x-auto rounded-tile border border-line"><table class="w-full border-collapse text-small">
+          <thead><tr class="bg-subtle"><th scope="col" class="${TH} text-start">${t("Jour")}</th><th scope="col" class="${TH} text-end">${t("Vues")}</th><th scope="col" class="${TH} text-end">${t("Likes")}</th><th scope="col" class="${TH} text-end">${t("Gain du jour")}</th></tr></thead>
+          <tbody>${[...hist].reverse().map((h) => `<tr class="border-t border-line"><td class="${TD} text-fg-muted">${dayOf(h.day)}</td><td class="${TD} text-end text-fg">${fmt(h.views)}</td><td class="${TD} text-end text-fg-muted">${typeof h.likes === "number" ? fmt(h.likes) : "—"}</td><td class="${TD} text-end font-medium text-fg">${typeof h.gain === "number" ? uiSigned("+", fmt(h.gain)) : "—"}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details></div>`
+    : `<p data-adm-history="${esc(p.id)}" class="mt-3 text-small text-fg-muted">${t("Aucun relevé sur les 14 derniers jours.")}</p>`;
+}
 // Risque de fraude d'un clip (fiche d'examen ; réutilisable ailleurs chez l'admin) : niveau, score, likes et dernier
-// relevé, signaux expliqués, puis l'historique jour par jour des 14 derniers jours (vues gagnées par jour en graphique,
-// le détail vues, likes, gain du jour en tableau replié). Vide sans score (données réservées à l'admin).
+// relevé, signaux expliqués, puis l'historique jour par jour des 14 derniers jours (admHistoryBlock). Vide sans score
+// (données réservées à l'admin).
 function admRiskPanel(p) {
   if (typeof p.riskScore !== "number") return "";
-  const [tone, label] = admRiskLevel(p.riskScore), flags = p.riskFlags || [], hist = p.history || [];
+  const [tone, label] = admRiskLevel(p.riskScore), flags = p.riskFlags || [];
   const knownLikes = typeof p.likes === "number";
   // Part des likes : précise sous 1 % (« 0,07 % »), là où se joue le signal « peu de likes » (0,5 %).
   const share = knownLikes && p.views > 0 ? (p.likes / p.views) * 100 : null;
@@ -54,24 +95,8 @@ function admRiskPanel(p) {
           <span class="min-w-0"><span class="block text-sm font-medium text-fg">${name}</span>${help ? `<span class="mt-0.5 block text-xs text-fg-muted">${help}</span>` : ""}</span></li>`;
       }).join("")}</ul>`
     : `<p class="mt-3 flex items-center gap-2 text-small text-fg-muted">${icon("shield", "size-4 shrink-0 text-success-fg")}${t("Aucun signal suspect sur les derniers relevés.")}</p>`;
-  // Jours UTC (comme les relevés) des 14 derniers jours, aujourd'hui en dernier ; un jour sans relevé ne gagne rien.
-  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
-  const byDay = new Map(hist.map((h) => [h.day, h]));
-  const gains = days.map((d) => Math.max(0, (byDay.get(d) || {}).gain || 0));
-  const dayOf = (iso) => { const [y, m, d] = iso.split("-"); return dayLabel(new Date(+y, +m - 1, +d)); };
-  const TH = "h-8 whitespace-nowrap px-3 text-xs font-medium text-fg-subtle", TD = "h-9 whitespace-nowrap px-3 tabular-nums";
-  const history = hist.length
-    ? `<div class="mt-3">${barChart(gains, { tone: "brand", unit: "vue", unitPlural: "vues", integer: true, h: "h-28", caption: t("Vues gagnées par jour") })}</div>
-      <details class="group mt-3">
-        <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-small font-medium text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden ${FOCUS}">${t("Détail jour par jour")}${icon("chevronDown", "size-4 shrink-0 transition-transform duration-150 group-open:rotate-180")}</summary>
-        <div class="mt-2 overflow-x-auto rounded-tile border border-line"><table class="w-full border-collapse text-small">
-          <thead><tr class="bg-subtle"><th scope="col" class="${TH} text-start">${t("Jour")}</th><th scope="col" class="${TH} text-end">${t("Vues")}</th><th scope="col" class="${TH} text-end">${t("Likes")}</th><th scope="col" class="${TH} text-end">${t("Gain du jour")}</th></tr></thead>
-          <tbody>${[...hist].reverse().map((h) => `<tr class="border-t border-line"><td class="${TD} text-fg-muted">${dayOf(h.day)}</td><td class="${TD} text-end text-fg">${fmt(h.views)}</td><td class="${TD} text-end text-fg-muted">${typeof h.likes === "number" ? fmt(h.likes) : "—"}</td><td class="${TD} text-end font-medium text-fg">${typeof h.gain === "number" ? uiSigned("+", fmt(h.gain)) : "—"}</td></tr>`).join("")}</tbody>
-        </table></div>
-      </details>`
-    : `<p class="mt-3 text-small text-fg-muted">${t("Aucun relevé sur les 14 derniers jours.")}</p>`;
   return `${admH3(t("Risque de fraude"), badge(label, tone, { dot: true }))}${tiles}${signals}
-    <h4 class="mt-5 text-small font-medium text-fg">${t("Historique des vues (14 jours)")}</h4>${history}`;
+    <h4 class="mt-5 text-small font-medium text-fg">${t("Historique des vues (14 jours)")}</h4>${admHistoryBlock(p)}`;
 }
 // ---------- Propriété de la vidéo d'un clip (contrôlée à l'envoi par l'API de la plateforme) ----------
 
@@ -127,9 +152,11 @@ function admOwnershipCheck(p, c, { alert = true } = {}) {
     <div class="mt-4 grid gap-1.5" data-field><label class="${CHOICE}"><input type="checkbox" name="confirmOwnership" class="${CHECKBOX} mt-0.5"/><span class="text-sm font-medium text-fg">${t("J'ai vérifié que cette vidéo vient du compte du clipper et qu'elle a été publiée après la mise en ligne de la campagne.")}</span></label></div>`;
 }
 
-// Relevé automatique des vues : intervalle, dernier passage et son bilan, plateformes simulées faute de clés d'API
-// (développement), plateformes sans clés d'API hors développement (ni vérification ni relevé : alerte) ;
-// le bouton lance un relevé tout de suite (POST /api/admin/track-views). Vide sans ces données (réservées à l'admin).
+// Relevé automatique des vues : intervalle, dernier passage et son bilan (clips pas lus faute de temps : lus en premier au
+// relevé suivant), relevé en retard (dernier passage il y a plus de l'intervalle plus 2 heures : la tâche planifiée ne
+// tourne peut-être plus, alerte), plateformes simulées faute de clés d'API (développement), plateformes sans clés d'API
+// hors développement (ni vérification ni relevé : alerte) ; le bouton lance un relevé tout de suite (POST
+// /api/admin/track-views ; 409 pendant un relevé en cours). Vide sans ces données (réservées à l'admin).
 function admTrackingCard() {
   const tr = db.tracking;
   if (!tr) return "";
@@ -138,6 +165,9 @@ function admTrackingCard() {
   const button = `<button type="button" data-action="adm-track-views" class="${btn("secondary", "md", "w-full sm:w-auto")}">${icon("refresh")}${t("Relever les vues maintenant")}</button>`;
   const simulated = tr.simulated && tr.simulated.length
     ? `<p class="mt-3 flex items-start gap-2 text-xs text-fg-subtle">${icon("info", "mt-px size-3.5 shrink-0")}<span>${t("Mode simulé pour {platforms} : sans clés d'API, les vues sont estimées par une croissance réaliste.", { platforms: esc(listAnd(tr.simulated)) })}</span></p>` : "";
+  const lateAfter = (tr.everyHours || 6) + 2;
+  const late = tr.lastRunAt && Date.now() - new Date(tr.lastRunAt).getTime() > lateAfter * 3_600_000
+    ? `<div class="mt-3">${alertBox("warning", t("Aucun relevé depuis plus de {hours} h : la tâche planifiée ne tourne peut-être plus. Lancez un relevé maintenant et vérifiez la planification chez l'hébergeur.", { hours: fmt(lateAfter) }))}</div>` : "";
   const unconfigured = tr.unconfigured && tr.unconfigured.length
     ? `<div class="mt-3">${alertBox("warning", t("Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.", { platforms: esc(listAnd(tr.unconfigured)) }))}</div>` : "";
   return card(`<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -148,9 +178,9 @@ function admTrackingCard() {
     </div>
     <dl class="mt-4 grid grid-cols-3 gap-2">
       ${admTile(t("Dernier relevé"), tr.lastRunAt ? ago(tr.lastRunAt) : admDash, tr.lastRunAt ? by : "")}
-      ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash)}
+      ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash, s.deferred ? t("{count} lus en premier au prochain relevé", { count: fmt(s.deferred) }) : "")}
       ${admTile(t("Erreurs"), tr.lastRunAt ? fmt(s.failed || 0) : admDash, s.failed ? t("Réessayé au prochain relevé") : "")}
-    </dl>${unconfigured}${simulated}`, "p-4 sm:p-5");
+    </dl>${late}${unconfigured}${simulated}`, "p-4 sm:p-5");
 }
 
 // ---------- Modération ----------

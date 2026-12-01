@@ -120,6 +120,27 @@
       "when": 1796036105009,
       "tag": "0016_cap_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796046358190,
+      "tag": "0017_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796048981661,
+      "tag": "0018_job_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796050054717,
+      "tag": "0019_server_errors",
+      "breakpoints": true
     }
   ]
 }

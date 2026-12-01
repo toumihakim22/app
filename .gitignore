@@ -9,3 +9,7 @@ web/dist/
 public/espace.html
 *.tsbuildinfo
 .data/
+# Sauvegardes de la base (npm run db:backup) : jamais dans le dépôt, même chiffrées.
+backups/
+*.backup
+*.backup.part

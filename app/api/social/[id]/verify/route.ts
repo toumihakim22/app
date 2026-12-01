@@ -1,4 +1,5 @@
-import { route, json, rateLimit } from "@/lib/server/http";
+import { route, json } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/server/auth";
 import { verifySocialAccount } from "@/lib/server/services/social";
 
@@ -6,7 +7,7 @@ import { verifySocialAccount } from "@/lib/server/services/social";
 export const POST = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
   const user = await requireUser("clipper");
   // Chaque tentative interroge l'API de la plateforme (quotas) : 10 essais par quart d'heure.
-  rateLimit(`social-verify:${user.id}`, 10, 15 * 60_000);
+  await rateLimit("socialVerify", user.id);
   const { simulated } = await verifySocialAccount(user, (await params).id);
   return json({ ok: true, simulated });
 });

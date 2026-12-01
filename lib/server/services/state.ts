@@ -2,7 +2,8 @@ import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "../db";
 import type { User } from "../auth";
 import { getSettings } from "../settings";
-import { balances } from "./money";
+import { balancesOf } from "./money";
+import { notFound } from "../http";
 import { inferLink, type LinkContext } from "../links";
 import { configuredProviders } from "../oauth";
 import { chargilyConfigured } from "../chargily";
@@ -17,11 +18,13 @@ import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
+import { alertRecipients, recentServerErrors } from "../monitoring";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const time = (d: Date) => d.toISOString().slice(11, 16);
 
 type UserRow = typeof schema.users.$inferSelect;
+type CampaignRow = typeof schema.campaigns.$inferSelect;
 
 /** Ce que tout utilisateur visible peut voir d'un autre : photo et badge bleu (agence vérifiée) compris. */
 function publicUser(u: UserRow) {
@@ -47,6 +50,23 @@ function fullUser(u: UserRow) {
     referralCode: u.referralCode, referredBy: u.referredBy,
   };
 }
+
+/**
+ * Campagne vue par un clipper : ce que ses pages affichent (organisatrice, tarif, seuil et plafond, budget restant, règles,
+ * plateformes, photo), sans le financement entre l'agence et ClipBoost (commission, montant réservé) ni le suivi de
+ * l'équipe (motif de refus, dates de mise en ligne et de modification). Liste fermée : une nouvelle colonne n'est pas
+ * envoyée aux clippers sans être ajoutée ici.
+ */
+function clipperCampaign(c: CampaignRow, clippers: number) {
+  return {
+    id: c.id, ownerId: c.ownerId, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent,
+    minPayout: c.minPayout, maxPayout: c.maxPayout, capScope: c.capScope, status: c.status, top: c.top, emoji: c.emoji, gradient: c.gradient,
+    platforms: c.platforms, rules: c.rules, image: c.image, createdAt: day(c.createdAt), clippers,
+  };
+}
+
+/** Opérations envoyées avec l'état : les plus récentes (celles de tous les comptes pour l'équipe, gains exceptés). */
+export const RECENT_TRANSACTIONS = { admin: 500, user: 200 };
 
 /** Série quotidienne sur 30 jours à partir de lignes { d: 'YYYY-MM-DD', v }. */
 function daily30(rows: { d: string; v: number }[]) {
@@ -100,7 +120,13 @@ export async function stateFor(user: User) {
   const ownerIds = isClipper ? [...new Set(campaignRows.flatMap((c) => (c.ownerId ? [c.ownerId] : [])))] : [];
   const agencyRows = ownerIds.length ? await db.select().from(schema.users).where(inArray(schema.users.id, ownerIds)) : [];
 
-  const txRows = await db.select().from(T).where(isAdmin ? ne(T.type, "gain") : eq(T.userId, user.id)).orderBy(desc(T.createdAt)).limit(isAdmin ? 500 : 200);
+  // Opérations : les plus récentes, et toutes celles encore en cours quel que soit leur âge (l'équipe traite chaque demande
+  // en attente, l'agence voit son crédit en attente, le clipper son retrait en cours) ; les plus récentes d'abord.
+  const txScope = isAdmin ? ne(T.type, "gain") : eq(T.userId, user.id);
+  const recentTx = await db.select().from(T).where(txScope).orderBy(desc(T.createdAt)).limit(isAdmin ? RECENT_TRANSACTIONS.admin : RECENT_TRANSACTIONS.user);
+  const shownTx = new Set(recentTx.map((t) => t.id));
+  const olderPending = (await db.select().from(T).where(and(txScope, eq(T.status, "En cours")))).filter((t) => !shownTx.has(t.id));
+  const txRows = [...recentTx, ...olderPending].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   // Facture (recharge) ou reçu (retrait) des transactions validées : son numéro, pour le bouton de téléchargement.
   const docOf = await documentNumbers(txRows.filter((t) => t.status === "Validé" && t.type !== "gain").map((t) => t.id));
   const notifRows = await db.select().from(schema.notifications).where(eq(schema.notifications.userId, user.id)).orderBy(desc(schema.notifications.createdAt)).limit(30);
@@ -115,15 +141,7 @@ export async function stateFor(user: User) {
   const providers = (await db.select({ provider: schema.oauthAccounts.provider }).from(schema.oauthAccounts).where(eq(schema.oauthAccounts.userId, user.id))).map((r) => r.provider);
   const since = new Date(Date.now() - 30 * 86_400_000);
 
-  // Admin : historique jour par jour des clips (RISK_WINDOW_DAYS derniers jours, avec le gain de chaque jour) et dernier
-  // relevé automatique. Les relevés plus anciens servent au gain du premier jour de la fenêtre.
-  const V = schema.viewSnapshots, snapSince = Date.now() - 45 * 86_400_000;
-  const snapRows = isAdmin ? await db.select({ id: V.publicationId, day: V.day, views: V.views, likes: V.likes }).from(V).where(gte(V.day, utcDay(snapSince))).orderBy(V.day) : [];
-  const snapsOf = new Map<string, typeof snapRows>();
-  for (const r of snapRows) snapsOf.set(r.id, [...(snapsOf.get(r.id) ?? []), r]);
-  const windowStart = utcDay(Date.now() - (RISK_WINDOW_DAYS - 1) * 86_400_000);
-  const historyOf = (p: (typeof pubRows)[number]) => dailyGains(snapsOf.get(p.id) ?? [], p.createdAt.getTime() >= snapSince ? utcDay(p.createdAt) : undefined)
-    .filter((h) => h.day >= windowStart).map(({ day, views, likes, gain }) => ({ day, views, likes, gain }));
+  // Admin : dernier relevé automatique. L'historique jour par jour d'un clip est envoyé à part (clipHistory).
   const [viewsRun] = isAdmin ? await db.select().from(schema.jobRuns).where(eq(schema.jobRuns.name, VIEWS_JOB)) : [];
   // Recours contre un clip refusé : les siens pour un clipper, tous pour l'admin (avec l'auteur de la décision) ; aucun
   // pour une agence (message et preuve restent entre le clipper et l'équipe).
@@ -143,10 +161,9 @@ export async function stateFor(user: User) {
     series = { daily: daily30(rows), label: isAgency ? "Budget consommé par jour (DA)" : "Gains par jour (DA)" };
   }
 
-  // Soldes : pour chaque clipper visible par l'admin, et pour soi-même.
+  // Soldes : pour chaque clipper visible par l'admin, et pour soi-même (une seule requête).
   const balanceTargets = isAdmin ? userRows.filter((u) => u.role === "clipper") : user.role === "clipper" ? [user] : [];
-  const balanceOf = new Map<string, Awaited<ReturnType<typeof balances>>>();
-  for (const u of balanceTargets) balanceOf.set(u.id, await balances(db, u.id));
+  const balanceOf = await balancesOf(db, balanceTargets.map((u) => u.id));
 
   // Notifications antérieures aux liens : lien déduit du texte (voir inferLink).
   const linkCtx: LinkContext = { campaigns: campaignRows, publications: pubRows, transactions: txRows };
@@ -162,15 +179,16 @@ export async function stateFor(user: User) {
       ...(isAdmin ? fullUser(u) : u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && (isAdmin || u.id === user.id) ? { socialAccounts: socialOf(u.id) } : {}),
     })),
-    campaigns: campaignRows.map((c) => ({ ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0 })),
+    campaigns: campaignRows.map((c) => (isClipper ? clipperCampaign(c, clippersOf.get(c.id) ?? 0)
+      : { ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0 })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe avant
-    // validation ou paiement, isOwnershipPayable) : pour l'admin seulement.
+    // Score de risque, signaux et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe avant validation ou
+    // paiement, isOwnershipPayable) : pour l'admin seulement ; son historique jour par jour à part (clipHistory).
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt?.toISOString() ?? null, status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
       ...(isAdmin ? {
-        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
+        riskScore: p.riskScore, riskFlags: p.riskFlags, duplicateOf: p.duplicateOf,
         ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt?.toISOString() ?? null, ownershipToConfirm: !isOwnershipPayable(p.ownership),
       } : {}),
     })),
@@ -199,9 +217,29 @@ export async function stateFor(user: User) {
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
     ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms() } } : {}),
+    // Erreurs du serveur des dernières 24 heures (admin, vue d'ensemble ; lib/server/monitoring.ts) : nombre de sortes
+    // d'erreur, les plus récentes, et si les alertes par email sont actives (ALERT_EMAIL).
+    ...(isAdmin ? { serverErrors: { ...(await recentServerErrors()), alerts: alertRecipients().length > 0 } } : {}),
     // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
     ...(isAdmin ? { accounting: await accountingState(db, campaignRows, userRows) } : {}),
   };
+}
+
+/**
+ * Historique jour par jour d'un clip pour l'équipe (fiche d'examen, fiche d'un recours ; GET /api/clips/[id]/history) :
+ * les RISK_WINDOW_DAYS derniers jours, avec le gain de chaque jour (dailyGains) ; les relevés plus anciens (45 jours au
+ * plus) servent au gain du premier jour de la fenêtre. Envoyé à part : joint à chaque clip de l'état de l'équipe, il en
+ * faisait plus de la moitié au volume de lancement.
+ */
+export async function clipHistory(id: string) {
+  const db = await getDb();
+  const P = schema.publications, V = schema.viewSnapshots, snapSince = Date.now() - 45 * 86_400_000;
+  const [p] = await db.select({ createdAt: P.createdAt }).from(P).where(eq(P.id, id));
+  if (!p) throw notFound("Clip introuvable");
+  const rows = await db.select({ day: V.day, views: V.views, likes: V.likes }).from(V).where(and(eq(V.publicationId, id), gte(V.day, utcDay(snapSince)))).orderBy(V.day);
+  const windowStart = utcDay(Date.now() - (RISK_WINDOW_DAYS - 1) * 86_400_000);
+  return dailyGains(rows, p.createdAt.getTime() >= snapSince ? utcDay(p.createdAt) : undefined)
+    .filter((h) => h.day >= windowStart).map(({ day, views, likes, gain }) => ({ day, views, likes, gain }));
 }
 
 /**

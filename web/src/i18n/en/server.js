@@ -23,6 +23,8 @@ Object.assign(I18N.en, {
   "Votre compte est suspendu. Contactez le support.": "Your account is suspended. Please contact support.",
   "Code expiré, demandez-en un nouveau": "Code expired, request a new one",
   "Trop d'essais, demandez un nouveau code": "Too many tries, request a new code",
+  "Un code vient d'être envoyé à cette adresse. Patientez une minute avant d'en demander un autre.": "A code was just sent to this address. Please wait a minute before requesting another one.",
+  "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.": "The email could not be sent. Please try again in a few minutes.",
   "Code incorrect": "Incorrect code",
   "Les inscriptions sont momentanément fermées": "Sign-ups are temporarily closed",
   "Un compte existe déjà avec cet email": "An account already exists with this email",
@@ -136,6 +138,7 @@ Object.assign(I18N.en, {
   "Confirmez avoir vérifié la propriété de la vidéo": "Confirm that you checked who owns the video",
   "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "Clip submitted before the ownership check: ownership to be checked by the team",
   "Relevé planifié désactivé : définissez CRON_SECRET": "Scheduled tracking disabled: set CRON_SECRET",
+  "Un relevé des vues est déjà en cours. Réessayez dans quelques minutes.": "A view check is already running. Please try again in a few minutes.",
   "Ce clip a déjà été traité": "This clip has already been reviewed",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
   "Message manquant": "Message is missing",
@@ -465,4 +468,20 @@ I18N_RX.en.push(
   [/^(\d+) clips validés à risque élevé$/, "$1 approved high-risk clips"],
   [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "This transaction's amount is $1, not $2: check it again"],
   [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "This campaign's budget changed during your review: $1 will be charged to the agency, not $2. Check it again"],
+);
+
+// Suivi des erreurs du serveur (lib/server/monitoring.ts) : où une erreur est arrivée, dans la vue d'ensemble de l'admin.
+// Les routes (« GET /api/state ») et les messages d'erreur restent tels quels.
+Object.assign(I18N.en, {
+  "email": "email",
+  "chargily": "Chargily",
+  "clôture du classement hebdomadaire": "weekly leaderboard closing",
+  "relevé des vues (enregistrement)": "view tracking (saving)",
+});
+I18N_RX.en.push(
+  [/^relevé des vues \((.+)\)$/, "view tracking ($1)"],
+  [/^vérification de compte \((.+)\)$/, "account verification ($1)"],
+  [/^propriété de la vidéo \((.+)\)$/, "video ownership ($1)"],
+  [/^connexion (\S+) \(retour du fournisseur\)$/, "sign-in with $1 (provider callback)"],
+  [/^connexion (\S+)$/, "sign-in with $1"],
 );

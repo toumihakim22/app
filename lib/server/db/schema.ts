@@ -115,6 +115,17 @@ export const emailCodes = pgTable("email_codes", {
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.email, t.purpose] })]);
 
+/**
+ * Limites de requêtes (lib/server/rate-limit.ts), partagées par toutes les instances du serveur : nombre de requêtes
+ * de la fenêtre en cours pour chaque limite et chaque sujet. La clé est « <limite>:<empreinte SHA-256 du sujet> » :
+ * aucune adresse IP ni adresse email en clair. Une fenêtre écoulée vaut une ligne absente (supprimée de temps en temps).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+}, (t) => [index("rate_limits_reset_idx").on(t.resetAt)]);
+
 export type CampaignStatus = "En attente" | "Active" | "En pause" | "Terminée" | "Refusée";
 /** Portée du plafond de gain d'une campagne (campaigns.capScope, voir payoutDelta dans rules.ts). */
 export type CapScope = "clip" | "platform";
@@ -288,6 +299,33 @@ export const jobRuns = pgTable("job_runs", {
   lastRunAt: timestamp("last_run_at", { withTimezone: true }).notNull(),
   summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
 });
+
+/**
+ * Verrou d'une tâche planifiée (« views » : relevé des vues) : une seule exécution à la fois, sur toutes les instances du
+ * serveur (lib/server/services/tracking.ts). Il expire de lui-même (lockedUntil) : une exécution interrompue (durée
+ * maximale de la fonction dépassée, serveur arrêté) ne bloque pas les suivantes.
+ */
+export const jobLeases = pgTable("job_leases", {
+  name: text("name").primaryKey(),
+  owner: text("owner").notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
+});
+
+/**
+ * Erreurs du serveur (lib/server/monitoring.ts) : une ligne par sorte d'erreur (empreinte de sa source et de son message
+ * sans les nombres ni les identifiants), avec le dernier message et sa pile, le nombre d'occurrences, la première et la
+ * dernière fois, et la dernière alerte envoyée par email (au plus une par heure).
+ */
+export const serverErrors = pgTable("server_errors", {
+  fingerprint: text("fingerprint").primaryKey(),
+  source: text("source").notNull(),
+  message: text("message").notNull(),
+  stack: text("stack"),
+  count: integer("count").notNull().default(1),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
+}, (t) => [index("server_errors_last_seen_idx").on(t.lastSeen)]);
 
 export type TransactionType = "gain" | "retrait" | "recharge";
 export type TransactionStatus = "Validé" | "En cours" | "Refusé";

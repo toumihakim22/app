@@ -43,7 +43,7 @@ test("hors développement : vérification refusée (503), relevé sans vue inven
 
     // Relevé : clips comptés en erreur faute de clés, rien d'enregistré, rien de payé.
     const run = await trackViews("script");
-    assert.deepEqual({ ...run, at: undefined, closedWeeks: undefined }, { by: "script", total: 2, updated: 0, simulated: 0, failed: 2, unconfigured: 2, at: undefined, closedWeeks: undefined });
+    assert.deepEqual({ ...run, at: undefined, closedWeeks: undefined }, { by: "script", total: 2, updated: 0, simulated: 0, failed: 2, unconfigured: 2, deferred: 0, at: undefined, closedWeeks: undefined });
     const pubs = await db.select().from(schema.publications);
     assert.deepEqual(pubs.map((p) => [p.id, p.views, p.paid, p.checkedAt]).sort(), [[pending.id, 0, 0, null], [validated.id, 5_000, 500, null]].sort());
     assert.equal((await db.select().from(schema.viewSnapshots)).length, 0);

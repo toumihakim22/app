@@ -1,4 +1,5 @@
-import { route, json, rateLimit, clientIp } from "@/lib/server/http";
+import { route, json, clientIp } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { lookupReferral } from "@/lib/server/services/referrals";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -8,7 +9,7 @@ type Ctx = { params: Promise<{ code: string }> };
  * d'inscription ; 404 pour un code inconnu (l'inscription reste possible, le code est alors ignoré).
  */
 export const GET = route<Ctx>(async (req, { params }) => {
-  rateLimit(`referral:${clientIp(req)}`, 60, 15 * 60_000);
+  await rateLimit("referral", clientIp(req));
   const { code } = await params;
   return json(await lookupReferral(code));
 });

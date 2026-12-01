@@ -1,4 +1,5 @@
-import { route, json, body, rateLimit } from "@/lib/server/http";
+import { route, json, body } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/server/auth";
 import { appOrigin } from "@/lib/server/oauth";
 import { startOnlineTopUp } from "@/lib/server/services/payments";
@@ -12,7 +13,7 @@ import { checkoutSchema } from "@/lib/server/validation";
 export const POST = route(async (req) => {
   const user = await requireUser("agence");
   // Chaque essai crée un paiement chez Chargily : 10 par quart d'heure.
-  rateLimit(`checkout:${user.id}`, 10, 15 * 60_000);
+  await rateLimit("checkout", user.id);
   const { amount, method } = await body(req, checkoutSchema);
   return json({ ok: true, ...(await startOnlineTopUp(user, amount, method, appOrigin(req))) }, { status: 201 });
 });

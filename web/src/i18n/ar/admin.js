@@ -187,6 +187,8 @@ Object.assign(I18N.ar, {
   "Clips relevés": "المقاطع المرصودة",
   "Erreurs": "الأخطاء",
   "Réessayé au prochain relevé": "تُعاد المحاولة في الرصد التالي",
+  "{count} lus en premier au prochain relevé": "{count} تُرصد أولًا في الرصد التالي",
+  "Aucun relevé depuis plus de {hours} h : la tâche planifiée ne tourne peut-être plus. Lancez un relevé maintenant et vérifiez la planification chez l'hébergeur.": "لا رصد منذ أكثر من {hours} ساعة: ربما توقفت المهمة المجدولة عن العمل. شغّل رصدًا الآن وتحقّق من الجدولة لدى جهة الاستضافة.",
   "Tâche planifiée": "مهمة مجدولة",
   "Crontab du serveur": "مهمة cron على الخادم",
   "Lancé par l'équipe": "بدأه الفريق",
@@ -243,6 +245,8 @@ Object.assign(I18N.ar, {
   "Jour": "اليوم",
   "Gain du jour": "زيادة اليوم",
   "Aucun relevé sur les 14 derniers jours.": "لا يوجد رصد خلال آخر 14 يومًا.",
+  "Chargement de l'historique…": "جارٍ تحميل السجل…",
+  "Historique indisponible pour le moment.": "السجل غير متاح حاليًا.",
 
   // Paiements
   "Rejeter": "رفض",
@@ -791,4 +795,10 @@ Object.assign(I18N.ar, {
   "Terminer la campagne et rembourser l'agence": "إنهاء الحملة وردّ المبلغ إلى الوكالة",
   "Un clip est encore en attente : il ne pourra plus être validé une fois la campagne terminée. Examinez-le d'abord.": "لا يزال مقطع واحد قيد الانتظار: لن يعود بالإمكان قبوله بعد إنهاء الحملة. راجِعه أولًا.",
   "{clips} sont encore en attente : ils ne pourront plus être validés une fois la campagne terminée. Examinez-les d'abord.": "قيد الانتظار: {clips}. لن يعود بالإمكان قبول المقاطع المعلّقة بعد إنهاء الحملة، فراجِعها أولًا.",
+
+  // Erreurs du serveur des dernières 24 heures (vue d'ensemble, lib/server/monitoring.ts)
+  "erreurs du serveur ces dernières 24 heures": { zero: "خطأ في الخادم خلال آخر 24 ساعة", one: "خطأ في الخادم خلال آخر 24 ساعة", two: "خطآن في الخادم خلال آخر 24 ساعة", few: "أخطاء في الخادم خلال آخر 24 ساعة", many: "خطأً في الخادم خلال آخر 24 ساعة", other: "خطأ في الخادم خلال آخر 24 ساعة" },
+  "occurrences": { zero: "مرة", one: "مرة", two: "مرتان", few: "مرات", many: "مرةً", other: "مرة" },
+  "Chaque erreur est aussi envoyée par email à l'équipe, une fois par heure au plus. Détail et pile dans les journaux du serveur.": "يُرسَل كل خطأ أيضًا بالبريد الإلكتروني إلى الفريق، مرة واحدة في الساعة على الأكثر. التفاصيل وتتبّع الاستدعاءات في سجلات الخادم.",
+  "Alertes par email désactivées (ALERT_EMAIL non définie). Détail et pile dans les journaux du serveur.": "تنبيهات البريد الإلكتروني معطّلة (ALERT_EMAIL غير مُعرَّف). التفاصيل وتتبّع الاستدعاءات في سجلات الخادم.",
 });

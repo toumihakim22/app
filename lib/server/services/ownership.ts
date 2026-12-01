@@ -5,6 +5,7 @@
 // valider le clip (validateClip) ; d'ici là, rien n'est payé.
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "../db";
+import { captureError } from "../monitoring";
 import { fetchAccountId, fetchVideoInfo, PlatformError, PlatformNotConfigured } from "../platforms";
 import { ownershipDecision, ownershipPayable, payableOwnerships, type OwnershipCheck, type VideoFacts } from "../rules";
 import { simulationAllowed } from "../simulation";
@@ -44,8 +45,9 @@ export async function checkOwnership(account: VerifiedAccount, url: string, star
     facts = await fetchVideoInfo(account.platform, url, { handle: account.handle, externalId: await externalIdOf(account) });
   } catch (err) {
     if (!(err instanceof PlatformError)) throw err;
-    // Clés absentes hors développement : déjà signalé une fois dans les journaux par platforms.ts.
-    if (!(err instanceof PlatformNotConfigured)) console.error(err.message);
+    // Clés absentes hors développement : déjà signalé une fois dans les journaux par platforms.ts. Une panne est suivie
+    // (lib/server/monitoring.ts : journaux, vue d'ensemble de l'espace Admin, alerte).
+    if (!(err instanceof PlatformNotConfigured)) await captureError(`propriété de la vidéo (${account.platform})`, err);
     facts = { status: err instanceof PlatformNotConfigured ? "unconfigured" : "failed" };
   }
   return ownershipDecision(account.platform, account.handle, facts, startedAt.getTime());

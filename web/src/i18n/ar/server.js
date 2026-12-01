@@ -25,6 +25,8 @@ Object.assign(I18N.ar, {
   "Votre compte est suspendu. Contactez le support.": "حسابك موقوف. تواصل مع الدعم.",
   "Code expiré, demandez-en un nouveau": "انتهت صلاحية الرمز، اطلب رمزًا جديدًا",
   "Trop d'essais, demandez un nouveau code": "محاولات كثيرة جدًا، اطلب رمزًا جديدًا",
+  "Un code vient d'être envoyé à cette adresse. Patientez une minute avant d'en demander un autre.": "أُرسل رمز إلى هذا العنوان للتو. انتظر دقيقة قبل طلب رمز آخر.",
+  "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.": "تعذّر إرسال البريد الإلكتروني. أعد المحاولة بعد بضع دقائق.",
   "Code incorrect": "الرمز غير صحيح",
   "Les inscriptions sont momentanément fermées": "التسجيل مغلق مؤقتًا",
   "Un compte existe déjà avec cet email": "يوجد حساب مسجّل بهذا البريد الإلكتروني",
@@ -140,6 +142,7 @@ Object.assign(I18N.ar, {
   "Confirmez avoir vérifié la propriété de la vidéo": "أكّد أنك تحققت من ملكية الفيديو",
   "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "مقطع أُرسل قبل التحقق من الملكية: يتحقق الفريق من الملكية",
   "Relevé planifié désactivé : définissez CRON_SECRET": "الرصد المجدول معطَّل: عرِّف CRON_SECRET",
+  "Un relevé des vues est déjà en cours. Réessayez dans quelques minutes.": "رصد المشاهدات جارٍ بالفعل. أعد المحاولة بعد بضع دقائق.",
   "Ce clip a déjà été traité": "سبقت مراجعة هذا المقطع",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
   "Message manquant": "الرسالة مفقودة",
@@ -479,4 +482,20 @@ I18N_RX.ar.push(
   [/^(\d+) clips validés à risque élevé$/, "مقاطع مقبولة بخطورة عالية (عددها $1)"],
   [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "مبلغ هذه العملية هو $1 وليس $2: تحقّق منها مجددًا"],
   [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "تغيّرت ميزانية هذه الحملة أثناء مراجعتك: سيُخصم $1 من رصيد الوكالة وليس $2. تحقّق منها مجددًا"],
+);
+
+// Suivi des erreurs du serveur (lib/server/monitoring.ts) : où une erreur est arrivée, dans la vue d'ensemble de l'admin.
+// Les routes (« GET /api/state ») et les messages d'erreur restent tels quels.
+Object.assign(I18N.ar, {
+  "email": "البريد الإلكتروني",
+  "chargily": "Chargily",
+  "clôture du classement hebdomadaire": "إغلاق الترتيب الأسبوعي",
+  "relevé des vues (enregistrement)": "رصد المشاهدات (الحفظ)",
+});
+I18N_RX.ar.push(
+  [/^relevé des vues \((.+)\)$/, "رصد المشاهدات ($1)"],
+  [/^vérification de compte \((.+)\)$/, "التحقق من الحساب ($1)"],
+  [/^propriété de la vidéo \((.+)\)$/, "ملكية الفيديو ($1)"],
+  [/^connexion (\S+) \(retour du fournisseur\)$/, "تسجيل الدخول عبر $1 (العودة من المزوّد)"],
+  [/^connexion (\S+)$/, "تسجيل الدخول عبر $1"],
 );

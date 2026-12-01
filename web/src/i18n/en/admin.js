@@ -186,6 +186,8 @@ Object.assign(I18N.en, {
   "Clips relevés": "Clips checked",
   "Erreurs": "Errors",
   "Réessayé au prochain relevé": "Retried on the next run",
+  "{count} lus en premier au prochain relevé": "{count} checked first on the next run",
+  "Aucun relevé depuis plus de {hours} h : la tâche planifiée ne tourne peut-être plus. Lancez un relevé maintenant et vérifiez la planification chez l'hébergeur.": "No check for more than {hours} h: the scheduled job may have stopped running. Run a check now and verify the schedule with your host.",
   "Tâche planifiée": "Scheduled job",
   "Crontab du serveur": "Server crontab",
   "Lancé par l'équipe": "Started by the team",
@@ -242,6 +244,8 @@ Object.assign(I18N.en, {
   "Jour": "Day",
   "Gain du jour": "Daily gain",
   "Aucun relevé sur les 14 derniers jours.": "No checks in the last 14 days.",
+  "Chargement de l'historique…": "Loading the history…",
+  "Historique indisponible pour le moment.": "History unavailable for now.",
 
   // Paiements
   "Rejeter": "Decline",
@@ -790,4 +794,10 @@ Object.assign(I18N.en, {
   "Terminer la campagne et rembourser l'agence": "End the campaign and refund the agency",
   "Un clip est encore en attente : il ne pourra plus être validé une fois la campagne terminée. Examinez-le d'abord.": "One clip is still pending: it can no longer be approved once the campaign has ended. Review it first.",
   "{clips} sont encore en attente : ils ne pourront plus être validés une fois la campagne terminée. Examinez-les d'abord.": "{clips} are still pending: they can no longer be approved once the campaign has ended. Review them first.",
+
+  // Erreurs du serveur des dernières 24 heures (vue d'ensemble, lib/server/monitoring.ts)
+  "erreurs du serveur ces dernières 24 heures": { one: "server error in the last 24 hours", other: "server errors in the last 24 hours" },
+  "occurrences": { one: "occurrence", other: "occurrences" },
+  "Chaque erreur est aussi envoyée par email à l'équipe, une fois par heure au plus. Détail et pile dans les journaux du serveur.": "Each error is also emailed to the team, at most once an hour. Details and stack trace are in the server logs.",
+  "Alertes par email désactivées (ALERT_EMAIL non définie). Détail et pile dans les journaux du serveur.": "Email alerts are off (ALERT_EMAIL is not set). Details and stack trace are in the server logs.",
 });

@@ -6,6 +6,10 @@ import { closeWeek } from "../web/offline/leaderboard";
 import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
+import { avoidWeekStart } from "./clock";
+
+// Classement de la semaine en cours examiné sur les données d'exemple : jamais pendant ses premières heures (tests/clock.ts).
+avoidWeekStart();
 
 // API simulée de la version autonome (web/offline/), exécutée dans Node avec un localStorage en mémoire.
 // quota : taille maximale d'une valeur enregistrée (simule un stockage plein), sans limite par défaut.

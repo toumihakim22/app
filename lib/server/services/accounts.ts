@@ -1,14 +1,17 @@
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { SignupPayload } from "../db/schema";
 import { createSession, endOtherSessions, type User } from "../auth";
-import { sendEmail } from "../email";
+import { EmailError, sendEmail } from "../email";
 import { logActivity } from "../events";
 import { badRequest, forbidden } from "../http";
 import { newId } from "../ids";
 import { OAuthError, type OAuthIdentity, type OAuthMode, type OAuthRole } from "../oauth";
 import { hashPassword, strongEnough, verifyPassword } from "../password";
+import { rateLimit } from "../rate-limit";
+import { EMAIL_SOURCE, captureError } from "../monitoring";
+import { mailboxKey } from "../rules";
 import { getSettings } from "../settings";
 import { referralFields } from "./referrals";
 import { BRAND_NAME } from "../../brand";
@@ -20,13 +23,33 @@ const hashCode = (email: string, code: string) => createHash("sha256").update(`$
 const DUMMY_HASH = "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA";
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
+/**
+ * Limites des codes envoyés à une boîte mail (mailboxKey), toutes demandes confondues : un par minute (double clic,
+ * « Renvoyer le code » répété : message dédié) et 5 par heure. Comptées juste avant l'envoi ; pour le mot de passe
+ * oublié, avant de savoir si le compte existe (même réponse dans les deux cas).
+ */
+async function limitCodes(email: string) {
+  await rateLimit("codeResend", mailboxKey(email));
+  await rateLimit("emailCode", mailboxKey(email));
+}
+
 async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null) {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const values = { email, purpose, codeHash: hashCode(email, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
+  const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
   const subject = purpose === "signup" ? `Votre code de vérification ${BRAND_NAME}` : `Réinitialisation de votre mot de passe ${BRAND_NAME}`;
-  await sendEmail(email, subject, `Votre code : ${code}\n\nIl expire dans ${CODE_MINUTES} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`);
+  try {
+    await sendEmail(email, subject, `Votre code : ${code}\n\nIl expire dans ${CODE_MINUTES} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`, { idempotencyKey: `code-${randomUUID()}` });
+  } catch (err) {
+    // Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un nouveau »), et l'erreur remonte
+    // (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. L'échec est suivi (GET /api/health), sans
+    // l'adresse ni le contenu de l'email.
+    await captureError(EMAIL_SOURCE, err instanceof EmailError ? new Error(err.detail) : err);
+    await db.delete(schema.emailCodes).where(where);
+    throw err;
+  }
   // En développement uniquement, le code est renvoyé à l'interface pour pouvoir tester sans boîte mail.
   return process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY ? code : undefined;
 }
@@ -59,6 +82,7 @@ export async function requestSignup(input: { role: "clipper" | "agence"; name: s
   if (await emailTaken(email)) throw badRequest("Un compte existe déjà avec cet email");
   if (!strongEnough(input.password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
+  await limitCodes(email);
   const devCode = await issueCode(email, "signup", payload);
   return { email, devCode };
 }
@@ -138,7 +162,8 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
 
 export async function requestPasswordReset(emailInput: string) {
   const email = normalizeEmail(emailInput);
-  // Réponse identique que le compte existe ou non.
+  // Réponse identique que le compte existe ou non : les limites des codes de la boîte mail sont comptées avant de le savoir.
+  await limitCodes(email);
   if (!(await emailTaken(email))) return { devCode: undefined };
   return { devCode: await issueCode(email, "reset", null) };
 }

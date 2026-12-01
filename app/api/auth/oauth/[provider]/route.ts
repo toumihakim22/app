@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { clientIp, rateLimit } from "@/lib/server/http";
+import { ApiError, clientIp } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { OAuthError, isOAuthProvider, oauthErrorRedirect, startOAuth } from "@/lib/server/oauth";
 
 type Ctx = { params: Promise<{ provider: string }> };
@@ -13,7 +14,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const { provider } = await params;
   try {
     if (!isOAuthProvider(provider)) throw new OAuthError("config");
-    rateLimit(`oauth:${clientIp(req)}`, 30, 15 * 60_000);
+    await rateLimit("oauth", clientIp(req)).catch((err) => {
+      throw err instanceof ApiError && err.status === 429 ? new OAuthError("rate") : err;
+    });
     return NextResponse.redirect(await startOAuth(req, provider), 302);
   } catch (err) {
     return oauthErrorRedirect(req, err);

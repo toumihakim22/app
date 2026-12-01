@@ -1,4 +1,5 @@
-import { route, json, rateLimit } from "@/lib/server/http";
+import { route, json } from "@/lib/server/http";
+import { rateLimit } from "@/lib/server/rate-limit";
 import { requireUser } from "@/lib/server/auth";
 import { resumeOnlineTopUp } from "@/lib/server/services/payments";
 
@@ -8,6 +9,6 @@ import { resumeOnlineTopUp } from "@/lib/server/services/payments";
  */
 export const POST = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
   const user = await requireUser("agence");
-  rateLimit(`checkout:${user.id}`, 10, 15 * 60_000);
+  await rateLimit("checkout", user.id);
   return json({ ok: true, ...(await resumeOnlineTopUp(user, (await params).id)) });
 });

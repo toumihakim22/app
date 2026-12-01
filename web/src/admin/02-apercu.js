@@ -3,6 +3,21 @@
 
 // ---------- Vue d'ensemble ----------
 
+// Erreurs du serveur des dernières 24 heures (serverErrors, lib/server/monitoring.ts) : nombre de sortes d'erreur, puis
+// les plus récentes (où, dernier message tel quel, occurrences, dernière fois). Rien sans erreur, ni dans la version
+// autonome (pas de serveur).
+function admServerErrors() {
+  const se = db.serverErrors;
+  if (!se || !se.kinds) return "";
+  const items = (se.recent || []).map((e) => `<li class="min-w-0"><span class="font-medium">${esc(tServer(e.source))}</span>
+      <span class="block break-words" dir="auto">${esc(e.message)}</span>
+      <span class="block text-xs opacity-80">${plural(e.count, "occurrence", "occurrences")} · ${ago(e.lastSeen)}</span></li>`).join("");
+  return `<div class="mt-6">${alertBox("warning", `<p class="font-semibold">${plural(se.kinds, "erreur du serveur ces dernières 24 heures", "erreurs du serveur ces dernières 24 heures")}</p>
+    <p class="mt-0.5">${se.alerts ? t("Chaque erreur est aussi envoyée par email à l'équipe, une fois par heure au plus. Détail et pile dans les journaux du serveur.")
+      : t("Alertes par email désactivées (ALERT_EMAIL non définie). Détail et pile dans les journaux du serveur.")}</p>
+    <ul class="mt-2 space-y-2">${items}</ul>`)}</div>`;
+}
+
 function aApercu() {
   const s = db.settings, users = clippers(), pubs = pendingPubs(), wd = pendingWithdrawals(), rc = pendingRecharges();
   const campPending = db.campaigns.filter((c) => c.status === "En attente").length, badges = admPendingBadges().length;
@@ -73,6 +88,7 @@ function aApercu() {
 
   return `${pageHeader(t("Vue d'ensemble"), t("Pilotez l'activité de {brand} en temps réel."))}
     ${s.maintenance ? `<div class="mt-6">${alertBox("warning", `<strong class="font-semibold">${t("Mode maintenance activé.")}</strong> ${t("Les clippers et les agences ne peuvent pas se connecter.")} <a href="#/admin/parametres" class="${btn("link")}">${t("Modifier dans les réglages")}</a>`)}</div>` : ""}
+    ${admServerErrors()}
     <section class="mt-6" aria-label="${esc(t("À traiter"))}">
       ${admSectionTitle(t("À traiter"), queue ? countBadge(queue, "queue") : "")}
       <ul class="mt-3 divide-y divide-line overflow-hidden ${CARD} sm:hidden">${todoList}</ul>

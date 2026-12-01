@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** headers : en-têtes ajoutés à la réponse d'erreur (Retry-After d'une limite de requêtes). */
+  constructor(public status: number, message: string, public headers?: Record<string, string>) {
     super(message);
   }
 }
@@ -13,8 +14,11 @@ export const notFound = (message = "Introuvable") => new ApiError(404, message);
 /** L'état a changé depuis l'affichage (montant, budget, risque) : l'interface recharge ses données. */
 export const conflict = (message: string) => new ApiError(409, message);
 
+/** Réponse JSON, jamais gardée en cache (données du compte connecté) sauf en-tête Cache-Control donné par la route. */
 export function json(data: unknown, init?: ResponseInit) {
-  return NextResponse.json(data, init);
+  const res = NextResponse.json(data, init);
+  if (!res.headers.has("Cache-Control")) res.headers.set("Cache-Control", "no-store");
+  return res;
 }
 
 type Handler<C> = (req: NextRequest, ctx: C) => Promise<Response>;
@@ -25,6 +29,36 @@ function hostOf(origin: string) {
     return new URL(origin).host;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Route d'une requête pour le suivi des erreurs : méthode et chemin, paramètres remplacés par leur nom
+ * (« POST /api/clips/[id]/review ») pour qu'une même erreur sur deux clips soit une seule sorte d'erreur.
+ */
+async function routeLabel(req: NextRequest, ctx: unknown) {
+  let path = req.nextUrl.pathname;
+  try {
+    const params = await (ctx as { params?: Promise<Record<string, string | string[]>> } | undefined)?.params;
+    for (const [name, value] of Object.entries(params ?? {})) {
+      for (const v of [value].flat()) path = path.replace(`/${encodeURIComponent(v)}`, `/[${name}]`);
+    }
+  } catch {
+    // Paramètres illisibles : chemin brut.
+  }
+  return `${req.method} ${path}`;
+}
+
+/**
+ * Erreur inattendue d'une route (réponse 500) : suivie par lib/server/monitoring.ts (journaux, table server_errors,
+ * alerte). Import dynamique : monitoring.ts dépend de modules qui importent celui-ci.
+ */
+async function reportUnexpected(req: NextRequest, ctx: unknown, err: unknown) {
+  try {
+    const { captureError } = await import("./monitoring");
+    await captureError(await routeLabel(req, ctx), err);
+  } catch {
+    console.error(err);
   }
 }
 
@@ -44,9 +78,9 @@ export function route<C>(handler: Handler<C>, { crossSite = false } = {}): Handl
       }
       return await handler(req, ctx);
     } catch (err) {
-      if (err instanceof ApiError) return json({ error: err.message }, { status: err.status });
+      if (err instanceof ApiError) return json({ error: err.message }, { status: err.status, headers: err.headers });
       if (err instanceof ZodError) return json({ error: err.issues[0]?.message ?? "Données invalides" }, { status: 400 });
-      console.error(err);
+      await reportUnexpected(req, ctx, err);
       return json({ error: "Erreur interne du serveur" }, { status: 500 });
     }
   };
@@ -90,18 +124,9 @@ export async function body<T>(req: NextRequest, schema: ZodType<T>): Promise<T> 
   return schema.parse(data);
 }
 
-// Limitation simple du nombre de tentatives (par instance du serveur).
-const hits = new Map<string, { count: number; reset: number }>();
-export function rateLimit(key: string, max: number, windowMs: number) {
-  const now = Date.now();
-  // Les fenêtres écoulées sont oubliées de temps en temps : la table ne grossit pas sans fin (essais sur des milliers d'emails).
-  if (hits.size > 10_000) for (const [k, e] of hits) if (e.reset < now) hits.delete(k);
-  const entry = hits.get(key);
-  if (!entry || entry.reset < now) {
-    hits.set(key, { count: 1, reset: now + windowMs });
-    return;
-  }
-  if (++entry.count > max) throw new ApiError(429, "Trop de tentatives, réessayez dans quelques minutes");
-}
-
+/**
+ * Adresse IP du client, sujet des limites de requêtes par adresse (lib/server/rate-limit.ts) : première adresse de
+ * X-Forwarded-For. Sur Vercel, cet en-tête est réécrit par la plateforme (le client ne peut pas l'imposer) ; derrière
+ * un autre hébergeur, son proxy doit faire de même.
+ */
 export const clientIp = (req: NextRequest) => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
