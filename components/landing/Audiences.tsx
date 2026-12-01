@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { LandingText } from "@/data/landing";
 import SectionTitle from "./SectionTitle";
 
 // Chaînes équivalentes à btn() de web/src/ui.js (§7).
@@ -9,20 +10,6 @@ const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control h
 const ON_COLOR = "bg-on-brand text-brand-700 shadow-control hover:bg-brand-50";
 // Sur le panneau violet, l'anneau violet (#7c3aed sur #7c3aed) est invisible : anneau blanc (on-brand).
 const BTN_ON_COLOR = "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand";
-
-const clipper = [
-  "Inscription gratuite, sans minimum d'abonnés",
-  "Campagnes dans le sport, la food, la tech, la mode et la musique",
-  "Liens de suivi uniques pour chaque clip",
-  "Tableau de bord de vos vues et de vos gains",
-];
-
-const brand = [
-  "Budget maîtrisé : vous payez uniquement les vues obtenues",
-  "Des centaines de créateurs prêts à relayer votre marque",
-  "Consignes et validation des clips avant diffusion",
-  "Statistiques détaillées par clip et par créateur",
-];
 
 // Icônes au trait (mêmes tracés que icons de web/src/ui.js), trait 1,75.
 function Icon({ className, children }: { className: string; children: ReactNode }) {
@@ -50,15 +37,12 @@ function Bullets({ items, bullet, text }: { items: string[]; bullet: string; tex
   );
 }
 
-export default function Audiences() {
+export default function Audiences({ t }: { t: LandingText }) {
+  const { who } = t;
   return (
     <section id="marques" className="scroll-mt-20 bg-canvas py-20 lg:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <SectionTitle
-          eyebrow="Pour qui"
-          title="Clippers et marques, gagnant-gagnant"
-          text="Les créateurs sont payés à la vue, les marques ne paient que les vues obtenues."
-        />
+        <SectionTitle eyebrow={who.eyebrow} title={who.title} text={who.text} />
         <div className="mt-12 grid gap-4 lg:mt-14 lg:grid-cols-2">
           {/* Clipper : carte surface */}
           <div className="flex flex-col rounded-card border border-line bg-surface p-8 shadow-card sm:p-10">
@@ -68,12 +52,12 @@ export default function Audiences() {
                 <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
               </Icon>
             </span>
-            <h3 className="mt-6 text-heading text-fg">Vous êtes clipper</h3>
-            <p className="mt-2 text-[15px] leading-7 text-fg-muted">Monétisez votre talent de montage avec des campagnes prêtes à l&apos;emploi.</p>
-            <Bullets items={clipper} bullet="bg-brand-soft text-brand-fg" text="text-fg" />
+            <h3 className="mt-6 text-heading text-fg">{who.clipperTitle}</h3>
+            <p className="mt-2 text-[15px] leading-7 text-fg-muted">{who.clipperText}</p>
+            <Bullets items={who.clipperItems} bullet="bg-brand-soft text-brand-fg" text="text-fg" />
             <div className="mt-auto pt-9">
               <a href="/espace#/inscription" className={`${BTN} ${LG} ${SECONDARY} w-full sm:w-auto`}>
-                Devenir clipper
+                {t.hero.clipper}
               </a>
             </div>
           </div>
@@ -85,12 +69,12 @@ export default function Audiences() {
                 <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4" />
               </Icon>
             </span>
-            <h3 className="mt-6 text-heading text-on-brand">Vous êtes une marque</h3>
-            <p className="mt-2 text-[15px] leading-7 text-on-brand/90">Faites parler de vous partout grâce à des créateurs authentiques.</p>
-            <Bullets items={brand} bullet="bg-on-brand/15 text-on-brand" text="text-on-brand/90" />
+            <h3 className="mt-6 text-heading text-on-brand">{who.brandTitle}</h3>
+            <p className="mt-2 text-[15px] leading-7 text-on-brand/90">{who.brandText}</p>
+            <Bullets items={who.brandItems} bullet="bg-on-brand/15 text-on-brand" text="text-on-brand/90" />
             <div className="mt-auto pt-9">
               <a href="/espace#/inscription-agence" className={`${BTN_ON_COLOR} ${LG} ${ON_COLOR} w-full sm:w-auto`}>
-                Lancer une campagne
+                {t.hero.brand}
               </a>
             </div>
           </div>

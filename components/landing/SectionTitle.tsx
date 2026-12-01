@@ -3,7 +3,7 @@
 // `center` reste accepté pour compatibilité, il n'a plus d'effet.
 // Plus Jakarta Sans n'a pas de crénage « e, » : sans correction, la virgule d'un titre semble précédée d'une espace.
 const tightPunct = (t: string) =>
-  t.split(/(,)/).map((part, i) => (part === "," ? <span key={i} className="-ml-[0.07em]">,</span> : part));
+  t.split(/(,)/).map((part, i) => (part === "," ? <span key={i} className="-ms-[0.07em]">,</span> : part));
 
 export default function SectionTitle({
   eyebrow,

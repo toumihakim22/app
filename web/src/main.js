@@ -78,7 +78,7 @@ function onRoute() {
   const r = parseRoute(), prev = state.route, u = state.session ? me() : null;
   // Tout changement de page referme le tiroir, les panneaux de la barre du haut et la modale.
   state.drawer = false; state.notifOpen = false; state.menuOpen = false; state.modal = null;
-  if (r.area === "home" && offlineLanding) { state.route = r; return offlineLanding.show(); }
+  if (r.area === "home" && offlineLanding) { state.route = r; return offlineLanding.show(LANG); }
   // Sans route précise : l'espace de l'utilisateur connecté, sinon la connexion.
   if (r.area === "home") return navigate(u ? homeOf(u) : "#/connexion");
   // Protection des espaces : il faut être connecté avec le bon rôle.
@@ -183,7 +183,7 @@ function shellSidebar(area, tools = "") {
     </div>
     <div class="grid shrink-0 gap-3 pt-4">
       ${mini}${cta}
-      <a href="/" class="${btn("ghost", "sm", "w-full justify-start")}">${icon("globe")}${t("Voir le site public")}</a>
+      <a href="${siteHref()}" class="${btn("ghost", "sm", "w-full justify-start")}">${icon("globe")}${t("Voir le site public")}</a>
       <div class="flex items-center gap-2.5 rounded-lg p-1.5">${avatar(u, "sm")}
         <div class="min-w-0 flex-1"><p class="break-words text-small font-medium leading-5 text-fg">${nameWithBadge(u, "size-3.5")}</p><p class="break-all text-xs text-fg-subtle"><span dir="ltr">${esc(u.email)}</span></p></div>
         <button type="button" data-action="logout" class="${iconBtn("sm", false, "hover:text-danger-fg")}" aria-label="${esc(t("Se déconnecter"))}" title="${esc(t("Se déconnecter"))}">${icon("logout")}</button>
@@ -572,9 +572,9 @@ function pageTitle(area) {
 
 function render() {
   const area = state.route.area;
-  if (area === "home") return;
+  // Version autonome : l'accueil public est dans ce même fichier ; un changement de langue (setLang) l'y réaffiche.
+  if (area === "home") { if (offlineLanding) offlineLanding.show(LANG); return; }
   if (offlineLanding) offlineLanding.hide();
-  // L'accueil public de la version autonome reste en français ; l'application suit la langue choisie.
   applyLangAttrs();
   if (area === "auth") { state.drawer = false; state.notifOpen = false; state.menuOpen = false; }
 

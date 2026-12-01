@@ -65,13 +65,16 @@ function tServer(s) {
 }
 
 const isRtl = () => LOCALES[LANG].dir === "rtl";
+// Accueil public dans la langue choisie : / (français), /en, /ar (app/[lang] de Next.js), suivi d'une ancre éventuelle
+// (« #conditions »). Les liens « Retour au site », « Voir le site public » et ceux des conditions d'utilisation y mènent.
+const siteHref = (hash = "") => `${LANG === "fr" ? "/" : `/${LANG}`}${hash}`;
 
-// Langue et sens d'écriture du document. L'accueil public de la version autonome (html[data-view="landing"], voir
-// web/offline/landing.js) reste en français, de gauche à droite ; render() (main.js) les réapplique à chaque écran de l'app.
+// Langue et sens d'écriture du document, réappliqués par render() (main.js) à chaque écran. Dans la version autonome,
+// l'accueil public suit la même langue (web/offline/landing.js, show).
 function applyLangAttrs() {
-  const d = document.documentElement, landing = d.getAttribute("data-view") === "landing";
-  d.lang = landing ? "fr" : LANG;
-  d.dir = landing ? "ltr" : LOCALES[LANG].dir;
+  const d = document.documentElement;
+  d.lang = LANG;
+  d.dir = LOCALES[LANG].dir;
 }
 
 // Changement de langue : mémorisé dans le navigateur et sur le compte (si connecté), puis la page est réaffichée.

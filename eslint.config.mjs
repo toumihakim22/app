@@ -20,6 +20,13 @@ const config = [
     rules: { "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }] },
   },
   {
+    // Accueil : /espace est l'application, une page HTML unique (public/espace.html, réécrite par next.config.ts) et non
+    // une page Next.js. Depuis l'accueil en trois langues (app/[lang]), la règle croit /espace servi par [lang] et
+    // réclame <Link> ; un <Link> y chercherait une page qui n'existe pas. Les liens vers /espace restent des <a>.
+    files: ["components/landing/**", "app/**"],
+    rules: { "@next/next/no-html-link-for-pages": "off" },
+  },
+  {
     files: ["web/src/**/*.js", "web/theme.js"],
     languageOptions: { sourceType: "script", globals: { ...globals.browser } },
     rules: { "no-undef": "off", "no-unused-vars": "off", "@typescript-eslint/no-unused-vars": "off" },

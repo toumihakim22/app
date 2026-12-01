@@ -220,7 +220,7 @@ const flagDz = (cls = "h-3 w-[18px]") =>
 // Compatibilité : logo(true) = version claire sur fond sombre.
 function logo(opts = {}) {
   const o = typeof opts === "boolean" ? { tone: opts ? "text-on-brand" : "text-fg" } : opts;
-  const { wordmark = true, tone = "text-fg", size = "md", href = "/" } = o;
+  const { wordmark = true, tone = "text-fg", size = "md", href = siteHref() } = o;
   const S = { md: ["size-9 rounded-tile", "text-[1.375rem]"], sm: ["size-8 rounded-[10px]", "text-[1.125rem]"] }[size];
   return `<a href="${href}" class="inline-flex items-center gap-2.5 rounded-control" aria-label="${esc(t("{brand}, retour au site"))}">
     <span class="grid ${S[0]} shrink-0 place-items-center bg-brand text-on-brand">${icon("play", "size-[18px] translate-x-px", true)}</span>

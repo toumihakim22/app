@@ -1,4 +1,4 @@
-import { formatDA, incomeCurve } from "@/data/landing";
+import { formatDA, incomeCurve, type LandingText } from "@/data/landing";
 
 // Courbe du cumul : même construction que cumulativeChart() de web/src/ui.js (§4.2, §5) :
 // cumul monotone, cubique à tangentes horizontales (aucun dépassement), trait 2 px, point final en HTML.
@@ -12,14 +12,16 @@ const d = pts.reduce(
 const [ex, ey] = pts[pts.length - 1];
 
 // Solde héros (équivalent de bigMoney(n, "money")) : chiffres proportionnels en Geist, « DA » plus petit et atténué.
-export default function IncomeCard({ amount = formatDA(48200), trend = "+12,4 %" }: { amount?: string; trend?: string }) {
+// t : textes de la carte dans la langue de la page (data/landing.ts, income). Le graphique reste de gauche à droite,
+// comme ceux de l'application (le temps s'écoule vers la droite, même en arabe).
+export default function IncomeCard({ t, amount = formatDA(48200) }: { t: LandingText["income"]; amount?: string }) {
   const unit = /[\s ]DA$/.exec(amount);
   const value = unit ? amount.slice(0, unit.index) : amount;
 
   return (
     <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
       <div className="p-5">
-        <p className="text-small font-medium text-fg-muted">Solde disponible</p>
+        <p className="text-small font-medium text-fg-muted">{t.balance}</p>
         <p className="mt-1 whitespace-nowrap text-[1.875rem] font-semibold leading-9 tracking-[-0.03em] text-fg sm:text-money">
           {value}
           {unit && <span className="text-base font-medium tracking-normal text-fg-subtle sm:text-lg">{"\u00a0"}DA</span>}
@@ -29,12 +31,12 @@ export default function IncomeCard({ amount = formatDA(48200), trend = "+12,4 %
             <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />
             </svg>
-            {trend}
+            <span dir="ltr">{t.trend}</span>
           </span>
-          par rapport au mois dernier
+          {t.trendNote}
         </p>
       </div>
-      <div className="relative h-24 pr-4" role="img" aria-label="Courbe des gains cumulés, en hausse sur les dernières semaines">
+      <div dir="ltr" className="relative h-24 pr-4" role="img" aria-label={t.chart}>
         <div className="relative size-full">
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
             <path d={`${d} L ${W} ${H} L 0 ${H} Z`} className="fill-chart-income/12" />

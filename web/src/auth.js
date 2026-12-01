@@ -157,8 +157,8 @@ function authOAuthBlock(mode) {
 // Liens « conditions d'utilisation » et « politique de confidentialité » (pages du site public, en français), insérés
 // dans les phrases d'acceptation de l'inscription.
 const authLegalLinks = () => ({
-  terms: `<a href="/#conditions" target="_blank" rel="noopener" class="${btn("link")}">${t("conditions d'utilisation")}</a>`,
-  privacy: `<a href="/#confidentialite" target="_blank" rel="noopener" class="${btn("link")}">${t("politique de confidentialité")}</a>`,
+  terms: `<a href="${siteHref("#conditions")}" target="_blank" rel="noopener" class="${btn("link")}">${t("conditions d'utilisation")}</a>`,
+  privacy: `<a href="${siteHref("#confidentialite")}" target="_blank" rel="noopener" class="${btn("link")}">${t("politique de confidentialité")}</a>`,
 });
 
 // Clic sur « Continuer avec … ». En ligne : départ vers le serveur (/api/auth/oauth/<fournisseur>), qui renvoie vers la
@@ -332,7 +332,7 @@ function authLayout(content) {
       <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <span class="lg:hidden">${logo({ size: "sm" })}</span>
         <div class="ms-auto flex items-center gap-1.5 sm:gap-2">
-          <div class="hidden sm:block"><a href="/" class="${btn("ghost", "sm")}">${icon("arrowLeft", "size-4 rtl:-scale-x-100")}${t("Retour au site")}</a></div>
+          <div class="hidden sm:block"><a href="${siteHref()}" class="${btn("ghost", "sm")}">${icon("arrowLeft", "size-4 rtl:-scale-x-100")}${t("Retour au site")}</a></div>
           ${langSwitch({ cls: "shrink-0" })}
           ${themeToggle()}
         </div>

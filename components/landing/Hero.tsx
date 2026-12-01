@@ -1,7 +1,6 @@
-import { transactions } from "@/data/landing";
+import { formatDA, transactions, type Lang, type LandingText } from "@/data/landing";
 import IncomeCard from "./IncomeCard";
 import TransactionRow from "./TransactionRow";
-import { BRAND_NAME } from "../../lib/brand";
 
 // Chaînes équivalentes à btn() de web/src/ui.js (§7).
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
@@ -18,25 +17,29 @@ const avatars = [
   ["SL", "bg-avatar-4"],
 ] as const;
 
-export default function Hero() {
+export default function Hero({ lang, t }: { lang: Lang; t: LandingText }) {
+  const { hero } = t;
+  const [before, highlight, after] = hero.h1;
+  const [withdrawBefore, withdrawAfter = ""] = hero.withdraw.split("{amount}");
   return (
     <section className="relative isolate overflow-hidden">
       <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:px-8 lg:pb-28 lg:pt-20">
         <div>
           <h1 className="text-h1 text-fg [word-spacing:0.05em] sm:text-display">
-            {/* Plus Jakarta Sans n'a pas de crénage « s. » : le point est rapproché pour ne pas sembler détaché. */}
-            Transformez vos clips en <span className="text-brand-fg">revenus<span className="-ml-[0.08em]">.</span></span>
+            {/* Plus Jakarta Sans n'a pas de crénage « s. » : le point est rapproché pour ne pas sembler détaché (sauf en arabe). */}
+            {before}
+            <span className="text-brand-fg">
+              {highlight}
+              <span className={lang === "ar" ? undefined : "-ms-[0.08em]"}>{after}</span>
+            </span>
           </h1>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-fg-muted">
-            {BRAND_NAME} met en relation les marques et les créateurs de vidéos courtes. Choisissez une campagne, publiez vos clips et
-            suivez vos gains depuis un seul tableau de bord.
-          </p>
+          <p className="mt-5 max-w-xl text-lg leading-8 text-fg-muted">{hero.lead}</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <a href="/espace#/inscription" className={`${BTN} ${LG} ${PRIMARY}`}>
-              Devenir clipper
+              {hero.clipper}
             </a>
             <a href="/espace#/inscription-agence" className={`${BTN} ${LG} ${SECONDARY}`}>
-              Lancer une campagne
+              {hero.brand}
             </a>
           </div>
           <div className="mt-8 flex items-center gap-3">
@@ -49,7 +52,9 @@ export default function Hero() {
             </div>
             <p className="text-small text-fg-muted">
               {/* Le nombre d'inscrits figure déjà dans la bande de chiffres juste dessous (§9.5 : un chiffre clé, une fois). */}
-              <strong className="font-semibold text-fg">Inscription gratuite</strong> · retrait dès <span className="whitespace-nowrap tabular-nums">2&nbsp;000&nbsp;DA</span>
+              <strong className="font-semibold text-fg">{hero.free}</strong> · {withdrawBefore}
+              <span className="whitespace-nowrap tabular-nums">{formatDA(2000)}</span>
+              {withdrawAfter}
             </p>
           </div>
         </div>
@@ -66,21 +71,21 @@ export default function Hero() {
               <span className="size-2.5 rounded-full bg-line-strong" aria-hidden="true" />
               <span className="size-2.5 rounded-full bg-line-strong" aria-hidden="true" />
               <span className="size-2.5 rounded-full bg-line-strong" aria-hidden="true" />
-              <span className="ml-2 truncate text-micro text-fg-subtle">Espace clipper</span>
-              <span className="ml-auto inline-flex h-6 shrink-0 items-center rounded-badge border border-idle-border bg-idle-bg px-2 text-xs font-medium text-idle-fg">
-                Exemple
+              <span className="ms-2 truncate text-micro text-fg-subtle">{hero.mock}</span>
+              <span className="ms-auto inline-flex h-6 shrink-0 items-center rounded-badge border border-idle-border bg-idle-bg px-2 text-xs font-medium text-idle-fg">
+                {hero.example}
               </span>
             </div>
             <div className="grid gap-3">
-              <IncomeCard />
+              <IncomeCard t={t.income} />
               <div className="rounded-card border border-line bg-surface p-2 shadow-card">
-                {transactions.slice(0, 2).map((t) => (
-                  <TransactionRow key={t.date + t.time} t={t} />
+                {transactions.slice(0, 2).map((x, i) => (
+                  <TransactionRow key={x.id} x={x} date={t.tx.dates[i]} label={t.tx.label} status={t.tx.status[x.status]} />
                 ))}
               </div>
             </div>
           </div>
-          <div className="absolute -bottom-8 left-6 hidden items-center gap-3 rounded-control border border-line bg-surface-raised px-3.5 py-2.5 shadow-popover md:flex">
+          <div className="absolute -bottom-8 start-6 hidden items-center gap-3 rounded-control border border-line bg-surface-raised px-3.5 py-2.5 shadow-popover md:flex">
             <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-fg" aria-hidden="true">
               <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
@@ -88,8 +93,11 @@ export default function Hero() {
               </svg>
             </span>
             <div>
-              <p className="text-xs text-fg-subtle">Vues cette semaine</p>
-              <p className="text-sm font-semibold tabular-nums text-fg">+248&nbsp;300</p>
+              <p className="text-xs text-fg-subtle">{hero.weekViews}</p>
+              {/* Nombre signé isolé de gauche à droite : en arabe, le « + » reste devant le nombre. */}
+              <p className="text-sm font-semibold tabular-nums text-fg">
+                <span dir="ltr">{hero.weekValue}</span>
+              </p>
             </div>
           </div>
         </div>

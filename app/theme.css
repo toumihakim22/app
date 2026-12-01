@@ -183,6 +183,16 @@
   ::placeholder { color: var(--color-fg-subtle); opacity: 1; }
   :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   table, .num { font-variant-numeric: tabular-nums; }
+  /* Arabe (accueil /ar et application) : Geist et Plus Jakarta Sans n'ont pas l'alphabet arabe ; les lettres latines et les chiffres gardent
+     Geist, l'arabe passe à une police arabe du système (Noto Sans Arabic, Segoe UI, Tahoma, Geeza Pro). */
+  html:lang(ar) {
+    --font-sans: "Geist Variable", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
+    --font-display: "Plus Jakarta Sans Variable", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
+  }
+  /* L'arabe est une écriture liée : l'interlettrage des titres (resserré) et des petites capitales (espacé) casserait les
+     liaisons entre les lettres. Il est neutralisé en arabe, sauf dans les îlots de gauche à droite (codes, références,
+     emails, graphiques), qui gardent leur rendu. !important : l'emporte sur les utilitaires tracking-* et text-*. */
+  html:lang(ar) body :not(.font-mono, [dir="ltr"], [dir="ltr"] *) { letter-spacing: normal !important; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after {

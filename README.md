@@ -2,7 +2,7 @@
 
 Plateforme de clipping payé à la vue pour le marché algérien. Les agences financent des campagnes, les clippers publient des clips sur leurs propres comptes et sont payés selon les vues validées.
 
-- **Accueil** (`/`) : page publique en Next.js et React.
+- **Accueil** (`/`, `/en`, `/ar`) : page publique en Next.js et React, en français, anglais et arabe (`data/landing.ts`).
 - **Application** (`/espace`) : connexion par email et mot de passe (inscription avec code par email) ou avec Google, Apple ou Discord, espaces Clipper, Agence et Administration, en français, anglais ou arabe, thème clair, sombre ou celui du système. C'est une page unique en JavaScript générée par `web/build.mjs` dans `public/espace.html`.
 - **API** (`/api/...`) : routes Next.js avec base PostgreSQL (Drizzle ORM), comptes, sessions, images et règles de paiement.
 
@@ -51,7 +51,7 @@ En local, le relevé automatique des vues se lance à la main (`npm run cron:vie
 | `EMAIL_FROM` | Expéditeur des emails, `Nom <adresse@domaine>` ou `adresse@domaine`, sur un domaine vérifié chez Resend (par exemple `ClipBoost <no-reply@clipboost.dz>`). **Obligatoire en production.** |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Compte administrateur créé par `npm run db:seed` (10 caractères minimum). |
 | `PGLITE_DIR` | Dossier de la base embarquée en développement (par défaut `.data/pglite`). |
-| `APP_URL` | Adresse publique du site en https, sans `/` final (par exemple `https://clipboost.dz`). Sert aux adresses de retour de Google, Apple et Discord ; à défaut, l'origine de la requête est utilisée (à éviter derrière un proxy). |
+| `APP_URL` | Adresse publique du site en https, sans `/` final (par exemple `https://clipboost.dz`). Sert aux adresses de retour de Google, Apple et Discord ; à défaut, l'origine de la requête est utilisée (à éviter derrière un proxy). Sert aussi, au moment du build, aux adresses complètes des trois versions de l'accueil (`/`, `/en`, `/ar`) annoncées aux moteurs de recherche (balises `canonical` et `hreflang`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion avec Google (facultatif). |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Connexion avec Discord (facultatif). |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Connexion avec Apple (facultatif) : Services ID, identifiant d'équipe, identifiant et contenu de la clé privée `.p8` (les retours à la ligne peuvent être écrits `\n`). |
@@ -454,7 +454,7 @@ Le nom affiché partout (accueil, application, PDF, emails, version autonome) vi
 
 ```
 brand.json           nom de la plateforme (voir « Nom de la plateforme »)
-app/                 accueil (React) et routes API
+app/                 accueil (React, app/[lang] : /, /en, /ar) et routes API
 components/landing/  sections de la page d'accueil
 lib/server/          base de données, authentification, règles et services
 lib/security-headers.ts  en-têtes de sécurité de toutes les réponses (lus par next.config.ts)

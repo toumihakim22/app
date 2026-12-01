@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { steps } from "@/data/landing";
+import type { LandingText } from "@/data/landing";
 import SectionTitle from "./SectionTitle";
 
-// Icônes au trait (mêmes tracés que icons de web/src/ui.js), choisies par index : le champ `icon` de steps n'est plus lu.
+// Icônes au trait (mêmes tracés que icons de web/src/ui.js), choisies par index.
 const stepIcons: ReactNode[] = [
   <>
     <circle cx="12" cy="12" r="8" />
@@ -20,24 +20,21 @@ const stepIcons: ReactNode[] = [
   </>,
 ];
 
-export default function HowItWorks() {
+export default function HowItWorks({ t }: { t: LandingText }) {
+  const { how } = t;
   return (
     <section id="comment-ca-marche" className="scroll-mt-20 bg-surface py-20 lg:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <SectionTitle
-          eyebrow="Comment ça marche"
-          title="Trois étapes pour être payé à la vue"
-          text={"Pas de négociation, pas d'attente : les règles de chaque campagne sont visibles dès le départ."}
-        />
+        <SectionTitle eyebrow={how.eyebrow} title={how.title} text={how.text} />
         <ol className="mt-12 grid gap-4 lg:mt-14 lg:grid-cols-3">
-          {steps.map((s, i) => (
+          {how.steps.map((s, i) => (
             <li
               key={s.title}
-              className="relative rounded-card border border-line bg-surface p-6 shadow-card lg:after:absolute lg:after:-right-4 lg:after:top-10 lg:after:h-px lg:after:w-4 lg:after:bg-line-strong lg:last:after:hidden"
+              className="relative rounded-card border border-line bg-surface p-6 shadow-card lg:after:absolute lg:after:-end-4 lg:after:top-10 lg:after:h-px lg:after:w-4 lg:after:bg-line-strong lg:last:after:hidden"
             >
               <div className="flex items-center justify-between">
                 <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-small font-semibold tabular-nums text-brand-fg">
-                  <span className="sr-only">Étape </span>
+                  <span className="sr-only">{how.step} </span>
                   {i + 1}
                 </span>
                 <svg viewBox="0 0 24 24" className="size-5 text-fg-subtle" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
