@@ -953,9 +953,6 @@ Object.assign(I18N.ar, {
   "Par": "بواسطة",
   "Aucun mouvement": "لا حركات",
   "Aucun mouvement d'argent sur cette période avec ces filtres.": "لا حركات مالية في هذه الفترة بهذه المرشّحات.",
-  "{first} à {last} sur {total}": "{first} إلى {last} من {total}",
-  "Précédents": "السابقة",
-  "Suivants": "التالية",
   "mouvements": { zero: "حركة", one: "حركة", two: "حركتان", few: "حركات", many: "حركة", other: "حركة" },
   // Écriture de l'équipe (frais d'un prestataire de paiement, correction du crédit d'une agence)
   "Enregistrée au registre avec votre nom, jamais modifiée ni effacée : une erreur se corrige par une écriture inverse.": "يُسجَّل في السجل باسمك، ولا يُعدَّل ولا يُحذف أبدًا: يُصحَّح الخطأ بقيد معاكس.",

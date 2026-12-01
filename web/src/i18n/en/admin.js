@@ -952,9 +952,6 @@ Object.assign(I18N.en, {
   "Par": "By",
   "Aucun mouvement": "No movements",
   "Aucun mouvement d'argent sur cette période avec ces filtres.": "No money movements in this period with these filters.",
-  "{first} à {last} sur {total}": "{first} to {last} of {total}",
-  "Précédents": "Previous",
-  "Suivants": "Next",
   "mouvements": { one: "movement", other: "movements" },
   // Écriture de l'équipe (frais d'un prestataire de paiement, correction du crédit d'une agence)
   "Enregistrée au registre avec votre nom, jamais modifiée ni effacée : une erreur se corrige par une écriture inverse.": "Recorded in the ledger with your name, never edited or deleted: a mistake is fixed with an opposite entry.",

@@ -236,7 +236,7 @@ function aModeration() {
   const appealList = [...admAppeals()].sort((a, b) => done(a) - done(b)
     || (f.modSort === "risk" ? riskOf(b) - riskOf(a) : 0)
     || (done(a) ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
-  const appealsBody = appealList.length ? admAppealTable(appealList)
+  const appealsBody = appealList.length ? admPaged(appealList, `adm-appeals:${f.modSort}`, admAppealTable)
     : emptyState("flag", t("Aucun recours"), t("Les contestations des clippers sur un clip refusé apparaîtront ici."));
   const empty = f.modStatus === "En attente"
     ? emptyState("check", t("Tout est à jour"), t("Aucun clip en attente de modération."))
@@ -247,5 +247,5 @@ function aModeration() {
     ${db.tracking ? `<div class="mt-4">${admTrackingCard()}</div>` : ""}
     ${admToolbar(`<div class="min-w-0">${segmented("adm-mod-status", f.modStatus, [["En attente", t("En attente"), n("En attente")], ["Validée", t("Validées"), n("Validée")], ["Refusée", t("Refusées"), n("Refusée")], ["Recours", t("Recours"), pendingAppeals], ["Toutes", t("Toutes"), all.length]], t("Statut"), { scroll: true })}</div>`,
       `<div class="shrink-0">${segmented("adm-mod-sort", f.modSort === "risk" ? "risk" : "recent", [["recent", t("Plus récents")], ["risk", t("Risque le plus élevé")]], t("Trier les clips"))}</div>`)}
-    <div class="mt-4">${appealTab ? appealsBody : list.length ? admPubTable(publicationsTable(list, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags })) : empty}</div>`;
+    <div class="mt-4">${appealTab ? appealsBody : list.length ? admPaged(list, `adm-mod:${f.modStatus}:${f.modSort}`, (items) => admPubTable(publicationsTable(items, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags }))) : empty}</div>`;
 }

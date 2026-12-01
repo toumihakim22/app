@@ -388,3 +388,11 @@ Object.assign(I18N.en, {
   "Formats": "Formats",
   "{n} min": "{n} min",
 });
+
+// Pagination des longues listes (paged, web/src/ui.js) : barre de pages sous une liste de plus de 50 éléments.
+Object.assign(I18N.en, {
+  "Pages de la liste": "List pages",
+  "{first} à {last} sur {total}": "{first} to {last} of {total}",
+  "Précédents": "Previous",
+  "Suivants": "Next",
+});

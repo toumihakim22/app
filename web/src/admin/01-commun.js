@@ -108,6 +108,9 @@ const admTable = (bp, head, trs, lis) => `<div class="${ADM_WRAP}">
 // Les liens sont reconnus à leur adresse, jamais à leur texte (traduit) ni à l'ordre de leurs attributs : tous les
 // attributs sont gardés sauf href ; le titre du clip se tronque dans un span intérieur.
 const admDecode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+// Longue liste de l'administration, par pages (paged, web/src/ui.js) : draw(éléments de la page) dessine la liste, suivie
+// de sa barre de pages.
+const admPaged = (list, key, draw) => { const pg = paged(list, key); return `${draw(pg.items)}${pg.pager}`; };
 const admPubTable = (html, bp = "pub") => html
   .replace(`class="${TBL.wrap}"`, `class="${ADM_WRAP}"`)
   .replace(`class="${TBL.table}"`, `class="${ADM_BP[bp][0]}"`)

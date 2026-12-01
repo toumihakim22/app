@@ -56,7 +56,8 @@ function aUtilisateurs() {
   const requests = admPendingBadges();
   const nameLine = (u, cls) => `<div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}</div>`;
 
-  const rows = list.map((u) => {
+  const pg = paged(list, `adm-users:${f.userRole}:${f.userStatus}:${q}`);
+  const rows = pg.items.map((u) => {
     const money_ = u.role === "admin" ? admDash : `${money(admBalance(u))}<span class="${TBL.tdSub} font-normal">${admBalanceLabel(u)}</span>`;
     return {
       tr: `<tr data-row="${u.id}" class="${TBL.tr}">
@@ -85,7 +86,7 @@ function aUtilisateurs() {
     ${admToolbar(`<div class="flex min-w-0 gap-2 xl:contents">${searchInput("adm-user-q", f.userQ, t("Nom, email, pays"), t("Rechercher un utilisateur"), "min-w-0 flex-1 xl:max-w-xs")}${select("adm-user-status", f.userStatus, [["Tous", t("Tous statuts")], ...statuses.slice(1)], { label: t("Statut"), cls: "w-36 shrink-0 sm:hidden" })}</div>`,
       `<div class="flex min-w-0 items-center gap-2">${segmented("adm-user-role", f.userRole, roles, t("Rôle"), { scroll: true })}<span class="hidden sm:contents">${segmented("adm-user-status", f.userStatus, statuses, t("Statut"))}</span></div>`)}
     ${admCountLine(list.length, db.users.length, "compte", "comptes")}
-    <div class="mt-3">${list.length ? table
+    <div class="mt-3">${list.length ? `${table}${pg.pager}`
       : emptyState("search", t("Aucun utilisateur ne correspond"), t("Essayez un autre nom, un autre rôle ou effacez les filtres."), `<button type="button" data-action="adm-user-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)}</div>`;
 }
 
@@ -128,7 +129,8 @@ function admVerifCard(u) {
 
 // Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence) : une demande en cours mène à
 // Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération (texte du serveur) traduit par tServer.
-function admTxList(list) {
+function admTxList(all, key) {
+  const pg = paged(all, key), list = pg.items;
   return `<ul class="divide-y divide-line overflow-hidden ${CARD}">${list.map((tx) => {
     const card_ = tx.type === "recharge" ? admCardOf(tx) : null, out = tx.type === "retrait";
     const how = !card_ && !out ? admMethod(tx.method) : "";
@@ -141,7 +143,7 @@ function admTxList(list) {
         ${tx.status === "En cours" ? (admOnlinePay(tx) ? admOnlineWaiting() : `<a href="#/admin/retraits/${encodeURIComponent(tx.id)}" class="${btn("link", "", "text-xs")}">${t("À traiter")}</a>`) : statusBadge(tx.status)}</div>
       ${txDocBtn(tx, { compact: true })}
     </li>`;
-  }).join("")}</ul>`;
+  }).join("")}</ul>${pg.pager}`;
 }
 
 function aUtilisateur() {
@@ -219,9 +221,9 @@ function aUtilisateur() {
       <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
       <div class="mt-4 max-w-3xl lg:mt-5">${admVerifCard(u)}</div>
       ${sectionHeader(t("Campagnes de l'agence"))}
-      ${camps.length ? admCampTable(camps, { owner: false }) : emptyState("target", t("Aucune campagne"), t("Les campagnes créées par cette agence apparaîtront ici."))}
+      ${camps.length ? admPaged(camps, `adm-user-camps:${u.id}`, (items) => admCampTable(items, { owner: false })) : emptyState("target", t("Aucune campagne"), t("Les campagnes créées par cette agence apparaîtront ici."))}
       ${sectionHeader(t("Recharges de crédit"))}
-      ${txs.length ? admTxList(txs) : emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici."))}`;
+      ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici."))}`;
   }
 
   // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits.
@@ -261,7 +263,7 @@ function aUtilisateur() {
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
-    ${pubs.length ? admPubTable(publicationsTable(pubs, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl") : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
+    ${pubs.length ? admPaged(pubs, `adm-user-clips:${u.id}`, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl")) : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
     ${sectionHeader(t("Retraits"))}
-    ${txs.length ? admTxList(txs) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
+    ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
 }

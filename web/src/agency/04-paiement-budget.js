@@ -87,6 +87,7 @@ function gPaiement() {
 function gBudget() {
   const u = me(), list = myCampaigns(), tot = agTotals(list), pending = agPendingCredit();
   const recharges = myTx().filter((x) => x.type === "recharge");
+  const campPg = paged(list, "ag-budget-camps"), rechPg = paged(recharges, "ag-recharges");
   const stat = (label, value, sub) => `<div class="flex items-start justify-between gap-4 sm:block sm:px-5 sm:first:ps-0 sm:last:pe-0">
       <dt class="text-small font-medium text-fg-muted">${label}</dt>
       <dd class="text-end sm:mt-1.5 sm:text-start">${bigMoney(value)}<span class="mt-0.5 block text-xs text-fg-subtle">${sub}</span></dd></div>`;
@@ -111,25 +112,25 @@ function gBudget() {
   const perCampaign = list.length ? `<div class="${TBL.wrap}">
       <table class="${TBL.table.replace("md:table", "xl:table")}">
         <thead><tr class="${TBL.headRow}"><th scope="col" class="${TBL.th}">${t("Campagne")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Tarif")}</th><th scope="col" class="${TBL.th}">${t("Consommé")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Restant")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}"><span class="sr-only">${t("Action")}</span></th></tr></thead>
-        <tbody>${list.map((c) => `<tr data-row="${c.id}" class="${TBL.tr}">
+        <tbody>${campPg.items.map((c) => `<tr data-row="${c.id}" class="${TBL.tr}">
           <td class="${TBL.td}"><div class="flex min-w-0 items-center gap-3">${coverThumb(c, "sm")}<div class="min-w-0"><p class="max-w-56 truncate font-medium text-fg">${bidi(c.title)}</p><div class="mt-1">${statusBadge(c.status)}</div></div></div></td>
           <td class="${TBL.td} ${TBL.tdNum}">${money(c.rate)}<span class="${TBL.tdSub} font-normal">${t("pour 1 000 vues")}</span></td>
           <td class="${TBL.td}">${c.status === "Refusée" ? `<span class="text-fg-subtle">—</span>` : `<div class="min-w-48 max-w-64">${progress(c.spent, c.budget, { aria: t("Budget consommé de {title}", { title: c.title }) })}</div>`}</td>
           <td class="${TBL.td} ${TBL.tdNum}">${remaining(c)}</td>
           <td class="${TBL.td} ${TBL.tdActions}">${action(c, false)}</td></tr>`).join("")}</tbody>
       </table>
-      <ul class="${TBL.list.replace("md:hidden", "xl:hidden")}">${list.map((c) => `<li data-row="${c.id}" class="${TBL.item}">
+      <ul class="${TBL.list.replace("md:hidden", "xl:hidden")}">${campPg.items.map((c) => `<li data-row="${c.id}" class="${TBL.item}">
         <div class="flex items-start gap-3">${coverThumb(c, "sm")}<div class="min-w-0 flex-1"><p class="line-clamp-2 text-sm font-medium text-fg [overflow-wrap:anywhere]">${bidi(c.title)}</p><p class="truncate text-xs text-fg-subtle">${rate(c.rate)}</p></div>${statusBadge(c.status)}</div>
         ${c.status === "Refusée" ? "" : progress(c.spent, c.budget, { aria: t("Budget consommé de {title}", { title: c.title }) })}
         ${c.status === "Terminée" ? `<p class="text-xs text-fg-subtle">${t("Archivée")}</p>`
           : `${c.status === "Refusée" ? "" : `<div class="flex items-center justify-between text-small"><span class="text-fg-subtle">${t("Restant")}</span><span class="font-medium">${remaining(c)}</span></div>`}<div class="sm:flex sm:justify-end">${action(c, true)}</div>`}
       </li>`).join("")}</ul>
-    </div>` : emptyState("wallet", t("Aucune campagne pour l'instant"), t("Le budget de chaque campagne s'affichera ici dès sa création."), agNewBtn());
+    </div>${campPg.pager}` : emptyState("wallet", t("Aucune campagne pour l'instant"), t("Le budget de chaque campagne s'affichera ici dès sa création."), agNewBtn());
 
   const history = `<div class="${TBL.wrap}">
       <table class="${TBL.table}">
         <thead><tr class="${TBL.headRow}"><th scope="col" class="${TBL.th}">${t("Date")}</th><th scope="col" class="${TBL.th}">${t("Moyen")}</th><th scope="col" class="${TBL.th}">${t("Référence")}</th><th scope="col" class="${TBL.th}">${t("Statut")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Montant")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Facture")}</th></tr></thead>
-        <tbody>${recharges.map((x) => `<tr data-row="${x.id}" class="${TBL.tr}">
+        <tbody>${rechPg.items.map((x) => `<tr data-row="${x.id}" class="${TBL.tr}">
           <td class="${TBL.td} whitespace-nowrap tabular-nums">${date(x.date)}<span class="${TBL.tdSub}" dir="ltr">${esc(x.time || "")}</span></td>
           <td class="${TBL.td}">${agMethod(x)}${agOnline(x) ? `<span class="${TBL.tdSub}">${t("Paiement en ligne")}</span>` : ""}</td>
           <td class="${TBL.td}"><span class="inline-flex items-center gap-1 text-fg">${agRef(x.ref)}${agCopyBtn(x.ref)}</span></td>
@@ -137,13 +138,13 @@ function gBudget() {
           <td class="${TBL.td} ${TBL.tdNum}">${agRechargeAmount(x)}</td>
           <td class="${TBL.td} ${TBL.tdActions}">${txDocBtn(x) || `<span class="text-fg-subtle">—</span>`}</td></tr>`).join("")}</tbody>
       </table>
-      <ul class="${TBL.list}">${recharges.map((x) => `<li data-row="${x.id}" class="flex items-center gap-3 px-4 py-3">
+      <ul class="${TBL.list}">${rechPg.items.map((x) => `<li data-row="${x.id}" class="flex items-center gap-3 px-4 py-3">
         <span class="grid size-8 shrink-0 place-items-center rounded-full ${x.status === "Validé" ? "bg-income-soft text-income" : "bg-muted text-fg-muted"}" aria-hidden="true">${icon(x.method === AG_CARD || agOnline(x) ? "card" : "arrowDownLeft", "size-4")}</span>
         <div class="min-w-0 flex-1"><p class="text-sm font-medium text-fg [overflow-wrap:anywhere]">${agMethod(x)}</p><p class="flex flex-wrap items-center gap-x-1 text-xs text-fg-subtle"><span class="whitespace-nowrap">${date(x.date)} ·</span><span class="inline-flex items-center gap-1">${agRef(x.ref)}${agCopyBtn(x.ref)}</span></p></div>
         <div class="shrink-0 text-end"><p class="text-sm font-medium">${agRechargeAmount(x)}</p>${x.status === "Validé" ? "" : `<div class="mt-1 flex justify-end">${agRechargeStatus(x, true)}</div>`}</div>
         ${txDocBtn(x, { compact: true })}
       </li>`).join("")}</ul>
-    </div>`;
+    </div>${rechPg.pager}`;
 
   return `${pageHeader(t("Budget"), t("Suivez la consommation de vos campagnes et rechargez votre crédit."))}
     ${agOnlineBanner()}

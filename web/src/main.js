@@ -30,6 +30,8 @@ const state = {
   clClips: "recent",
   adm: { userQ: "", userStatus: "Tous", userRole: "Tous les rôles", campQ: "", campStatus: "Toutes", modStatus: "En attente", modSort: "recent", payTab: "retraits", msgFilter: "all" },
   ag: { q: "", status: "Toutes", clipStatus: "Toutes", msgFilter: "all" },
+  // Page affichée de chaque longue liste et filtres de cette page (paged, web/src/ui.js) : { nom: { filters, page } }.
+  pages: {},
   pwdError: "",
   auth: null,
 };
@@ -89,7 +91,8 @@ function onRoute() {
   const page = !!ITEM_PAGES[`${r.area}/${r.view}`], item = page ? "" : r.item;
   state.route = page ? { area: r.area, view: r.view, item: r.item || "" } : { area: r.area, view: r.view }; state.pwdError = "";
   const row = item ? applyRouteItem(r.area, r.view, item) : "";
-  render();
+  pageTarget = row;
+  try { render(); } finally { pageTarget = ""; }
   window.scrollTo(0, 0);
   // L'élément n'est appliqué qu'une fois et une ancienne adresse prend sa nouvelle forme : l'adresse redevient celle de
   // la page (un rechargement ne rouvre pas l'élément, l'historique ne garde pas l'ancienne adresse).
@@ -681,6 +684,23 @@ function shellAction(action, el) {
     case "account-menu": state.menuOpen = !state.menuOpen; state.notifOpen = false; break;
     // Mentions légales, Aide et support : pages à créer.
     case "soon": toast(t("Bientôt disponible"), "info"); return true;
+    // Page suivante ou précédente d'une longue liste (paged) : le haut de la liste revient à l'écran, le focus reste sur
+    // la barre de pages (bouton dans le même sens, sinon l'autre), sans faire défiler la page jusqu'à elle.
+    case "list-page": {
+      const key = el.dataset.key, dir = el.dataset.dir;
+      pageSet(key, el.dataset.value);
+      render();
+      const nav = [...root.querySelectorAll("[data-pager]")].find((x) => x.dataset.pager === key && x.getClientRects().length > 0);
+      if (nav) {
+        // Sous la barre du haut (scroll-padding-top de web/styles.css). Saut immédiat, sans le défilement animé de la page
+        // (scroll-behavior: smooth, app/theme.css) : la liste a changé, l'animer à travers les nouvelles lignes n'apporte rien.
+        const list = nav.previousElementSibling, html = document.documentElement, smooth = html.style.scrollBehavior;
+        if (list) { html.style.scrollBehavior = "auto"; list.scrollIntoView({ block: "start" }); html.style.scrollBehavior = smooth; }
+        const target = nav.querySelector(`[data-dir="${dir}"]:not([disabled])`) || nav.querySelector("button:not([disabled])");
+        if (target) target.focus({ preventScroll: true });
+      }
+      return true;
+    }
     case "read-all": notifsRead(myNotifs(), {}); return true;
     case "read-one": {
       // Avec un lien : le panneau se ferme et la page de l'élément s'ouvre ; la lecture est enregistrée en arrière-plan.
