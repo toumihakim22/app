@@ -25,17 +25,33 @@ function cAccueil() {
     .map((p) => ({ p, c: campaignById(p.campaign), left: clThresholdViews(campaignById(p.campaign)) - p.views }))
     .sort((a, b) => a.left - b.left)[0];
 
-  const onboarding = !u.joinedCampaigns.size
+  // Premiers pas, jusqu'au premier clip soumis : vérifier un compte social (obligatoire : seuls les clips publiés depuis un
+  // compte vérifié sont acceptés), rejoindre une campagne, publier, soumettre le lien. Les étapes faites sont cochées et
+  // le bouton mène à la prochaine.
+  const hasVerified = clVerifiedMap().size > 0, joined = u.joinedCampaigns.size > 0;
+  const steps = [
+    { label: t("Vérifiez un compte social"), done: hasVerified, required: true },
+    { label: t("Rejoignez une campagne"), done: joined },
+    { label: t("Publiez votre clip"), done: false },
+    { label: t("Soumettez le lien pour validation"), done: false },
+  ];
+  const nextStep = !hasVerified ? `<a href="${CL_SOCIAL_HREF}" class="${btn("primary")}">${icon("shield")}${t("Vérifier mon compte")}</a>`
+    : !joined ? `<a href="#/clipper/decouvrir" class="${btn("primary")}">${icon("compass")}${t("Découvrir les campagnes")}</a>`
+    : submitBtn;
+  const onboarding = !pubs.length
     ? `<section class="mt-6 rounded-card border border-brand-line bg-brand-soft p-5 sm:p-6">
         <div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div class="min-w-0"><h2 class="text-section text-fg">${t("Prêt pour votre premier clip ?")}</h2>
-            <ol class="mt-3 grid gap-3 sm:grid-cols-3 sm:gap-6">${[t("Rejoignez une campagne"), t("Publiez votre clip"), t("Soumettez le lien pour validation")].map((s, i) =>
-              `<li class="flex items-center gap-2.5 text-small text-fg-muted"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-brand">${i + 1}</span>${s}</li>`).join("")}</ol></div>
-          <a href="#/clipper/decouvrir" class="${btn("primary")}">${icon("compass")}${t("Découvrir les campagnes")}</a></div></section>`
+            <ol class="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-x-6 xl:grid-cols-4">${steps.map((s, i) =>
+              `<li class="flex items-start gap-2.5 text-small ${s.done ? "text-fg-subtle" : "text-fg-muted"}">${s.done
+                ? `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-income-soft text-income">${icon("check", "size-3.5")}</span>`
+                : `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-brand">${i + 1}</span>`}
+                <span class="min-w-0 pt-0.5">${s.label}${s.done ? `<span class="sr-only"> ${t("(fait)")}</span>` : ""}${s.required && !s.done ? `<span class="block text-xs font-medium text-brand-fg">${t("Obligatoire")}</span>` : ""}</span></li>`).join("")}</ol></div>
+          <div class="shrink-0">${nextStep}</div></div></section>`
     : "";
 
-  // Aucun compte social vérifié : une alerte discrète, les clips n'étant acceptés que depuis un compte vérifié.
-  const socialAlert = clVerifiedMap().size ? ""
+  // Clips déjà soumis mais plus aucun compte vérifié : une alerte discrète (les premiers pas en font l'étape 1).
+  const socialAlert = !pubs.length || hasVerified ? ""
     : `<div class="mt-6">${alertBox("info", `${t("Vérifiez au moins un compte social : seuls les clips publiés depuis un compte vérifié sont acceptés.")} ${clSocialLink(t("Vérifier mes comptes"))}`)}</div>`;
 
   const ops = myTx().slice(0, 4);
