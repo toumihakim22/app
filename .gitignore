@@ -7,6 +7,8 @@ out
 next-env.d.ts
 web/dist/
 public/espace.html
+# Dictionnaires anglais et arabe de /espace, écrits par web/build.mjs (chargés à la demande).
+public/i18n/
 # Polices copiées depuis node_modules par web/build.mjs (app/theme.css).
 public/fonts/
 *.tsbuildinfo

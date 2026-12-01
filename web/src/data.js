@@ -103,6 +103,7 @@ async function refresh() {
     Object.assign(db.settings, s.public.settings);
     db.oauth = s.public.oauth || [];
     state.session = null;
+    await langReady();
     return;
   }
   s.me.favorites = new Set(s.me.favorites);
@@ -113,6 +114,8 @@ async function refresh() {
   db = s;
   state.session = s.me.id;
   adoptAccountLang(s.me.locale);
+  // Dictionnaire de la langue affichée chargé avant l'affichage (web/src/i18n.js).
+  await langReady();
   // Compte ouvert (inscription faite, ou retour de Google, Apple, Discord) : le code de parrainage gardé ne sert plus.
   authForgetReferral();
 }

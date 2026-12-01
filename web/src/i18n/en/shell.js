@@ -396,3 +396,8 @@ Object.assign(I18N.en, {
   "Précédents": "Previous",
   "Suivants": "Next",
 });
+
+// Changement de langue impossible (dictionnaire de la langue non chargé : réseau), web/src/i18n.js.
+Object.assign(I18N.en, {
+  "Langue indisponible pour le moment. Vérifiez votre connexion puis réessayez.": "Language unavailable right now. Check your connection and try again.",
+});

@@ -6,9 +6,10 @@
 // fichier HTML qui s'ouvre sans serveur, voir web/offline/build.mjs. Nécessite `next build` au préalable.
 // Usage : node web/build.mjs --offline [fichier-de-sortie]   (par défaut : web/dist/clipboost-site.html)
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 
@@ -52,14 +53,51 @@ const dictionaries = existsSync(i18nDir)
   ? readdirSync(i18nDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
     .flatMap((lang) => readdirSync(join(i18nDir, lang)).filter((f) => f.endsWith(".js")).sort().map((f) => join("i18n", lang, f)))
   : [];
+
+// /espace : les dictionnaires anglais et arabe (40 % du poids de la page) ne sont pas dans la page. Chaque langue est
+// écrite en un fichier i18n/<langue>.<empreinte>.json à côté de la page (public/i18n/), chargé par l'application la
+// première fois que la langue s'affiche (ensureLang, web/src/i18n.js) : un visiteur en français ne les télécharge pas.
+// Les dictionnaires sont exécutés à part (vm) : Object.assign(I18N.<langue>, { … }) et I18N_RX.<langue>.push([motif,
+// texte]) ; les motifs passent en [source, drapeaux, texte]. Le nom change avec le contenu : le navigateur le garde en
+// cache sans le redemander (next.config.ts). La version autonome garde les dictionnaires dans la page (un seul fichier).
+function writeDictionaries(target) {
+  const sandbox = vm.createContext({ I18N: {}, I18N_RX: {} });
+  for (const f of dictionaries) {
+    const lang = f.split(/[\\/]/)[1];
+    vm.runInContext(`I18N.${lang} ??= {}; I18N_RX.${lang} ??= [];`, sandbox);
+    vm.runInContext(readFileSync(join(dir, "src", f), "utf8"), sandbox, { filename: join("web", "src", f) });
+  }
+  mkdirSync(target, { recursive: true });
+  for (const old of readdirSync(target)) if (/^[a-z]{2}\.[0-9a-f]{10}\.json$/.test(old)) rmSync(join(target, old));
+  const urls = {};
+  for (const lang of Object.keys(sandbox.I18N).sort()) {
+    const dict = sandbox.I18N[lang], rx = sandbox.I18N_RX[lang];
+    for (const [key, value] of Object.entries(dict)) {
+      const plural = value && typeof value === "object" && Object.values(value).every((v) => typeof v === "string");
+      if (typeof value !== "string" && !plural) throw new Error(`Dictionnaire ${lang} : « ${key} » n'est ni un texte ni un pluriel.`);
+    }
+    const rows = rx.map((row) => {
+      if (!Array.isArray(row) || row.length !== 2 || Object.prototype.toString.call(row[0]) !== "[object RegExp]" || typeof row[1] !== "string") {
+        throw new Error(`Dictionnaire ${lang} : I18N_RX attend des paires [motif, texte] (${String(row).slice(0, 80)}).`);
+      }
+      return [row[0].source, row[0].flags, row[1]];
+    });
+    const data = JSON.stringify({ dict, rx: rows });
+    const name = `${lang}.${createHash("sha256").update(data).digest("hex").slice(0, 10)}.json`;
+    writeFileSync(join(target, name), data);
+    urls[lang] = `/i18n/${name}`;
+  }
+  return urls;
+}
 // Nom de la plateforme (brand.json, voir lib/brand.ts) : constante BRAND de l'application, et titre de la page.
 const brand = JSON.parse(readFileSync(join(dir, "..", "brand.json"), "utf8"));
 if (!brand.name?.trim() || !/^[a-z0-9-]+$/.test(brand.slug ?? "")) throw new Error("brand.json : « name » non vide et « slug » en minuscules (lettres, chiffres, tirets) sont obligatoires.");
 // Espaces Clipper, Admin et Agence : un dossier chacun, ses fichiers collés dans l'ordre de leur numéro (01-commun.js…).
 const area = (name) => readdirSync(join(dir, "src", name)).filter((f) => f.endsWith(".js")).sort().map((f) => join(name, f));
-const files = ["i18n.js", ...dictionaries, "data.js", "ui.js", "auth.js", ...area("clipper"), ...area("admin"), ...area("agency"), "main.js"];
+const i18nFiles = offline ? null : writeDictionaries(join(dirname(out), "i18n"));
+const files = ["i18n.js", ...(offline ? dictionaries : []), "data.js", "ui.js", "auth.js", ...area("clipper"), ...area("admin"), ...area("agency"), "main.js"];
 const parts = files.map((f) => `// ---- web/src/${f.replace(/\\/g, "/")} ----\n${readFileSync(join(dir, "src", f), "utf8")}`);
-const js = `${readFileSync(join(dir, "theme.js"), "utf8")}\n(function () {\n"use strict";\nconst BRAND = ${JSON.stringify(brand.name)};\n${parts.join("\n")}\n})();`;
+const js = `${readFileSync(join(dir, "theme.js"), "utf8")}\n(function () {\n"use strict";\nconst BRAND = ${JSON.stringify(brand.name)};\nconst I18N_FILES = ${JSON.stringify(i18nFiles)};\n${parts.join("\n")}\n})();`;
 
 // Politique de contenu de /espace, en plus de celle de l'en-tête (lib/security-headers.ts) : seuls les scripts en ligne de
 // la page, reconnus à leur empreinte sha256, s'exécutent ; un script injecté ou un attribut onclick est bloqué. Le
@@ -73,7 +111,9 @@ function withScriptPolicy(page) {
   return page.replace('<meta charset="utf-8" />', (m) => `${m}\n  ${meta}`);
 }
 
-const template = readFileSync(join(dir, "index.html"), "utf8").replaceAll("%BRAND%", () => esc(brand.name));
+// %I18N_FILES% : dictionnaires de la page (null dans la version autonome) ; le script de <head> fait précharger celui de
+// la langue gardée dans le navigateur, en même temps que la suite de la page.
+const template = readFileSync(join(dir, "index.html"), "utf8").replaceAll("%BRAND%", () => esc(brand.name)).replace("%I18N_FILES%", () => JSON.stringify(i18nFiles));
 const html = offline
   ? await (await import("./offline/build.mjs")).buildOffline({ template, css, js })
   : withScriptPolicy(template

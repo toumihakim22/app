@@ -26,11 +26,14 @@ const nextConfig: NextConfig = {
   // En-têtes de sécurité (Content-Security-Policy, Strict-Transport-Security, Permissions-Policy…) : lib/security-headers.ts.
   // Polices (public/fonts, copiées par web/build.mjs) : gardées une semaine par le navigateur, puis revalidées en
   // arrière-plan. Leurs noms ne changent pas d'une version à l'autre : pas de « immutable ».
+  // Dictionnaires de /espace (public/i18n, écrits par web/build.mjs) : leur nom contient l'empreinte de leur contenu, une
+  // nouvelle version porte un autre nom ; gardés un an sans être redemandés.
   async headers() {
     const fontCache = "public, max-age=604800, stale-while-revalidate=2592000";
     return [
       ...securityHeaders(process.env.NODE_ENV !== "production"),
       { source: "/fonts/:file*", headers: [{ key: "Cache-Control", value: fontCache }] },
+      { source: "/i18n/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
 };

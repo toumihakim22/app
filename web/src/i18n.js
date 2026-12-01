@@ -1,7 +1,8 @@
 // Langue de l'interface : français (langue source), anglais ou arabe (lecture de droite à gauche).
 // t("Texte français") renvoie sa traduction dans la langue choisie (I18N.en, I18N.ar), sinon le texte tel quel.
 // Paramètres : t("Bonjour {name}", { name: esc(u.name) }) ; les valeurs sont insérées telles quelles (HTML déjà échappé).
-// Dictionnaires : web/src/i18n/<langue>/<zone>.js, chacun ajoute ses entrées avec Object.assign(I18N.en, { … }).
+// Dictionnaires : web/src/i18n/<langue>/<zone>.js, chacun ajoute ses entrées avec Object.assign(I18N.en, { … }). Dans
+// /espace, ils sont chargés à la demande (ensureLang) ; la version autonome les contient (I18N_FILES = null).
 // Une entrée peut aussi être un pluriel { one, two, few, many, other } (règles CLDR, voir tPlural).
 // Les valeurs envoyées au serveur (statuts, catégories, moyens de paiement…) restent en français : on ne traduit que l'affichage.
 
@@ -84,9 +85,42 @@ function applyLangAttrs() {
   d.dir = LOCALES[LANG].dir;
 }
 
-// Changement de langue : mémorisé dans le navigateur et sur le compte (si connecté), puis la page est réaffichée.
-function setLang(l, { remember = true } = {}) {
+// Dictionnaire anglais ou arabe de /espace : fichier JSON écrit par web/build.mjs (I18N_FILES[langue]), téléchargé la
+// première fois que la langue s'affiche. ensureLang(l) se résout à true quand il est prêt (français, version autonome :
+// tout de suite), à false s'il n'a pas pu être chargé (réseau) ; la demande suivante réessaie.
+const i18nLoads = {}, i18nLoaded = {};
+const langLoaded = (l) => l === "fr" || !I18N_FILES || !I18N_FILES[l] || !!i18nLoaded[l];
+function ensureLang(l) {
+  if (langLoaded(l)) return Promise.resolve(true);
+  if (!i18nLoads[l]) {
+    i18nLoads[l] = fetch(I18N_FILES[l])
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((d) => {
+        Object.assign(I18N[l], d.dict);
+        for (const [source, flags, text] of d.rx) I18N_RX[l].push([new RegExp(source, flags), text]);
+        i18nLoaded[l] = true;
+        return true;
+      })
+      .catch(() => { delete i18nLoads[l]; return false; });
+  }
+  return i18nLoads[l];
+}
+// Avant d'afficher (démarrage, données rechargées) : la langue choisie est prête ; son dictionnaire introuvable, la
+// visite continue en français (le choix gardé dans le navigateur est réessayé à la visite suivante).
+async function langReady() {
+  if (await ensureLang(LANG)) return;
+  LANG = "fr";
+  applyLangAttrs();
+}
+
+// Changement de langue : mémorisé dans le navigateur et sur le compte (si connecté), puis la page est réaffichée. Langue
+// pas encore chargée : elle s'applique dès que son dictionnaire est arrivé, ou un message d'erreur s'affiche.
+function setLang(l, opts) {
   if (!LOCALES[l]) return;
+  if (langLoaded(l)) return applyLang(l, opts);
+  ensureLang(l).then((ready) => (ready ? applyLang(l, opts) : toast(t("Langue indisponible pour le moment. Vérifiez votre connexion puis réessayez."), "danger")));
+}
+function applyLang(l, { remember = true } = {}) {
   const changed = l !== LANG;
   LANG = l;
   if (remember) { try { localStorage.setItem(LANG_KEY, l); } catch (e) {} }
@@ -112,3 +146,6 @@ document.addEventListener("click", (e) => {
 });
 
 applyLangAttrs();
+// Dictionnaire de la langue gardée dans le navigateur : demandé dès le chargement de la page, en même temps que les
+// données de la session (/api/state, préchargées).
+if (LANG !== "fr") ensureLang(LANG);
