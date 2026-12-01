@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -16,7 +16,7 @@ import { getDb, schema } from "../lib/server/db";
 import { prizeLabel, utcDay, weekBounds, weekKey, weekStart } from "../lib/server/rules";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { recordViews } from "../lib/server/services/clips";
-import { closeWeek, leaderboardState } from "../lib/server/services/leaderboard";
+import { closeWeek, lastReadingsBefore, leaderboardState } from "../lib/server/services/leaderboard";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
 after(tempPglite("clipboost-leaderboard-"));
@@ -96,4 +96,39 @@ test("services : le premier relevé fixe la référence ; les vues d'avant la so
   assert.deepEqual(prize.map((t) => [t.type, t.amount, t.status]), [["gain", DEFAULT_SETTINGS.weeklyPrizes[0], "Validé"]]);
   // Les clips de la semaine écoulée ne gagnent rien cette semaine (aucun relevé depuis) : le direct ne change pas.
   assert.deepEqual(await top(), [["Clip Neuf", 4_800], ["Vieille Vidéo", 400]]);
+});
+
+test("dernier relevé avant une date : mêmes lignes que l'ancienne requête DISTINCT ON, autour des bornes de semaine", async () => {
+  const db = await getDb();
+  // Ancienne lecture (jusqu'à la migration 0021) : tout l'historique des clips validés trié, le premier relevé de chaque clip.
+  const legacy = async (bound: number) => (await db.selectDistinctOn([V.publicationId], { publicationId: V.publicationId, views: V.views, at: V.recordedAt })
+    .from(V).innerJoin(P, eq(P.id, V.publicationId)).where(and(eq(P.status, "Validée"), lt(V.recordedAt, new Date(bound)))).orderBy(V.publicationId, desc(V.recordedAt)))
+    .map((r) => ({ publicationId: r.publicationId, views: r.views, at: r.at.getTime() }));
+  const sorted = <R extends { publicationId: string }>(rows: R[]) => [...rows].sort((a, b) => a.publicationId.localeCompare(b.publicationId));
+
+  // 60 clips (validés, en attente, refusés), relevés pseudo-aléatoires sur cinq semaines (un par jour UTC au plus), dont des
+  // relevés juste avant, à et juste après le début de chaque semaine (lundi 00:00 à Alger, dimanche 23:00 UTC).
+  const clipper = await addUser(db, "clipper"), campaign = await addCampaign(db);
+  let seed = 20261201;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const thisWeek = weekStart(Date.now()), starts = [0, 1, 2, 3, 4].map((k) => thisWeek - k * 7 * DAY);
+  const statuses = ["Validée", "Validée", "Validée", "En attente", "Refusée"] as const;
+  const rows: (typeof V.$inferInsert)[] = [];
+  for (let i = 0; i < 60; i++) {
+    const p = await addPublication(db, clipper.id, campaign.id, { status: statuses[i % statuses.length] });
+    const times = new Set<number>();
+    for (const s of starts) for (const t of [s - 1, s, s + 1, s + 30 * 60_000]) if (random() < 0.3) times.add(t);
+    for (let k = 0; k < 10; k++) times.add(thisWeek - Math.floor(random() * 35 * DAY));
+    const byDay = new Map<string, number>();
+    for (const t of [...times].filter((t) => t < Date.now()).sort((a, b) => a - b)) byDay.set(utcDay(t), t);
+    for (const [day, t] of byDay) rows.push({ publicationId: p.id, day, views: Math.floor(random() * 100_000), recordedAt: new Date(t) });
+  }
+  await db.insert(V).values(rows);
+
+  const bounds = [...starts.flatMap((s) => [s - 1, s, s + 1, s + 7 * DAY]), Date.now(), thisWeek + 30 * DAY, 0];
+  for (const bound of bounds) {
+    const expected = sorted(await legacy(bound));
+    assert.deepEqual(sorted(await lastReadingsBefore(db, bound)), expected, `borne ${new Date(bound).toISOString()}`);
+  }
+  assert.ok((await legacy(Date.now())).length >= 36, "les clips validés relevés sont bien comparés");
 });

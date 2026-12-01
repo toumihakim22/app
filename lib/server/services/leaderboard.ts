@@ -33,13 +33,26 @@ async function rankingOf(db: Tx, start: number, end: number, prizes: number[]) {
   const clips = await db.select({ id: P.id, userId: P.userId, status: P.status, firstViews: P.firstViews }).from(P)
     .where(and(eq(P.status, "Validée"), isNull(P.duplicateOf), inArray(P.ownership, payableOwnershipValues())));
   if (!clips.length) return [];
-  const lastBefore = (bound: number) => db.selectDistinctOn([V.publicationId], { publicationId: V.publicationId, views: V.views, at: V.recordedAt })
-    .from(V).innerJoin(P, eq(P.id, V.publicationId)).where(and(eq(P.status, "Validée"), lt(V.recordedAt, new Date(bound)))).orderBy(V.publicationId, desc(V.recordedAt));
-  const readings = [...(await lastBefore(start)), ...(await lastBefore(end))].map((r) => ({ publicationId: r.publicationId, views: r.views, at: r.at.getTime() }));
+  const readings = [...(await lastReadingsBefore(db, start)), ...(await lastReadingsBefore(db, end))];
   const gains = weekGains(readings, start, end, firstViewsOf(clips));
   const ids = [...new Set(clips.filter((c) => gains.get(c.id)).map((c) => c.userId))];
   const clippers = ids.length ? await db.select({ id: U.id, createdAt: U.createdAt, status: U.status }).from(U).where(and(inArray(U.id, ids), eq(U.role, "clipper"))) : [];
   return weeklyRanking(clips, gains, clippers.map((u) => ({ ...u, createdAt: u.createdAt.getTime() })), prizes);
+}
+
+/**
+ * Dernier relevé de chaque clip « Validée » avant `bound` (au plus un par clip, aucun pour un clip sans relevé avant) :
+ * une lecture de l'index view_snapshots_publication_recorded_idx par clip (migration 0021), au lieu de trier tout
+ * l'historique des relevés, qui grandit chaque jour. Mêmes lignes que l'ancienne requête DISTINCT ON
+ * (tests/leaderboard-db.test.ts).
+ */
+export async function lastReadingsBefore(db: Tx, bound: number) {
+  const last = db.select({ views: V.views, at: V.recordedAt }).from(V)
+    .where(and(eq(V.publicationId, P.id), lt(V.recordedAt, new Date(bound))))
+    .orderBy(desc(V.recordedAt)).limit(1).as("last_reading");
+  const rows = await db.select({ publicationId: P.id, views: last.views, at: last.at }).from(P)
+    .innerJoinLateral(last, sql`true`).where(eq(P.status, "Validée"));
+  return rows.map((r) => ({ publicationId: r.publicationId, views: r.views, at: r.at.getTime() }));
 }
 
 /** Dernière semaine clôturée (bilan de la tâche « weekly »), null avant la première clôture. */

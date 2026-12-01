@@ -253,7 +253,11 @@ export const viewSnapshots = pgTable("view_snapshots", {
   views: integer("views").notNull(),
   likes: integer("likes"),
   recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.publicationId, t.day] }), index("view_snapshots_day_idx").on(t.day)]);
+}, (t) => [
+  primaryKey({ columns: [t.publicationId, t.day] }), index("view_snapshots_day_idx").on(t.day),
+  // Dernier relevé d'un clip avant une date (classement hebdomadaire, services/leaderboard.ts) : une lecture d'index par clip.
+  index("view_snapshots_publication_recorded_idx").on(t.publicationId, t.recordedAt),
+]);
 
 export type AppealStatus = "En attente" | "Acceptée" | "Refusée";
 
