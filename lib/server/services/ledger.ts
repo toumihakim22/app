@@ -9,15 +9,22 @@ import { ledgerOpening, type LedgerMove } from "../ledger";
 const L = schema.ledgerEntries;
 
 /**
- * Enregistre des mouvements dans la transaction de l'opération qui change les soldes : tout ou rien. Un mouvement de 0 DA
- * n'est pas écrit ; un montant négatif est refusé par la base (contrainte), et l'opération avec lui. Une recharge, un gain
- * ou un retrait déjà enregistrés (même transaction, même sorte) sont refusés par l'index unique : jamais comptés deux fois.
+ * Mouvements par requête INSERT : une ouverture du registre sur un long historique en compte des dizaines de milliers,
+ * au-delà de la limite de PostgreSQL (65 535 paramètres, une dizaine par mouvement) et de la pile de Node.js.
+ */
+export const LEDGER_INSERT_BATCH = 1000;
+
+/**
+ * Enregistre des mouvements dans la transaction de l'opération qui change les soldes : tout ou rien (par paquets de
+ * LEDGER_INSERT_BATCH, dans la même transaction). Un mouvement de 0 DA n'est pas écrit ; un montant négatif est refusé par
+ * la base (contrainte), et l'opération avec lui. Une recharge, un gain ou un retrait déjà enregistrés (même transaction,
+ * même sorte) sont refusés par l'index unique : jamais comptés deux fois.
  */
 export async function recordMoves(tx: Tx, moves: LedgerMove[]) {
   const rows = moves.filter((m) => m.amount !== 0).map(({ occurredAt, ...m }) => ({
     id: newId(), ...m, ...(occurredAt !== undefined ? { occurredAt: new Date(occurredAt) } : {}),
   }));
-  if (rows.length) await tx.insert(L).values(rows);
+  for (let i = 0; i < rows.length; i += LEDGER_INSERT_BATCH) await tx.insert(L).values(rows.slice(i, i + LEDGER_INSERT_BATCH));
 }
 
 /**

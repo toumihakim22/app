@@ -6,7 +6,7 @@
 // ou signalés ; l'ouverture du registre sur une base existante ne compte rien deux fois.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../lib/server/db";
 import { campaignAccount, ledgerBalances, rechargeMove, OPENING_CREDIT_NOTE } from "../lib/server/ledger";
 import { commissionOn, endRefund, instantFee, utcDay, weekBounds, weekKey, weekStart } from "../lib/server/rules";
@@ -15,7 +15,7 @@ import { addBudget, setCampaignStatus } from "../lib/server/services/campaigns";
 import { recordViews, reviewClip } from "../lib/server/services/clips";
 import { addManualEntry, exportLedger, financeReport } from "../lib/server/services/finance";
 import { closeWeek } from "../lib/server/services/leaderboard";
-import { openLedger, recordMoves } from "../lib/server/services/ledger";
+import { LEDGER_INSERT_BATCH, openLedger, recordMoves } from "../lib/server/services/ledger";
 import { stateFor } from "../lib/server/services/state";
 import { requestCredit, requestWithdrawal, reviewTransaction } from "../lib/server/services/wallet";
 import { newId, newRef } from "../lib/server/ids";
@@ -219,4 +219,22 @@ test("ouverture du registre sur une base existante : opérations antérieures re
   assert.equal(report.anomalies[0].params.amount, 1000);
   assert.equal(report.indicators.commissions.amount, 900 + commissionOn(1000, 20));
   assert.ok(admin);
+});
+
+test("ouverture du registre sur un long historique : mouvements écrits par paquets, au-delà de ce qu'accepte une requête", async () => {
+  const db = await getDb();
+  // 7 000 recharges validées d'avant le registre : 7 000 mouvements, soit plus de 65 535 paramètres pour une seule requête
+  // INSERT (limite de PostgreSQL) ; écrits par paquets de LEDGER_INSERT_BATCH dans la même transaction.
+  const n = 7_000;
+  assert.ok(n > LEDGER_INSERT_BATCH);
+  const agency = await addUser(db, "agence", { name: "Agence Historique", credit: n * 100 });
+  const rows = Array.from({ length: n }, (_, i) => ({
+    id: newId(), ref: `T-H${String(i).padStart(6, "0")}`, userId: agency.id, type: "recharge" as const, label: "Recharge par virement bancaire",
+    amount: 100, status: "Validé" as const, createdAt: new Date(Date.now() - 40 * DAY + i * 1000),
+  }));
+  for (let i = 0; i < n; i += 1000) await db.insert(T).values(rows.slice(i, i + 1000));
+  assert.equal(await db.transaction((tx) => openLedger(tx)), n);
+  const [moved] = await db.select({ count: sql<string>`count(*)`, sum: sql<string>`sum(${L.amount})` }).from(L).where(and(eq(L.toAccount, `agence:${agency.id}`), eq(L.kind, "recharge")));
+  assert.deepEqual([Number(moved.count), Number(moved.sum)], [n, n * 100], "une recharge, un mouvement ; crédit de l'agence égal au registre");
+  assert.equal(await db.transaction((tx) => openLedger(tx)), 0, "deuxième ouverture : rien de plus");
 });
