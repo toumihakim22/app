@@ -245,9 +245,9 @@ export async function clipHistory(id: string) {
 /**
  * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
  * classement et de parrainage versées (les gains référencés par weekly_awards et referral_rewards), gains versés sur les
- * campagnes de l'équipe (isTeamCampaign).
+ * campagnes de l'équipe (isTeamCampaign). Comparée au registre par le tableau de bord financier (services/finance.ts).
  */
-async function accountingState(db: Db, campaigns: (typeof schema.campaigns.$inferSelect)[], users: UserRow[]) {
+export async function accountingState(db: Db, campaigns: Pick<CampaignRow, "ownerId" | "spent" | "commissionRate">[], users: Pick<UserRow, "id" | "role">[]) {
   const T = schema.transactions, W = schema.weeklyAwards, R = schema.referralRewards;
   const sums = { amount: sql<string>`coalesce(sum(${T.amount}), 0)`, count: sql<string>`count(*)` };
   const tally = (r: { amount: string; count: string } | undefined) => ({ amount: Number(r?.amount ?? 0), count: Number(r?.count ?? 0) });
