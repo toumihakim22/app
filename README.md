@@ -225,11 +225,14 @@ Boutons : « Reçu PDF » sur les retraits versés du Portefeuille (clipper), «
    DATABASE_URL=postgres://… npm run db:migrate
    DATABASE_URL=postgres://… ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run db:seed
    ```
-   À chaque mise à jour, relancez `npm run db:migrate` (migrations SQL de `drizzle/`, appliquées une seule fois). En développement avec la base embarquée, elles s'appliquent au démarrage.
+   `ADMIN_PASSWORD` : un mot de passe long et unique, gardé dans un gestionnaire de mots de passe (les mots de passe de démonstration sont refusés). À chaque mise à jour, relancez `npm run db:migrate` (migrations SQL de `drizzle/`, appliquées une seule fois) avant de déployer le nouveau code. En développement avec la base embarquée, elles s'appliquent au démarrage.
+
+   `DATABASE_URL` d'une base distante : connexion chiffrée (`sslmode=require`, ou l'adresse fournie par l'hébergeur, qui l'inclut). Sur Vercel, l'application peut utiliser l'adresse avec pooler de connexions de l'hébergeur (le code n'emploie que des verrous de transaction, compatibles) ; les migrations et les sauvegardes, l'adresse directe.
 3. Déployer (Vercel ou tout hébergeur Node.js) avec `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `CRON_SECRET`, `ALERT_EMAIL`, `CHARGILY_SECRET_KEY` (et l'adresse du webhook déclarée chez Chargily), les clés des API des plateformes (vérification des comptes sociaux, relevé des vues) et, si besoin, les identifiants Google, Apple et Discord, puis `npm run build` et `npm start`.
-4. Planifier la tâche du relevé des vues toutes les heures (elle ne relève que toutes les 6 heures) : sur Vercel Pro, `vercel.json` s'en charge ; sur Vercel Hobby ou ailleurs, un planificateur externe ou une crontab (voir « Relevé automatique des vues et score de risque »).
-5. Faire surveiller `GET /api/health` par un service de surveillance extérieur (voir « Suivi des erreurs et alertes »).
-6. Activer les sauvegardes de l'hébergeur de la base et planifier `npm run db:backup` vers un stockage privé (voir « Sauvegardes et restauration »).
+4. Planifier la tâche du relevé des vues toutes les heures (elle ne relève que toutes les 6 heures) : sur Vercel Pro, l'offre retenue, `vercel.json` s'en charge ; ailleurs, un planificateur externe ou une crontab (voir « Relevé automatique des vues et score de risque »).
+5. Faire surveiller `GET /api/health` par UptimeRobot (offre gratuite, usage commercial permis) : moniteur de type HTTP(s) sur `https://<domaine>/api/health`, toutes les 5 minutes, alerte par email ; et mettre une adresse d'équipe dans `ALERT_EMAIL` (voir « Suivi des erreurs et alertes »).
+6. Activer les sauvegardes de l'hébergeur de la base, puis la sauvegarde chiffrée de chaque nuit vers Cloudflare R2 : bucket, clés et secrets du dépôt (voir « Sauvegardes et restauration »).
+7. Protéger la branche `main` : Settings → Branches → règle sur `main` qui exige le contrôle « CI » (« Require status checks to pass before merging »), sans contournement (« Do not allow bypassing the above settings »).
 
 ## Images
 
@@ -346,46 +349,23 @@ Deux protections complémentaires :
 
 Une sauvegarde contient des données personnelles et les empreintes des mots de passe : même chiffrée, elle ne va jamais dans le dépôt (public) ni dans les artefacts de GitHub Actions d'un dépôt public, mais dans un stockage privé (bucket S3, R2 ou B2 privé, disque d'un serveur de l'équipe).
 
-**Planification (proposée, pas activée).** Ce dépôt ne lance aucune sauvegarde de la production de lui-même : il faut choisir où les garder. Deux façons :
+**Planification : chaque nuit vers Cloudflare R2.** Le workflow `.github/workflows/sauvegarde.yml` lance `npm run db:backup` chaque nuit (1 h 30 UTC, 2 h 30 à Alger, ou à la demande depuis l'onglet Actions), puis copie le fichier chiffré dans un bucket R2 privé. Tant que ses secrets ne sont pas tous définis, il ne fait rien : le passage le signale et se termine sans erreur. Ses journaux, publics pour un dépôt public, ne montrent ni l'adresse de la base, ni le nom du bucket, ni le volume des données : en cas d'échec, relancez `npm run db:backup` sur votre poste avec la même base pour voir l'erreur. Un échec envoie aussi un email à `ALERT_EMAIL` si `RESEND_API_KEY`, `EMAIL_FROM` et `ALERT_EMAIL` sont parmi les secrets du dépôt.
 
-- une crontab sur un serveur de l'équipe, chaque nuit, suivie d'une copie vers un stockage externe :
-  ```cron
-  30 2 * * * cd /srv/clipboost && DATABASE_URL=… BACKUP_PASSPHRASE=… BACKUP_DIR=/srv/sauvegardes npm run db:backup >> /var/log/clipboost-sauvegardes.log 2>&1
-  ```
-- un workflow GitHub Actions planifié (`.github/workflows/sauvegarde.yml`, à ajouter une fois le stockage choisi), qui envoie le fichier dans un bucket privé, jamais en artefact :
-  ```yaml
-  name: Sauvegarde de la base
-  on:
-    schedule:
-      - cron: "30 2 * * *"
-    workflow_dispatch:
-  permissions:
-    contents: read
-  jobs:
-    sauvegarde:
-      runs-on: ubuntu-24.04
-      timeout-minutes: 30
-      steps:
-        - uses: actions/checkout@v4
-        - uses: actions/setup-node@v4
-          with:
-            node-version: 22
-            cache: npm
-        - run: npm ci
-        - name: Sauvegarde chiffrée
-          env:
-            DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
-            BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
-            BACKUP_DIR: ${{ runner.temp }}/sauvegardes
-          run: npm run db:backup
-        - name: Copie vers le stockage privé (bucket compatible S3)
-          env:
-            AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_BUCKET_KEY_ID }}
-            AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_BUCKET_SECRET }}
-            AWS_DEFAULT_REGION: auto
-          run: aws s3 cp "$RUNNER_TEMP"/sauvegardes/ "s3://${{ secrets.BACKUP_BUCKET }}/" --recursive --endpoint-url "${{ secrets.BACKUP_BUCKET_ENDPOINT }}"
-  ```
-  À adapter avant de l'activer : le serveur PostgreSQL de production doit accepter les connexions des machines de GitHub, la version de `pg_dump` du runner doit être au moins celle du serveur (sinon installer `postgresql-client-<version>` dans une étape) et l'outil `aws` doit être disponible sur le runner. La conservation des anciennes copies se règle alors dans le bucket (règle de cycle de vie).
+Mise en place :
+
+1. Cloudflare → R2 Object Storage → créer un bucket (par exemple `clipboost-sauvegardes`), sans accès public.
+2. Dans ses réglages, une règle de cycle de vie (« Object lifecycle rules ») qui supprime les objets après 30 jours : 30 sauvegardes quotidiennes gardées.
+3. R2 → jetons d'API (« Manage API tokens ») → créer un jeton avec la permission « Object Read & Write » limitée à ce bucket ; notez l'« Access Key ID » et la « Secret Access Key » (affichée une seule fois). L'identifiant du compte (« Account ID ») figure sur la page de R2 et dans l'adresse `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
+4. GitHub → le dépôt → Settings → Secrets and variables → Actions → « New repository secret », un par valeur : `BACKUP_DATABASE_URL` (adresse directe de la base de production, de préférence celle d'un rôle en lecture seule, par exemple membre de `pg_read_all_data`), `BACKUP_PASSPHRASE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, et pour l'alerte `RESEND_API_KEY`, `EMAIL_FROM`, `ALERT_EMAIL`. Onglet « Variables » : `PG_MAJOR`, version majeure du serveur PostgreSQL de production, si elle n'est pas 17 (`pg_dump` doit être au moins de cette version).
+5. Onglet Actions → « Sauvegarde de la base » → « Run workflow » : le passage doit être vert et un fichier `clipboost-AAAAMMJJ-HHMMSSZ.backup` apparaître dans le bucket. Téléchargez-le et vérifiez-le : `BACKUP_PASSPHRASE=… npm run db:restore -- --check <fichier>`.
+
+Dans un dépôt public, GitHub désactive les workflows planifiés après 60 jours sans activité sur le dépôt : la sauvegarde s'arrête alors sans échec, donc sans alerte. Vérifiez chaque mois qu'une sauvegarde de la veille est dans le bucket ; pour réactiver le workflow : onglet Actions → « Sauvegarde de la base » → « Enable workflow ».
+
+La base de production doit accepter les connexions des machines de GitHub : c'est le cas d'une base gérée accessible par mot de passe et SSL ; une liste d'adresses IP autorisées les bloquerait. Sans GitHub, une crontab sur un serveur de l'équipe fait le même travail, suivie d'une copie vers un stockage externe :
+
+```cron
+30 2 * * * cd /srv/clipboost && DATABASE_URL=… BACKUP_PASSPHRASE=… BACKUP_DIR=/srv/sauvegardes npm run db:backup >> /var/log/clipboost-sauvegardes.log 2>&1
+```
 
 **Vérifier une sauvegarde** sans rien restaurer : `BACKUP_PASSPHRASE=… npm run db:restore -- --check <fichier>` (phrase secrète, intégrité du fichier, tables et lignes qu'il contient).
 
@@ -493,11 +473,12 @@ tests/               tests des règles, des routes de l'API (tests/routes/) et d
 - Pages « Mentions légales » et « Aide et support » du menu du compte.
 - Messagerie en direct : un nouveau message s'affiche quand les données sont rechargées (action, changement de page, rechargement) ; pas encore de mise à jour automatique (sondage ou WebSocket) ni de notification par email.
 - Accès de production aux API des plateformes pour la vérification des comptes sociaux, le contrôle de propriété des vidéos et le relevé des vues (examen de l'application par Meta). TikTok : l'API Research, utilisée aujourd'hui pour la bio et les vues, est réservée par TikTok à la recherche non commerciale ; il faut passer à la connexion du clipper avec TikTok Login Kit (Display API), qui permettrait aussi le contrôle automatique de propriété (aujourd'hui fait par l'équipe).
-- Relevé des vues : choisir l'hébergement de la tâche planifiée (Vercel Pro, ou planificateur externe avec Vercel Hobby : voir « Relevé automatique des vues et score de risque ») ; quand des clips sont reportés à chaque relevé (note dans la modération), lire plus de clips par relevé (appels groupés aux API, YouTube lisant plusieurs vidéos par appel), sans quoi chaque clip est relevé moins souvent que toutes les 6 heures.
+- Relevé des vues : passer le projet Vercel sur l'offre Pro, retenue pour la tâche planifiée de `vercel.json` ; quand des clips sont reportés à chaque relevé (note dans la modération), lire plus de clips par relevé (appels groupés aux API, YouTube lisant plusieurs vidéos par appel), sans quoi chaque clip est relevé moins souvent que toutes les 6 heures.
 - Relevé des vues des liens courts (`vm.tiktok.com`, `fb.watch`) : suivre la redirection pour trouver l'identifiant de la vidéo (ces clips sont aujourd'hui comptés en erreur quand la plateforme a ses clés).
 - Pages légales (CGU, confidentialité) validées par un juriste.
-- Sauvegardes : choisir le stockage privé des sauvegardes chiffrées et activer leur planification (crontab ou workflow proposé dans « Sauvegardes et restauration »), activer les sauvegardes de l'hébergeur de la base, puis faire un premier exercice de restauration avec une vraie sauvegarde de production.
-- Surveillance : créer le contrôle de `GET /api/health` chez un service de surveillance extérieur et définir `ALERT_EMAIL`.
+- Sauvegardes : créer le bucket R2 privé, sa règle de cycle de vie et son jeton, définir les secrets du workflow « Sauvegarde de la base » (voir « Sauvegardes et restauration »), activer les sauvegardes de l'hébergeur de la base, puis faire un premier exercice de restauration avec une vraie sauvegarde de production.
+- Surveillance : créer le moniteur UptimeRobot de `GET /api/health` (toutes les 5 minutes) et définir `ALERT_EMAIL`.
+- Protection de la branche `main` : exiger le contrôle « CI », sans contournement (voir « Mettre en ligne »).
 - Passage à Next.js 16 (version majeure, à préparer) : Next.js est figé en 15.5.29, qui corrige ses failles connues, mais embarque PostCSS 8.4.31, signalé par `npm audit` pour des CSS non fiables ; sans effet ici, où seul le CSS du projet est traité, à la construction. Les autres alertes de `npm audit` viennent d'outils de développement (`drizzle-kit` et son ancien `esbuild`), absents du serveur en production.
 - Parrainage : contrôles anti-abus plus fins (même appareil ou même adresse IP à l'inscription, comptes de retrait proches, téléphone ou identité vérifiés par un service externe) ; aujourd'hui, une suspension, le même compte de retrait, la même boîte mail ou des clips validés à risque élevé privent de la prime, mais deux comptes d'une même personne avec deux boîtes mail et deux comptes de retrait différents ne sont pas reconnus.
 - Académie : vidéos hébergées par ClipBoost (aujourd'hui un lien vers YouTube, TikTok…), suivi des leçons lues par chaque clipper.

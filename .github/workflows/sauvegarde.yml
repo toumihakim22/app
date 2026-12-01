@@ -1,0 +1,123 @@
+# Sauvegarde chiffrée de la base de production, chaque nuit, vers un bucket privé Cloudflare R2 (README, « Sauvegardes et
+# restauration »). Tant que les secrets du dépôt ne sont pas tous définis, rien n'est fait : le passage le signale et se
+# termine sans erreur. Les journaux d'un dépôt public sont publics : ils ne montrent ni l'adresse de la base, ni le nom du
+# bucket, ni le volume des données (les journaux des outils restent sur la machine, effacée après le passage).
+name: Sauvegarde de la base
+
+on:
+  schedule:
+    - cron: "30 1 * * *" # 1 h 30 UTC, 2 h 30 à Alger
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    name: Sauvegarde chiffrée vers R2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Base de production : adresse directe (pas celle d'un pooler de connexions), de préférence d'un rôle en lecture seule.
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      # Facultatifs : email d'alerte si une sauvegarde échoue (mêmes valeurs que sur le serveur).
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+    steps:
+      - name: Configuration
+        id: config
+        run: |
+          missing=""
+          for name in BACKUP_DATABASE_URL BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Sauvegarde non configurée : rien n'a été fait. Secrets du dépôt manquants :$missing (voir le README)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.config.outputs.ready == 'true'
+        run: npm ci --no-audit --no-fund
+
+      # pg_dump doit être d'une version au moins égale à celle du serveur : PG_MAJOR (variable du dépôt) donne la version
+      # majeure du serveur de production, 17 par défaut.
+      - name: Outils de PostgreSQL
+        if: steps.config.outputs.ready == 'true'
+        env:
+          PG_MAJOR: ${{ vars.PG_MAJOR || '17' }}
+        run: |
+          # Le script du dépôt officiel de PostgreSQL (PGDG) met aussi à jour la liste des paquets.
+          if apt-cache show "postgresql-client-$PG_MAJOR" > /dev/null 2>&1; then
+            sudo apt-get update -qq > /dev/null
+          else
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          fi
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR" > /dev/null
+          echo "PG_BIN=/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_ENV"
+          "/usr/lib/postgresql/$PG_MAJOR/bin/pg_dump" --version
+
+      - name: Sauvegarde chiffrée
+        if: steps.config.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_DIR: ${{ runner.temp }}/sauvegardes
+          BACKUP_KEEP: "1"
+        run: |
+          if npm run --silent db:backup > "$RUNNER_TEMP/sauvegarde.log" 2>&1; then
+            echo "Sauvegarde chiffrée écrite."
+          else
+            echo "::error::La sauvegarde a échoué. Son journal n'est pas affiché (journaux publics) : lancez npm run db:backup sur votre poste avec la même base pour voir l'erreur."
+            exit 1
+          fi
+
+      - name: Copie vers le bucket R2 privé
+        if: steps.config.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 ne demande pas les sommes de contrôle ajoutées par défaut par les versions récentes de l'outil aws.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          file=$(ls "$RUNNER_TEMP"/sauvegardes/*.backup)
+          if aws s3 cp "$file" "s3://$R2_BUCKET/$(basename "$file")" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors > "$RUNNER_TEMP/copie.log" 2>&1; then
+            echo "Copie envoyée dans le bucket."
+          else
+            echo "::error::La copie vers R2 a échoué (journal non affiché). Vérifiez le nom du bucket, l'identifiant du compte Cloudflare et les droits de la clé (lecture et écriture sur ce bucket)."
+            exit 1
+          fi
+
+      - name: Alerte par email
+        if: failure() && steps.config.outputs.ready == 'true' && env.RESEND_API_KEY != '' && env.EMAIL_FROM != '' && env.ALERT_EMAIL != ''
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg from "$EMAIL_FROM" --arg to "$ALERT_EMAIL" --arg url "$RUN_URL" '{
+            from: $from,
+            to: ($to | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))),
+            subject: "Sauvegarde de la base en échec",
+            text: ("La sauvegarde chiffrée de cette nuit a échoué : la base n'a pas été copiée vers R2.\n\nPassage : " + $url)
+          }' > "$RUNNER_TEMP/alerte.json"
+          status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 -X POST https://api.resend.com/emails \
+            -H "Authorization: Bearer $RESEND_API_KEY" -H "Content-Type: application/json" --data @"$RUNNER_TEMP/alerte.json")
+          echo "Alerte envoyée (réponse de Resend : $status)."
