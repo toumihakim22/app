@@ -64,8 +64,10 @@ function parseRoute() {
 
 // Pages dont le 3e segment est l'objet de la page (gardé dans l'adresse, rechargement possible) : la valeur est l'entrée
 // de navigation affichée comme courante. Messages : la conversation ouverte.
-const ITEM_PAGES = { "clipper/agence": "agences", "admin/utilisateur": "utilisateurs", "agence/paiement": "budget", "clipper/messages": "messages", "clipper/academie": "academie", "agence/messages": "messages", "admin/messages": "messages" };
-const navView = (area, view) => ITEM_PAGES[`${area}/${view}`] || view;
+const ITEM_PAGES = { "clipper/agence": "decouvrir", "admin/utilisateur": "utilisateurs", "agence/paiement": "budget", "clipper/messages": "messages", "clipper/academie": "academie", "agence/messages": "messages", "admin/messages": "messages" };
+// Pages sans entrée propre dans la navigation : l'onglet Agences de Découvrir.
+const NAV_PARENT = { "clipper/agences": "decouvrir" };
+const navView = (area, view) => ITEM_PAGES[`${area}/${view}`] || NAV_PARENT[`${area}/${view}`] || view;
 
 function navigate(hash) {
   if (location.hash === hash) render();
@@ -143,7 +145,7 @@ function flashRow(id) {
 // title et libellés de navigation (n.label, n.short) : textes français, traduits à l'affichage par t().
 // profile : page « Mon profil » (admin : « Mon compte ») du menu du compte.
 const AREAS = {
-  clipper: { nav: () => CLIPPER_NAV, views: () => CLIPPER_VIEWS, title: "Espace Clipper", mobile: ["accueil", "decouvrir", "publications", "portefeuille"], profile: "profil", modal: () => clipperModal() },
+  clipper: { nav: () => CLIPPER_NAV, views: () => CLIPPER_VIEWS, title: "Espace Clipper", mobile: ["accueil", "decouvrir", "publications", "messages"], profile: "profil", modal: () => clipperModal() },
   agence: { nav: () => AGENCY_NAV, views: () => AGENCY_VIEWS, title: "Espace Agence", mobile: ["apercu", "campagnes", "clips", "budget"], profile: "profil", modal: () => agencyModal() },
   admin: { nav: () => ADMIN_NAV, views: () => ADMIN_VIEWS, title: "Administration", mobile: ["apercu", "utilisateurs", "campagnes", "moderation"], profile: "compte", modal: () => adminModal() },
 };
@@ -172,9 +174,11 @@ function shellSidebar(area, tools = "") {
   return `<div class="flex h-10 shrink-0 items-center gap-2 px-2">${logo({ size: "sm" })}${roleBadge(area)}${tools ? `<div class="-me-1 ms-auto flex items-center gap-0.5">${tools}</div>` : ""}</div>
     <div class="-mx-3 mt-6 min-h-32 flex-1 overflow-y-auto px-3 pb-2">
       <p class="px-2.5 text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle">${t(AREAS[area].title)}</p>
-      <nav class="mt-2 grid gap-0.5" aria-label="${esc(t("Navigation principale"))}">${nav.map((n) => {
+      <nav class="mt-2 grid gap-0.5" aria-label="${esc(t("Navigation principale"))}">${nav.map((n, i) => {
         const on = view === n.id, count = navCount(area, n.id);
-        return `<a href="#/${area}/${n.id}" ${on ? 'aria-current="page"' : ""} class="${NAV_ITEM}">${icon(n.icon, NAV_ICON)}<span class="min-w-0 flex-1 truncate">${t(n.label)}</span>${count ? `${countBadge(count, n.id === "messages" ? "unread" : "queue")}${n.id === "messages" ? `<span class="sr-only">${esc(t("(non lue)"))}</span>` : ""}` : ""}</a>`;
+        // Début d'une section (n.group, texte français traduit à l'affichage) : son intitulé, comme celui de l'espace.
+        const head = n.group && n.group !== (nav[i - 1] || {}).group ? `<p class="mb-1.5 mt-5 px-2.5 text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle">${t(n.group)}</p>` : "";
+        return `${head}<a href="#/${area}/${n.id}" ${on ? 'aria-current="page"' : ""} class="${NAV_ITEM}">${icon(n.icon, NAV_ICON)}<span class="min-w-0 flex-1 truncate">${t(n.label)}</span>${count ? `${countBadge(count, n.id === "messages" ? "unread" : "queue")}${n.id === "messages" ? `<span class="sr-only">${esc(t("(non lue)"))}</span>` : ""}` : ""}</a>`;
       }).join("")}</nav>
     </div>
     <div class="grid shrink-0 gap-3 pt-4">
@@ -290,14 +294,19 @@ function notifPanel(list) {
 }
 
 function shellMobileNav(area) {
-  const ids = AREAS[area].mobile, nav = AREAS[area].nav(), view = navView(area, state.route.view), inMore = !ids.includes(view);
+  // « Plus » est l'onglet courant pour une page du tiroir ; aucun onglet pour une page du menu du compte (Profil…).
+  const ids = AREAS[area].mobile, nav = AREAS[area].nav(), view = navView(area, state.route.view), inMore = !ids.includes(view) && nav.some((n) => n.id === view);
   const TABI = "relative flex flex-col items-center justify-center gap-1 text-micro font-medium text-fg-subtle transition-colors [&_svg]:size-5 before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full aria-[current=page]:text-brand-fg aria-[current=page]:before:bg-brand";
   const tabs = ids.map((id) => nav.find((x) => x.id === id)).filter(Boolean);
   // Messages non lus dans une page du tiroir (« Plus ») : point sur l'onglet.
   const moreUnread = !ids.includes("messages") && nav.some((n) => n.id === "messages") && msgUnread() > 0;
   return `<nav class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden" aria-label="${esc(t("Navigation mobile"))}">
     <div class="grid h-16 grid-cols-5">
-      ${tabs.map((n) => `<a href="#/${area}/${n.id}" ${view === n.id ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}">${icon(n.icon)}${t(n.short || n.label)}</a>`).join("")}
+      ${tabs.map((n) => {
+        // Messages dans la barre (clipper) : point sur l'onglet tant qu'un message n'est pas lu.
+        const unread = n.id === "messages" && msgUnread() > 0;
+        return `<a href="#/${area}/${n.id}" ${view === n.id ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon(n.icon)}${unread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t(n.short || n.label)}${unread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</a>`;
+      }).join("")}
       <button type="button" data-action="drawer" aria-expanded="${state.drawer}" ${inMore ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon("more")}${moreUnread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t("Plus")}${moreUnread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</button>
     </div></nav>`;
 }

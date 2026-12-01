@@ -7,8 +7,9 @@ Object.assign(I18N.ar, {
   "Accueil": "الرئيسية",
   "Découvrir": "اكتشف",
   "Agences": "الوكالات",
-  "Mes publications": "منشوراتي",
+  "Mes clips": "مقاطعي",
   "Clips": "المقاطع",
+  "Gagner plus": "اربح أكثر",
   "Portefeuille": "المحفظة",
   "Profil": "الملف الشخصي",
   "Paramètres": "الإعدادات",
@@ -200,7 +201,7 @@ Object.assign(I18N.ar, {
   "Découvrir toutes les campagnes": "اكتشف كل الحملات",
   "Projets terminés ou en pause": "مشاريع منتهية أو متوقفة مؤقتًا",
 
-  // Mes publications
+  // Mes clips
   "Aucun clip en attente": "لا توجد مقاطع قيد الانتظار",
   "Aucun clip refusé": "لا توجد مقاطع مرفوضة",
   "Suivez la validation et les gains de chacun de vos clips.": "تابع مراجعة كل مقطع من مقاطعك وأرباحه.",

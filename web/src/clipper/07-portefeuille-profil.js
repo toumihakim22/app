@@ -150,7 +150,7 @@ function cParametres() {
     </div>`;
 }
 
-// agence : page hors navigation (ITEM_PAGES dans main.js), « Agences » y reste l'entrée courante.
+// agence : page hors navigation (ITEM_PAGES dans main.js), « Découvrir » y reste l'entrée courante.
 const CLIPPER_VIEWS = { accueil: cAccueil, decouvrir: cDecouvrir, agences: cAgences, agence: cAgence, publications: cPublications, messages: cMessages, classement: cClassement, academie: cAcademie, parrainage: cParrainage, portefeuille: cPortefeuille, profil: cProfil, parametres: cParametres };
 
 // Frais d'un retrait (instantFee du serveur) : aucun en standard ; en instantané, le pourcentage avec un minimum.

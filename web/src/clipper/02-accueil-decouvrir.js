@@ -102,6 +102,11 @@ function cAccueil() {
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">${discover.map((c) => campaignCard(c)).join("")}</div>` : ""}`;
 }
 
+// Onglets de Découvrir : les campagnes (#/clipper/decouvrir) et les agences qui les publient (#/clipper/agences).
+const CL_TAB = `-mb-px inline-flex h-10 items-center gap-2 border-b-2 border-transparent text-sm font-medium text-fg-muted transition-colors hover:text-fg aria-[current=page]:border-brand aria-[current=page]:text-fg ${FOCUS}`;
+const clDiscoverTabs = (on) => `<nav class="mt-5 ${TABLIST}" aria-label="${esc(t("Découvrir"))}">${[["decouvrir", t("Campagnes")], ["agences", t("Agences")]]
+  .map(([v, l]) => `<a href="#/clipper/${v}" ${on === v ? 'aria-current="page"' : ""} class="${CL_TAB}">${l}</a>`).join("")}</nav>`;
+
 // Découvrir : toutes les campagnes. Recherche (titre, marque, agence, catégorie dans les deux langues ; accents ignorés),
 // catégorie (les catégories précisées par une agence sont rangées sous « Autre »), Toutes / Rejointes / Favoris, tri,
 // grille ou liste. Rejointes et Favoris montrent aussi les campagnes en pause ou terminées (après les actives).
@@ -161,6 +166,7 @@ function cDecouvrir() {
         : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">${list.map((c) => campaignCard(c)).join("")}</div>`;
 
   return `${pageHeader(t("Découvrir"), t("{campaigns} · tarif pour 1 000 vues validées", { campaigns: plural(activeCampaigns().length, "campagne active", "campagnes actives") }))}
+    ${clDiscoverTabs("decouvrir")}
     ${toolbar}
     ${results}`;
 }

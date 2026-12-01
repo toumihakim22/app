@@ -22,21 +22,20 @@ const dailySeries = () => (state.period === 7 ? db.series.daily.slice(-7) : db.s
 // Masquage sur les chiffres seuls : « •••• 7890 ».
 const maskAccount = (a) => { const d = String(a || "").replace(/\D/g, ""); return d ? `••••${NB}${d.slice(-4)}` : ""; };
 
-// « Accueil » réunit l'ancienne vue d'ensemble et les statistiques ; « Découvrir » et « Agences » remplacent les deux
-// onglets de l'ancienne page Campagnes. Le bouton « Soumettre un clip » est dans l'en-tête de l'Accueil et des publications.
+// « Accueil » réunit l'ancienne vue d'ensemble et les statistiques ; « Découvrir » a deux onglets, Campagnes et Agences
+// (#/clipper/agences). Le bouton « Soumettre un clip » est dans l'en-tête de l'Accueil et de « Mes clips ».
+// Navigation en deux sections : le quotidien du clipper, puis « Gagner plus » (group). Profil et Paramètres sont dans le
+// menu du compte (avatar, en haut à droite), sur ordinateur comme sur téléphone.
 // Libellés en getters : relus à chaque rendu, ils suivent la langue choisie sans recharger la page.
 const CLIPPER_NAV = [
   { id: "accueil", get label() { return t("Accueil"); }, icon: "home" },
   { id: "decouvrir", get label() { return t("Découvrir"); }, icon: "compass" },
-  { id: "agences", get label() { return t("Agences"); }, icon: "building" },
-  { id: "publications", get label() { return t("Mes publications"); }, get short() { return t("Clips"); }, icon: "film" },
+  { id: "publications", get label() { return t("Mes clips"); }, get short() { return t("Clips"); }, icon: "film" },
   { id: "messages", get label() { return t("Messages"); }, icon: "message" },
-  { id: "classement", get label() { return t("Classement"); }, icon: "trophy" },
-  { id: "academie", get label() { return t("Académie"); }, icon: "academy" },
-  { id: "parrainage", get label() { return t("Parrainage"); }, icon: "gift" },
   { id: "portefeuille", get label() { return t("Portefeuille"); }, icon: "wallet" },
-  { id: "profil", get label() { return t("Profil"); }, icon: "user" },
-  { id: "parametres", get label() { return t("Paramètres"); }, icon: "gear" },
+  { id: "classement", get label() { return t("Classement"); }, icon: "trophy", group: "Gagner plus" },
+  { id: "academie", get label() { return t("Académie"); }, icon: "academy", group: "Gagner plus" },
+  { id: "parrainage", get label() { return t("Parrainage"); }, icon: "gift", group: "Gagner plus" },
 ];
 
 // ---------- Helpers locaux ----------

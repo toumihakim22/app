@@ -7,8 +7,9 @@ Object.assign(I18N.en, {
   "Accueil": "Home",
   "Découvrir": "Discover",
   "Agences": "Agencies",
-  "Mes publications": "My posts",
+  "Mes clips": "My clips",
   "Clips": "Clips",
+  "Gagner plus": "Earn more",
   "Portefeuille": "Wallet",
   "Profil": "Profile",
   "Paramètres": "Settings",
@@ -200,7 +201,7 @@ Object.assign(I18N.en, {
   "Découvrir toutes les campagnes": "Discover all campaigns",
   "Projets terminés ou en pause": "Ended or paused projects",
 
-  // Mes publications
+  // Mes clips
   "Aucun clip en attente": "No pending clips",
   "Aucun clip refusé": "No rejected clips",
   "Suivez la validation et les gains de chacun de vos clips.": "Track the review and earnings of each of your clips.",
