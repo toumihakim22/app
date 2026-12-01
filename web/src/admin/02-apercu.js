@@ -1,4 +1,4 @@
-// Espace Admin (2/13) : vue d'ensemble.
+// Espace Admin (2/14) : vue d'ensemble.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Vue d'ensemble ----------
@@ -99,7 +99,7 @@ function aApercu() {
       <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     </section>
     <section class="mt-8" aria-label="${esc(t("Comptabilité {brand}"))}">
-      ${admSectionTitle(t("Comptabilité {brand}"))}
+      ${admSectionTitle(t("Comptabilité {brand}"), `<a href="#/admin/finances" class="ms-auto inline-flex items-center gap-1 rounded-sm text-small font-medium text-brand-fg underline-offset-4 hover:underline ${FOCUS}">${t("Voir les finances")}${icon("chevronRight", "size-3.5 rtl:-scale-x-100")}</a>`)}
       <p class="mt-1 text-small text-fg-muted">${t("Ce que {brand} paie lui-même depuis l'ouverture, et ce qu'il reste de ses commissions. Indicatif : hors frais de retrait, frais bancaires et charges de l'entreprise.")}</p>
       <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${books.join("")}</div>
     </section>

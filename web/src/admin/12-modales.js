@@ -1,4 +1,4 @@
-// Espace Admin (12/13) : fenêtres (modales).
+// Espace Admin (12/14) : fenêtres (modales).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Modales ----------
@@ -202,6 +202,7 @@ function adminModal() {
   const cancel = (label = t("Annuler")) => `<button type="button" data-action="close-modal" class="${btn("ghost")}">${label}</button>`;
 
   if (m.type === "adm-lesson") return admLessonModal(m);
+  if (m.type === "adm-fin-entry") return admFinEntryModal(m);
   // Suppression d'une leçon : définitive, après confirmation.
   if (m.type === "adm-lesson-delete") {
     const l = admLessonById(m.id);

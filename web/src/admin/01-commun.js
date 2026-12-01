@@ -19,6 +19,7 @@ const ADMIN_NAV = [
   { id: "campagnes", label: "Campagnes", icon: "target" },
   { id: "moderation", label: "Modération des clips", short: "Clips", icon: "shield" },
   { id: "retraits", label: "Paiements", icon: "wallet" },
+  { id: "finances", label: "Finances", icon: "chart" },
   { id: "classement", label: "Classement", icon: "trophy" },
   { id: "messages", label: "Messages", icon: "message" },
   { id: "academie", label: "Académie", icon: "academy" },
