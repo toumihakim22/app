@@ -35,7 +35,7 @@ function aAcademie() {
             <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-subtle"><span>${lsCat(l.category)}</span><span aria-hidden="true">·</span><span>${lsMinutes(l.minutes)}</span>${l.videoUrl ? `<span aria-hidden="true">·</span><span class="inline-flex items-center gap-1">${icon("play", "size-3")}${t("Vidéo")}</span>` : ""}<span aria-hidden="true">·</span>${admLessonLangs(l)}</p>
           </div>
         </div>
-        <div class="flex items-center justify-between gap-3 ps-8 sm:shrink-0 sm:justify-end sm:ps-0">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 min-[400px]:ps-8 sm:shrink-0 sm:justify-end sm:ps-0">
           <span class="flex items-center gap-2">${switchBtn(l.published, "adm-lesson-publish", l.id, l.published ? t("Retirer « {title} » de l'Académie", { title }) : t("Publier « {title} »", { title }))}<span class="w-[4.5rem] text-xs ${l.published ? "text-fg-muted" : "text-fg-subtle"}">${l.published ? t("Publiée") : t("Brouillon")}</span></span>
           <span class="flex items-center gap-0.5">
             ${move("up", t("Monter"), i === 0)}${move("down", t("Descendre"), last)}

@@ -12,11 +12,11 @@ const clAlgiersDay = (iso, back = 0) => new Date(new Date(iso).getTime() + 3_600
 // Marche du podium : 1er au centre et plus haut (ordre 2-1-3, en miroir en arabe), photo, nom, vues, prime.
 function clPodiumStep(r, meId) {
   const first = r.rank === 1;
-  return `<li class="flex min-w-0 flex-col items-center rounded-tile px-2 text-center ${first ? "bg-warning-bg pb-4 pt-5 ring-1 ring-inset ring-warning-border" : "bg-subtle pb-3 pt-3"}">
+  return `<li class="flex min-w-0 flex-col items-center rounded-tile px-1 text-center sm:px-2 ${first ? "bg-warning-bg pb-4 pt-5 ring-1 ring-inset ring-warning-border" : "bg-subtle pb-3 pt-3"}">
     <span class="relative">${avatar(lbPerson(r), first ? "lg" : "size-12 text-base")}<span class="absolute -bottom-1 -end-1">${lbRankChip(r.rank, "size-6")}</span></span>
     <p class="mt-2.5 w-full truncate text-sm font-semibold text-fg">${esc(r.name)}</p>
     <p class="w-full truncate text-xs tabular-nums text-fg-subtle">${plural(r.views, "vue", "vues")}</p>
-    <p class="mt-1.5">${lbPrize(r.prize)}</p>
+    <p class="mt-1.5">${lbPrize(r.prize, "text-[13px] sm:text-sm")}</p>
     ${r.userId === meId ? `<p class="mt-1.5">${badge(t("Vous"), "brand")}</p>` : ""}
   </li>`;
 }

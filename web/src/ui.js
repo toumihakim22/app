@@ -929,7 +929,7 @@ const lbPerson = (r) => ({ id: r.userId, name: r.name, avatar: r.avatar, role: "
 const LB_MEDAL = { 1: "bg-warning-bg text-warning-fg ring-warning-border", 2: "bg-idle-bg text-idle-fg ring-idle-border", 3: "bg-brand-soft text-brand-fg ring-brand-line" };
 const lbRankChip = (rank, size = "size-8") =>
   `<span class="grid ${size} shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums ring-1 ring-inset ${LB_MEDAL[rank] || "bg-subtle text-fg-muted ring-line"}" aria-label="${esc(lbOrdinal(rank))}">${fmt(rank)}</span>`;
-const lbPrize = (n) => (n ? `<span class="whitespace-nowrap text-sm font-semibold tabular-nums text-income">${da(n)}</span>` : `<span class="text-sm text-fg-subtle">—</span>`);
+const lbPrize = (n, size = "text-sm") => (n ? `<span class="whitespace-nowrap ${size} font-semibold tabular-nums text-income">${da(n)}</span>` : `<span class="${size} text-fg-subtle">—</span>`);
 
 /**
  * Lignes du classement : rang, photo, nom, vues validées, prime (amountKey : « prize » en direct, « amount » versée).

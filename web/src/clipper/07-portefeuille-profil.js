@@ -22,15 +22,15 @@ function cPortefeuille() {
       <a href="#/clipper/parametres" class="${btn("link", "", "shrink-0 text-small")}">${method ? t("Modifier") : t("Ajouter")}</a>
     </div>`, "p-5");
   const history = card(`${cardHeader(t("Historique"), "", typeSeg)}
-    ${list.length ? `<div class="mt-4 grid gap-5">${groups.map((g) => {
+    ${list.length ? `<div class="mt-4 grid grid-cols-1 gap-5">${groups.map((g) => {
       const month = clMonthLabel(g.key);
       return `<section aria-label="${esc(month)}"><h3 class="font-sans text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle rtl:tracking-normal">${esc(month)}</h3>
         <ul class="mt-1 divide-y divide-line">${g.items.map(txRow).join("")}</ul></section>`;
     }).join("")}</div>`
       : emptyState("wallet", all.length ? t("Aucune opération de ce type") : t("Aucune opération pour le moment"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
   return `${pageHeader(t("Portefeuille"), t("Vos gains, versements et retraits."))}
-    <div class="mt-6 grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5">
-      <div class="grid content-start gap-4 lg:gap-5">${clWalletCard()}${payoutCard}</div>
+    <div class="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5">
+      <div class="grid grid-cols-1 content-start gap-4 lg:gap-5">${clWalletCard()}${payoutCard}</div>
       ${history}
     </div>`;
 }
