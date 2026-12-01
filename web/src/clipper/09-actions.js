@@ -76,18 +76,19 @@ function handleClipperSubmit(form, data) {
     const title = String(data.title || "").trim();
     if (!c) errors.campaign = t("Cette campagne n'accepte plus de clips : choisissez-en une autre.");
     if (!title) errors.title = t("Donnez un titre à votre clip.");
-    const plats = c ? PLATFORMS.filter((p) => c.platforms.includes(p)) : [], single = plats.length === 1;
-    const mode = single ? "one" : data.mode, platform = single ? plats[0] : data.platform, verified = clVerifiedMap();
-    if (c && !plats.some((p) => verified.has(p))) errors.campaign = t("Vérifiez d'abord l'un des comptes de cette campagne (Profil → Comptes sociaux).");
-    else if (c && mode !== "all" && mode !== "one") errors.mode = t("Indiquez où vous avez publié ce clip.");
-    else if (c && mode === "one" && !plats.includes(platform)) errors.platform = t("Choisissez la plateforme sur laquelle vous avez publié ce clip.");
-    const targets = mode === "all" ? plats : plats.includes(platform) ? [platform] : [];
+    // Un champ par plateforme de la campagne où le clipper a un compte vérifié ; il en remplit au moins un.
+    const plats = c ? PLATFORMS.filter((p) => c.platforms.includes(p)) : [], verified = clVerifiedMap();
+    const usable = plats.filter((p) => verified.has(p));
+    const targets = usable.filter((p) => String(data[`url-${p}`] || "").trim());
+    if (c && !usable.length) errors.campaign = t("Vérifiez d'abord l'un des comptes de cette campagne (Profil → Comptes sociaux).");
+    else if (c && !targets.length) {
+      if (usable.length === 1) errors[`url-${usable[0]}`] = t("Collez le lien {platform} de votre clip.", { platform: usable[0] });
+      else errors.links = t("Collez le lien d'au moins une plateforme.");
+    }
     const submitted = new Set(myPubs().map((p) => clUrlKey(p.url))), seen = new Set();
     const links = targets.map((p) => {
       const k = `url-${p}`, url = String(data[k] || "").trim(), key = clUrlKey(url);
-      if (!url) errors[k] = t("Collez le lien {platform} de votre clip.", { platform: p });
-      else if (!clUrlOk(p, url)) errors[k] = t("Le lien doit être un lien {platform} (https://…).", { platform: p });
-      else if (!verified.has(p)) errors[k] = t("Vérifiez d'abord votre compte {platform} (Profil → Comptes sociaux).", { platform: p });
+      if (!clUrlOk(p, url)) errors[k] = t("Le lien doit être un lien {platform} (https://…).", { platform: p });
       else if (clUrlForeign(p, url, verified.get(p))) errors[k] = t("Ce lien ne vient pas de votre compte {platform} vérifié (@{handle}).", { platform: p, handle: verified.get(p) });
       else if (submitted.has(key)) errors[k] = t("Vous avez déjà soumis ce lien.");
       else if (seen.has(key)) errors[k] = t("Le même lien est indiqué deux fois.");

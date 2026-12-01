@@ -54,22 +54,21 @@ function clCampaignSheet(c, u) {
 // Lien accepté pour la coche verte : bon domaine (https) et, s'il nomme un compte, le compte vérifié `handle`.
 const clUrlGood = (p, v, handle) => clUrlOk(p, v) && !clUrlForeign(p, v, handle);
 // Champ de lien d'une plateforme : pictogramme et nom, compte vérifié d'où vient le clip (« @compte »), lien en LTR,
-// coche en direct (LIVE.clip), erreur sous le champ.
-function clUrlField(p, value, error, handle) {
+// coche en direct (LIVE.clip), erreur sous le champ. optional : un champ parmi plusieurs (il en faut au moins un).
+function clUrlField(p, value, error, handle, { optional = false, invalid = false } = {}) {
   const placeholder = p === "TikTok" && handle ? `https://www.tiktok.com/@${handle}/video/…` : PLATFORM_PLACEHOLDER[p] || "https://…";
   return `<div class="grid gap-1.5" data-field>
     <label class="contents"><span class="flex items-center gap-1.5 text-small font-medium text-fg">${icon(PLATFORM_ICON[p] || "film", "size-4 shrink-0 text-fg-muted")}${t("Lien {platform}", { platform: esc(p) })}${handle ? `<span class="ms-auto inline-flex min-w-0 items-center gap-1 text-xs font-normal text-fg-subtle">${icon("shield", "size-3.5 shrink-0 text-success-fg")}<span class="truncate" dir="ltr">@${esc(handle)}</span></span>` : ""}</span>
-      <span class="relative block" dir="ltr">${icon("link", "pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle")}<input name="url-${p}" type="url" inputmode="url" required value="${esc(value || "")}" placeholder="${esc(placeholder)}" autocomplete="off" autocapitalize="off" spellcheck="false" class="${inputCls} ps-9 pe-10"${error ? ' aria-invalid="true"' : ""}/>
+      <span class="relative block" dir="ltr">${icon("link", "pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle")}<input name="url-${p}" type="url" inputmode="url"${optional ? "" : " required"} value="${esc(value || "")}" placeholder="${esc(placeholder)}" autocomplete="off" autocapitalize="off" spellcheck="false" class="${inputCls} ps-9 pe-10"${error || invalid ? ' aria-invalid="true"' : ""}/>
         <span data-live-out="ok-${p}" class="pointer-events-none absolute inset-y-0 end-3 flex items-center text-income" aria-hidden="true">${clUrlGood(p, value, handle) ? icon("checkCircle", "size-4") : ""}</span></span></label>
     ${error ? clErr(esc(error)) : ""}</div>`;
 }
 
-// Soumission d'un clip : campagne, titre, « Où avez-vous publié ce clip ? » (toutes les plateformes de la campagne ou
-// une seule, puis laquelle), et un champ de lien par plateforme retenue. Les choix (data-rerender) sont relus dans
-// state.modal.draft (main.js garde les saisies à chaque rendu) ; une erreur ne s'affiche que tant que la valeur fautive
-// n'a pas changé (m.errorValues : la saisie au moment de l'envoi). Seules les plateformes où le clipper a un compte
-// vérifié se choisissent (les autres sont désactivées, avec un lien vers Profil → Comptes sociaux) ; sans aucune,
-// la modale l'explique et l'envoi est désactivé.
+// Soumission d'un clip : campagne, titre, puis directement un champ de lien par plateforme de la campagne où le clipper
+// a un compte vérifié ; il remplit celles où il a publié le clip (au moins une). Les plateformes sans compte vérifié sont
+// citées sous les champs, avec un lien vers Profil → Comptes sociaux ; sans aucune, la modale l'explique et l'envoi est
+// désactivé. Les saisies sont relues dans state.modal.draft (main.js les garde à chaque rendu) ; une erreur ne s'affiche
+// que tant que la valeur fautive n'a pas changé (m.errorValues : la saisie au moment de l'envoi).
 function clSubmitModal(m) {
   const joined = clJoinedOpen();
   if (!joined.length) {
@@ -82,57 +81,34 @@ function clSubmitModal(m) {
   const d = m.draft || {}, e = m.errors || {}, ev = m.errorValues || {};
   const same = (k) => String(d[k] ?? "") === String(ev[k] ?? "");
   const c = joined.find((x) => x.id === d.campaign) || joined.find((x) => x.id === m.id) || joined[0];
-  const plats = PLATFORMS.filter((p) => c.platforms.includes(p)), single = plats.length === 1;
+  const plats = PLATFORMS.filter((p) => c.platforms.includes(p));
   const verified = clVerifiedMap(), usable = plats.filter((p) => verified.has(p)), missing = plats.filter((p) => !verified.has(p));
-  const blocked = !usable.length;
-  const mode = single ? "one" : (d.mode === "all" && !missing.length) || d.mode === "one" ? d.mode : "";
-  const platform = single ? plats[0] : usable.includes(d.platform) ? d.platform : "";
-  const targets = mode === "all" ? plats : platform ? [platform] : [];
+  const blocked = !usable.length, several = usable.length > 1;
   const errOf = (k) => (e[k] && same(k) ? e[k] : "");
-  const modeErr = e.mode && !mode ? e.mode : "", platformErr = e.platform && mode === "one" && !platform ? e.platform : "";
   const titleErr = errOf("title"), campaignErr = errOf("campaign");
-  const LEGEND = "mb-1.5 text-small font-medium text-fg";
-  const choice = (value, title, text, off = false) => `<label class="${CHOICE} has-[[aria-invalid=true]]:border-danger-solid has-disabled:cursor-not-allowed has-disabled:opacity-50"><input type="radio" name="mode" value="${value}" data-rerender class="${RADIO}" ${mode === value ? "checked" : ""}${off ? " disabled" : ""}${modeErr ? ' aria-invalid="true"' : ""}/>
-      <span class="min-w-0 flex-1"><span class="block text-sm font-medium text-fg">${title}</span>${text}</span></label>`;
+  // « Au moins un lien » : affiché tant que tous les champs sont vides.
+  const linksErr = e.links && !usable.some((p) => String(d[`url-${p}`] || "").trim()) ? e.links : "";
   // Plateformes de la campagne sans compte vérifié : lien vers la carte des comptes du Profil.
   const missingHint = missing.length && !blocked
     ? `<p class="text-xs text-fg-subtle">${t("Pas encore de compte vérifié sur {platforms}.", { platforms: esc(clList(missing)) })} ${clSocialLink(t("Vérifier mes comptes"), true)}</p>`
     : "";
-
-  // Campagne à une seule plateforme : une phrase (la pastille de la plateforme s'insère à sa place dans chaque langue).
-  const where = single ? `<div class="flex items-start gap-2 rounded-tile bg-subtle p-3 text-small leading-6 text-fg-muted in-[[aria-modal=true]]:bg-muted">${icon("info", "mt-1 size-4 shrink-0 text-fg-subtle")}<span class="min-w-0 [&>span]:align-middle">${t("Cette campagne se publie uniquement sur {platform}", { platform: platformTag(plats[0]) })}</span></div>`
-    : `<fieldset class="grid gap-2" data-field><legend class="${LEGEND}">${t("Où avez-vous publié ce clip ?")}</legend>
-        <div class="grid gap-2 sm:grid-cols-2">
-          ${choice("all", t("Sur toutes les plateformes de la campagne"), `<span class="mt-2 flex flex-wrap gap-1.5">${plats.map(platformTag).join("")}</span>`, missing.length > 0)}
-          ${choice("one", t("Sur une seule plateforme"), `<span class="mt-0.5 block text-xs text-fg-subtle">${t("Vous choisissez laquelle juste après.")}</span>`)}
-        </div>
-        ${modeErr ? clErr(esc(modeErr)) : mode === "one" ? "" : missingHint}</fieldset>`;
-
-  const which = !single && mode === "one"
-    ? `<fieldset class="grid gap-2" data-field><legend class="${LEGEND}">${t("Sur quelle plateforme ?")}</legend>
-        <div class="grid grid-cols-2 gap-2 ${CL_COLS[plats.length] || ""}">${plats.map((p) => `<label class="block min-w-0"><input type="radio" name="platform" value="${p}" data-rerender class="peer sr-only" ${p === platform ? "checked" : ""}${verified.has(p) ? "" : " disabled"}${platformErr ? ' aria-invalid="true"' : ""}/><span class="${SEG_CHOICE} h-11 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-aria-[invalid=true]:border-danger-solid">${icon(PLATFORM_ICON[p] || "film")}<span class="truncate">${p}</span></span></label>`).join("")}</div>
-        ${platformErr ? clErr(esc(platformErr)) : missingHint}</fieldset>`
-    : "";
-
-  const links = targets.length
-    ? `<div class="grid gap-4">
-        ${targets.length > 1 ? `<p class="text-xs text-fg-subtle">${capPerPlatform(c)
-          ? t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'à son propre plafond.")
-          : t("Un lien par plateforme : chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}
-        ${targets.map((p) => clUrlField(p, d[`url-${p}`], errOf(`url-${p}`), verified.get(p))).join("")}</div>`
-    : `<div class="flex items-center gap-2.5 rounded-tile border border-dashed border-line-strong px-3.5 py-3 text-small text-fg-subtle">${icon("link", "size-4 shrink-0")}<span>${mode === "one" ? t("Choisissez la plateforme pour coller le lien de votre clip.") : t("Les champs de lien s'affichent selon votre choix.")}</span></div>`;
+  const links = `<fieldset class="grid gap-4" data-field><legend class="sr-only">${t("Liens du clip")}</legend>
+      ${several ? `<p class="text-xs text-fg-subtle">${t("Collez le lien de chaque plateforme où vous avez publié ce clip ; un seul suffit.")} ${capPerPlatform(c)
+        ? t("Chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'à son propre plafond.")
+        : t("Chaque publication est vérifiée, puis payée selon ses propres vues, jusqu'au plafond du clip, toutes plateformes confondues.")}</p>` : ""}
+      ${usable.map((p) => clUrlField(p, d[`url-${p}`], errOf(`url-${p}`), verified.get(p), { optional: several, invalid: !!linksErr })).join("")}
+      ${linksErr ? clErr(esc(linksErr)) : ""}
+      ${missingHint}</fieldset>`;
 
   return modalShell({
     title: t("Soumettre un clip"), description: t("Le clip sera vérifié par l'équipe {brand} avant validation."), form: "submit", live: "clip", size: "lg",
     body: `<div class="grid gap-5">
       ${field(t("Campagne"), `<span class="relative block"><select name="campaign" data-rerender class="${selectCls}"${campaignErr ? ' aria-invalid="true"' : ""}>${joined.map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${esc(x.title)} · ${rateShort(x.rate)}</option>`).join("")}</select>${CHEVRON}</span>`, "", campaignErr ? esc(campaignErr) : "")}
       <div class="grid gap-1.5" data-field><label class="contents"><span class="text-small font-medium text-fg">${t("Titre du clip")}</span><input name="title" required maxlength="100" value="${esc(d.title || "")}" placeholder="${t("Ex. Le but de l'année")}" autocomplete="off" autofocus class="${inputCls}"${titleErr ? ' aria-invalid="true"' : ""}/></label>${titleErr ? clErr(esc(titleErr)) : ""}</div>
-      ${blocked ? alertBox("warning", `${single
+      ${blocked ? alertBox("warning", `${plats.length === 1
         ? t("Vérifiez d'abord votre compte {platform} : seuls les clips publiés depuis un compte vérifié sont acceptés.", { platform: esc(plats[0]) })
         : t("Vérifiez d'abord l'un de vos comptes {platforms} : seuls les clips publiés depuis un compte vérifié sont acceptés.", { platforms: esc(clList(plats)) })} ${clSocialLink(t("Vérifier mes comptes"), true)}`)
-        : `${where}
-      ${which}
-      ${links}`}
+        : links}
     </div>`,
     footer: `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Annuler")}</button><button class="${btn("primary")}"${blocked ? " disabled" : ""}>${icon("send", "rtl:-scale-x-100")}${t("Envoyer pour validation")}</button>`,
   });
