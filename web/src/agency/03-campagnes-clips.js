@@ -8,6 +8,8 @@
 // Modifier (ou Modifier et relancer, avec le motif du refus) et le retrait (annuler ou supprimer) en bouton-icône.
 function agCampaignCard(c) {
   const live = !agEditable(c), refused = c.status === "Refusée";
+  // Campagne en vérification que le crédit ne couvre pas à elle seule (le manque cumulé est dans l'alerte de la page).
+  const short = c.status === "En attente" ? withCommission(c.budget, c.commissionRate) - me().credit : 0;
   let actions;
   if (live) {
     const toggle = agToggle(c, "sm", "w-full");
@@ -36,6 +38,7 @@ function agCampaignCard(c) {
       <dl class="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 text-small">${rows.map(([k, v]) =>
         `<dt class="text-fg-subtle">${k}</dt><dd class="flex justify-end text-end font-medium tabular-nums text-fg">${v}</dd>`).join("")}</dl>
       ${live ? progress(c.spent, c.budget, { aria: t("Budget consommé de {title}", { title: c.title }) }) : ""}
+      ${short > 0 ? `<p class="flex items-start gap-1.5 text-xs text-warning-fg">${icon("alert", "mt-px size-3.5 shrink-0")}<span>${t("Crédit insuffisant : il manque {missing}.", { missing: `<span class="font-semibold tabular-nums">${da(short)}</span>` })}</span></p>` : ""}
       ${actions}
     </div>
   </article>`;
@@ -54,7 +57,9 @@ function gCampagnes() {
     : all.length
       ? emptyState("search", t("Aucune campagne ne correspond"), t("Essayez un autre statut ou effacez la recherche."), `<button type="button" data-action="ag-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)
       : emptyState("megaphone", t("Aucune campagne"), t("Créez votre première campagne : elle sera publiée après vérification par l'équipe {brand}."), agNewBtn());
+  const shortfall = agShortfallAlert(all);
   return `${pageHeader(t("Mes campagnes"), t("Créez, suivez et pilotez vos campagnes. Chaque nouvelle campagne est vérifiée par {brand} avant publication : d'ici là, vous pouvez la modifier ou l'annuler."), all.length ? `<span class="lg:hidden">${agNewBtn()}</span>` : "")}
+    ${shortfall ? `<div class="mt-6">${shortfall}</div>` : ""}
     ${all.length ? `<div class="mt-6 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       ${searchInput("ag-q", state.ag.q, t("Rechercher une campagne"), t("Rechercher une campagne"), "w-full xl:max-w-xs")}
       ${segmented("ag-status", state.ag.status, statuses, t("Filtrer par statut"), { scroll: true })}
