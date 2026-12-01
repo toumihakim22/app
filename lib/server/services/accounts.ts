@@ -8,10 +8,10 @@ import { logActivity } from "../events";
 import { badRequest, forbidden } from "../http";
 import { newId } from "../ids";
 import { OAuthError, type OAuthIdentity, type OAuthMode, type OAuthRole } from "../oauth";
-import { hashPassword, strongEnough, verifyPassword } from "../password";
+import { hashPassword, verifyPassword } from "../password";
 import { rateLimit } from "../rate-limit";
 import { EMAIL_SOURCE, captureError } from "../monitoring";
-import { mailboxKey } from "../rules";
+import { mailboxKey, strongEnough, WEAK_NEW_PASSWORD, WEAK_PASSWORD } from "../rules";
 import { getSettings } from "../settings";
 import { referralFields } from "./referrals";
 import { BRAND_NAME } from "../../brand";
@@ -80,7 +80,7 @@ export async function requestSignup(input: { role: "clipper" | "agence"; name: s
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");
   const email = normalizeEmail(input.email);
   if (await emailTaken(email)) throw badRequest("Un compte existe déjà avec cet email");
-  if (!strongEnough(input.password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(input.password)) throw badRequest(WEAK_PASSWORD);
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
   await limitCodes(email);
   const devCode = await issueCode(email, "signup", payload);
@@ -170,7 +170,7 @@ export async function requestPasswordReset(emailInput: string) {
 
 export async function resetPassword(emailInput: string, code: string, password: string) {
   const email = normalizeEmail(emailInput);
-  if (!strongEnough(password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(password)) throw badRequest(WEAK_PASSWORD);
   await consumeCode(email, "reset", code);
   const db = await getDb();
   const [user] = await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.email, email)).returning();
@@ -187,7 +187,7 @@ export async function changePassword(userId: string, current: string, next: stri
   const db = await getDb();
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
   if (user.passwordHash && !(await verifyPassword(current, user.passwordHash))) throw badRequest("Mot de passe actuel incorrect");
-  if (!strongEnough(next)) throw badRequest("Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(next)) throw badRequest(WEAK_NEW_PASSWORD);
   await db.update(schema.users).set({ passwordHash: await hashPassword(next) }).where(eq(schema.users.id, userId));
   await endOtherSessions(userId);
 }

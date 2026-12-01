@@ -6,20 +6,19 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { getDb, isUniqueViolation, schema } from "../db";
-import type { Handles } from "../db/schema";
 import type { User } from "../auth";
 import { logActivity, type Tx } from "../events";
 import { ApiError, badRequest, notFound } from "../http";
 import { newId } from "../ids";
 import { captureError } from "../monitoring";
 import { fetchProfileBio, PlatformError, PlatformNotConfigured, type BioResult } from "../platforms";
-import { bioHasCode, normalizeHandle, socialCode } from "../rules";
+import {
+  bioHasCode, HANDLE_INVALID, handlesAfterRemove, handlesAfterVerify, normalizeHandle, SOCIAL_ALREADY_VERIFIED, SOCIAL_NOT_FOUND, SOCIAL_TAKEN, socialCode,
+  socialRemovedText, socialVerifiedExistsText, socialVerifiedText,
+} from "../rules";
 
 type SocialRow = typeof schema.socialAccounts.$inferSelect;
 const S = schema.socialAccounts;
-
-/** Clé de users.handles d'une plateforme (« TikTok » → « tiktok »). */
-export const handleKey = (platform: string) => platform.toLowerCase() as keyof Handles;
 
 /** Compte tel que l'app le reçoit (GET /api/state : me.socialAccounts du clipper, users[].socialAccounts pour l'admin). */
 export const socialView = (a: SocialRow) => ({
@@ -27,13 +26,13 @@ export const socialView = (a: SocialRow) => ({
   verifiedAt: a.verifiedAt?.toISOString() ?? null, checkedAt: a.checkedAt?.toISOString() ?? null,
 });
 
-const TAKEN = "Ce compte est déjà vérifié par un autre clipper";
+// Messages et profil communs avec la version autonome : lib/server/rules.ts. Propre au serveur : la course entre deux requêtes.
 const CHANGED = "Ce compte a été modifié entre-temps : réessayez";
 
 /** Refuse un compte (plateforme + identifiant) déjà vérifié par un autre clipper. */
 async function assertFree(db: Tx, platform: string, handle: string, userId: string) {
   const [other] = await db.select({ id: S.id }).from(S).where(and(eq(S.platform, platform), eq(S.handle, handle), eq(S.status, "verified"), ne(S.userId, userId)));
-  if (other) throw badRequest(TAKEN);
+  if (other) throw badRequest(SOCIAL_TAKEN);
 }
 
 /** Code « CB-XXXX » libre (environ un million de codes possibles ; l'index unique couvre une collision simultanée). */
@@ -52,7 +51,7 @@ async function freeCode(db: Tx) {
  */
 export async function addSocialAccount(user: User, input: { platform: string; handle: string }) {
   const handle = normalizeHandle(input.platform, input.handle);
-  if (!handle) throw badRequest("Identifiant invalide : lettres, chiffres, points, tirets ou tirets bas (60 signes au plus)");
+  if (!handle) throw badRequest(HANDLE_INVALID);
   const db = await getDb();
   try {
     return await db.transaction(async (tx) => {
@@ -60,7 +59,7 @@ export async function addSocialAccount(user: User, input: { platform: string; ha
       await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, user.id)).for("update");
       await assertFree(tx, input.platform, handle, user.id);
       const [mine] = await tx.select().from(S).where(and(eq(S.userId, user.id), eq(S.platform, input.platform)));
-      if (mine?.status === "verified") throw badRequest(`Vous avez déjà un compte ${input.platform} vérifié : retirez-le d'abord pour en changer`);
+      if (mine?.status === "verified") throw badRequest(socialVerifiedExistsText(input.platform));
       if (mine) {
         await tx.update(S).set({ handle, checkedAt: null, externalId: null }).where(eq(S.id, mine.id));
         return { id: mine.id, code: mine.code };
@@ -86,8 +85,8 @@ export async function addSocialAccount(user: User, input: { platform: string; ha
 export async function verifySocialAccount(user: User, id: string) {
   const db = await getDb();
   const [a] = await db.select().from(S).where(and(eq(S.id, id), eq(S.userId, user.id)));
-  if (!a) throw notFound("Compte introuvable");
-  if (a.status === "verified") throw badRequest("Ce compte est déjà vérifié");
+  if (!a) throw notFound(SOCIAL_NOT_FOUND);
+  if (a.status === "verified") throw badRequest(SOCIAL_ALREADY_VERIFIED);
   await assertFree(db, a.platform, a.handle, user.id);
   let bio: BioResult;
   try {
@@ -114,12 +113,12 @@ export async function verifySocialAccount(user: User, id: string) {
       const done = await tx.update(S).set({ status: "verified", verifiedAt: now, checkedAt: now, externalId })
         .where(and(eq(S.id, a.id), eq(S.handle, a.handle), eq(S.status, "pending"))).returning({ id: S.id });
       if (!done.length) throw badRequest(CHANGED);
-      await tx.update(schema.users).set({ handles: { ...me.handles, [handleKey(a.platform)]: `@${a.handle}` } }).where(eq(schema.users.id, me.id));
-      await logActivity(tx, "🛡️", `${me.name} a vérifié son compte ${a.platform} @${a.handle}.`);
+      await tx.update(schema.users).set({ handles: handlesAfterVerify(me.handles, a.platform, a.handle) }).where(eq(schema.users.id, me.id));
+      await logActivity(tx, "🛡️", socialVerifiedText(me.name, a.platform, a.handle));
     });
   } catch (err) {
     // Le même compte vérifié au même instant par un autre clipper (index unique partiel).
-    if (isUniqueViolation(err)) throw badRequest(TAKEN);
+    if (isUniqueViolation(err)) throw badRequest(SOCIAL_TAKEN);
     throw err;
   }
   return { simulated: bio.status === "simulated" };
@@ -131,15 +130,11 @@ export async function removeSocialAccount(user: User, id: string) {
   await db.transaction(async (tx) => {
     const [me] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id)).for("update");
     const [a] = await tx.select().from(S).where(and(eq(S.id, id), eq(S.userId, user.id)));
-    if (!a) throw notFound("Compte introuvable");
+    if (!a) throw notFound(SOCIAL_NOT_FOUND);
     await tx.delete(S).where(eq(S.id, a.id));
     if (a.status !== "verified") return;
-    const key = handleKey(a.platform);
-    if (me.handles[key] === `@${a.handle}`) {
-      const handles = { ...me.handles };
-      delete handles[key];
-      await tx.update(schema.users).set({ handles }).where(eq(schema.users.id, me.id));
-    }
-    await logActivity(tx, "🗑️", `${me.name} a retiré son compte ${a.platform} @${a.handle}.`);
+    const handles = handlesAfterRemove(me.handles, a.platform, a.handle);
+    if (handles) await tx.update(schema.users).set({ handles }).where(eq(schema.users.id, me.id));
+    await logActivity(tx, "🗑️", socialRemovedText(me.name, a.platform, a.handle));
   });
 }

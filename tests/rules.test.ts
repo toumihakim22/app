@@ -7,6 +7,7 @@ import {
   firstViewsOf, keepsWeekReading, prizeLabel, prizeNotice, rankText, weekBounds, weekClosedText, weekGains, weekKey, weeklyRanking, weekNumber, weeksToClose, weekStart,
   algiersDateTime, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payableOwnerships, OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED,
   amountChangedText, fundingChangedText, hasWithdrawalRisk, isHighRisk, riskAcceptedText, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
+  handleKey, handlesAfterRemove, handlesAfterVerify, socialRemovedText, socialVerifiedExistsText, socialVerifiedText, strongEnough,
 } from "../lib/server/rules";
 import { BRAND_NAME } from "../lib/brand";
 
@@ -553,4 +554,34 @@ test("propriété de la vidéo d'un clip : refus, vérifiée, vérification manu
   assert.equal(ownershipConfirmedText("Derby en 30 s", "Samia Admin"), "Propriété de la vidéo « Derby en 30 s » confirmée par Samia Admin (vérification manuelle).");
   assert.match(OWNERSHIP_UNCONFIRMED, /confirmez-le pour valider ce clip$/);
   assert.equal(OWNERSHIP_LEGACY_NOTE, "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe");
+});
+
+// Règles communes au serveur et à la version autonome (avant : une copie dans chacun, lib/server/password.ts,
+// web/offline/password.ts, services/social.ts, web/offline/services.ts) : mêmes réponses qu'avant la mise en commun.
+test("mot de passe : au moins 8 caractères, une lettre de a à z et un chiffre", () => {
+  const cases: [string, boolean][] = [
+    ["", false], ["abc", false], ["abcdefgh", false], ["12345678", false], ["abcdefg1", true], ["ABCDEFG1", true], ["abc 1234", true], ["Abcdef7", false],
+    ["        1a", true], ["a1a1a1a1", true], ["motdepasse2026", true],
+    // Lettres hors de a à z (arabe, accents) : non comptées comme lettre, règle inchangée.
+    ["ٌكلمةسر12", false], ["éééééé12", false],
+  ];
+  assert.deepEqual(cases.map(([p]) => strongEnough(p)), cases.map(([, ok]) => ok));
+});
+
+test("comptes sociaux : « @compte » du profil à la vérification et au retrait, textes communs", () => {
+  assert.equal(handleKey("TikTok"), "tiktok");
+  assert.deepEqual(handlesAfterVerify({ instagram: "@amira.style" }, "TikTok", "amira.oran"), { instagram: "@amira.style", tiktok: "@amira.oran" });
+  // Un nouveau compte vérifié remplace l'ancien « @compte » de sa plateforme ; le profil reçu n'est pas modifié.
+  const before = { tiktok: "@ancien" };
+  assert.deepEqual(handlesAfterVerify(before, "TikTok", "nouveau"), { tiktok: "@nouveau" });
+  assert.deepEqual(before, { tiktok: "@ancien" });
+  const profile = { instagram: "@amira.style", tiktok: "@amira.oran" };
+  assert.deepEqual(handlesAfterRemove(profile, "TikTok", "amira.oran"), { instagram: "@amira.style" });
+  assert.deepEqual(profile, { instagram: "@amira.style", tiktok: "@amira.oran" });
+  // Le profil montre un autre compte (donnée ancienne) : rien à changer.
+  assert.equal(handlesAfterRemove(profile, "Instagram", "autre.compte"), null);
+  assert.equal(handlesAfterRemove({}, "Facebook", "dzsketchs"), null);
+  assert.equal(socialVerifiedExistsText("Instagram"), "Vous avez déjà un compte Instagram vérifié : retirez-le d'abord pour en changer");
+  assert.equal(socialVerifiedText("Amira Khelifi", "Facebook", "dzsketchs"), "Amira Khelifi a vérifié son compte Facebook @dzsketchs.");
+  assert.equal(socialRemovedText("Amira Khelifi", "TikTok", "amira.oran"), "Amira Khelifi a retiré son compte TikTok @amira.oran.");
 });
