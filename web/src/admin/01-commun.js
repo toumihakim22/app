@@ -127,7 +127,7 @@ const admUserHref = (u) => `#/admin/utilisateur/${encodeURIComponent(u.id)}`;
 // Compte supprimé : texte simple. inModal : dans une fiche, le lien la referme avant d'ouvrir le profil.
 function admUserLink(u, cls = "", { inModal = false } = {}) {
   if (!u || !u.id || !userById(u.id)) return `<span class="min-w-0 truncate ${cls}">${esc(u && u.name ? u.name : t("Compte supprimé"))}</span>`;
-  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: u.name }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${esc(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
+  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: u.name }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
 }
 // Fiche ouverte depuis une liste : en remplacement de rien (page), ou par-dessus une autre fiche (openStacked, main.js) ;
 // la fiche demandée qui est déjà celle d'en dessous revient simplement (campagne → clip → sa campagne).
@@ -162,4 +162,4 @@ const admGone = (title, text) => modalShell({
 const admCardOf = (tx) => { const m = /(Visa|Mastercard)\s*•+\s*(\d{4})\s*$/.exec(String(tx.label || "")); return m ? { brand: m[1], last4: m[2] } : null; };
 const admCardNumber = (card) => `<span class="whitespace-nowrap font-mono text-xs text-fg-muted" dir="ltr">••••${NB}${card.last4}</span>`;
 // « Titre » entre guillemets (description des modales) : guillemets de la langue choisie.
-const admQuoted = (title) => t("« {title} »", { title: esc(title) });
+const admQuoted = (title) => t("« {title} »", { title: bidi(title) });

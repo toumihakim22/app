@@ -67,7 +67,7 @@ function admCampSheet(m) {
   // Catégorie hors liste : précisée par l'agence (« Autre »), affichée telle quelle.
   const custom = !CATEGORIES.includes(c.category);
   const facts = `<dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-      <div class="min-w-0"><dt class="text-xs text-fg-subtle">${t("Marque")}</dt><dd class="mt-0.5 break-words font-medium text-fg">${esc(c.brand)}</dd></div>
+      <div class="min-w-0"><dt class="text-xs text-fg-subtle">${t("Marque")}</dt><dd class="mt-0.5 break-words font-medium text-fg">${bidi(c.brand)}</dd></div>
       <div class="min-w-0"><dt class="text-xs text-fg-subtle">${t("Catégorie")}</dt><dd class="mt-0.5 break-words font-medium text-fg">${esc(t(c.category))}${custom ? `<span class="block text-xs font-normal text-fg-subtle">${t("« Autre », précisée par l'agence")}</span>` : ""}</dd></div>
       <div class="min-w-0"><dt class="text-xs text-fg-subtle">${t("Créée le")}</dt><dd class="mt-0.5 font-medium tabular-nums text-fg">${date(c.createdAt)}</dd></div>
       <div class="min-w-0"><dt class="text-xs text-fg-subtle">${t("Dernière mise à jour")}</dt><dd class="mt-0.5 font-medium tabular-nums text-fg">${date(c.updatedAt || c.createdAt)}</dd></div>
@@ -115,7 +115,7 @@ function admCampSheet(m) {
       const cu = userById(p.userId);
       return `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors duration-150 hover:bg-subtle ${FOCUS_INSET}">
         <span class="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-fg-muted" aria-hidden="true">${icon(PLATFORM_ICON[p.platform] || "film", "size-4")}</span>
-        <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-fg">${esc(p.title)}</span><span class="block truncate text-xs tabular-nums text-fg-subtle">${esc(cu ? cu.name : t("Compte supprimé"))} · ${plural(p.views, "vue", "vues")} · ${date(p.date)}</span></span>
+        <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-fg">${bidi(p.title)}</span><span class="block truncate text-xs tabular-nums text-fg-subtle">${esc(cu ? cu.name : t("Compte supprimé"))} · ${plural(p.views, "vue", "vues")} · ${date(p.date)}</span></span>
         ${statusBadge(p.status)}</button></li>`;
     }).join("")}</ul>${clips.length > 5 ? `<p class="mt-2 text-xs text-fg-subtle">${t("{count} dans la modération.", { count: plural(clips.length - 5, "autre clip", "autres clips") })}</p>` : ""}`
       : `<p class="mt-3 rounded-tile border border-dashed border-line-strong px-4 py-5 text-center text-small text-fg-muted">${t("Aucun clip reçu pour l'instant.")}</p>`}`;
@@ -134,7 +134,7 @@ function admCampSheet(m) {
     : "");
 
   return modalShell({
-    title: esc(c.title), description: `${esc(c.brand)} · ${esc(t(c.category))}`, size: "xl", footer,
+    title: bidi(c.title), description: `${bidi(c.brand)} · ${esc(t(c.category))}`, size: "xl", footer,
     body: `${cover}${status}${reason}${org}${facts}${pay}${budget}${clipList}
       ${admH3((c.platforms || []).length > 1 ? t("Plateformes acceptées") : t("Plateforme acceptée"))}${admPlatforms(c)}
       ${admH3(t("Règles de la campagne"))}${admRules(c)}
@@ -162,7 +162,7 @@ function admClipPeople(p, c) {
         <div class="min-w-0 flex-1"><p class="text-xs text-fg-subtle">${t("Clipper")}</p><p class="flex min-w-0 text-sm font-medium text-fg">${admUserLink(u, "", { inModal: true })}</p>
           <p class="truncate text-xs text-fg-subtle">${u ? `${esc(t(u.level || "Clipper"))}${u.handle ? ` · <span dir="ltr">${esc(u.handle)}</span>` : ""}` : ""}</p></div></div>
       <button type="button" data-action="adm-camp" data-id="${c.id}" class="flex min-w-0 items-center gap-3 rounded-tile border border-line p-3 text-start transition-colors duration-150 hover:border-line-strong hover:bg-subtle ${FOCUS}">${coverThumb(c, "sm")}
-        <span class="min-w-0 flex-1"><span class="block text-xs text-fg-subtle">${t("Campagne")}</span><span class="block truncate text-sm font-medium text-fg">${esc(c.title)}</span>
+        <span class="min-w-0 flex-1"><span class="block text-xs text-fg-subtle">${t("Campagne")}</span><span class="block truncate text-sm font-medium text-fg">${bidi(c.title)}</span>
           <span class="block truncate text-xs text-fg-subtle">${esc(o ? o.name : c.brand)} · ${rateShort(c.rate)}</span></span>${icon("chevronRight", "size-4 shrink-0 text-fg-subtle rtl:-scale-x-100")}</button>
     </div>`;
 }
@@ -233,7 +233,7 @@ function admClipSheet(m) {
       <button type="button" data-action="adm-validate" data-id="${p.id}" class="${btn("primary")}"${under ? ` disabled title="${esc(t("Seuil non atteint : {views} minimum", { views: plural(seuil, "vue", "vues") }))}"` : ""}>${icon("check")}${t("Valider")}</button>` : ""}`;
 
   return modalShell({
-    title: esc(p.title), description: `${platform} · ${esc(c.title)}`, size: "xl", footer,
+    title: bidi(p.title), description: `${platform} · ${bidi(c.title)}`, size: "xl", footer,
     body: `${linkBox}${status}${reason}${appealBox}${ended}${people}${payout}${admOwnershipPanel(p)}${admRiskPanel(p)}${batch}${rules}`,
   });
 }
@@ -283,7 +283,7 @@ function admAppealSheet(m) {
     ? `<button type="button" data-action="adm-appeal-decide" data-id="${a.id}" data-value="refuse" class="${btn("dangerSoft")}">${t("Refuser le recours")}</button>
       <button type="button" data-action="adm-appeal-decide" data-id="${a.id}" data-value="approve" class="${btn("primary")}"${blocked ? ` disabled title="${esc(blocked)}"` : ""}>${icon("check")}${t("Accepter le recours")}</button>` : ""}`;
   return modalShell({
-    title: t("Recours sur « {title} »", { title: `<bdi>${esc(p.title)}</bdi>` }), description: `${esc(u.name)} · ${esc(p.platform)} · ${esc(c.title)}`, size: "xl", footer,
+    title: t("Recours sur « {title} »", { title: bidi(p.title) }), description: `${bidi(u.name)} · ${esc(p.platform)} · ${bidi(c.title)}`, size: "xl", footer,
     body: `${admClipLinkBox(p)}${status}${decision}${admClipPeople(p, c)}${tiles}${refusal}${message}${proof}${admOwnershipPanel(p)}${admRiskPanel(p)}`,
   });
 }

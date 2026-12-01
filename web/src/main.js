@@ -186,7 +186,7 @@ function shellSidebar(area, tools = "") {
       <a href="${siteHref()}" class="${btn("ghost", "sm", "w-full justify-start")}">${icon("globe")}${t("Voir le site public")}</a>
       <div class="flex items-center gap-2.5 rounded-lg p-1.5">${avatar(u, "sm")}
         <div class="min-w-0 flex-1"><p class="break-words text-small font-medium leading-5 text-fg">${nameWithBadge(u, "size-3.5")}</p><p class="break-all text-xs text-fg-subtle"><span dir="ltr">${esc(u.email)}</span></p></div>
-        <button type="button" data-action="logout" class="${iconBtn("sm", false, "hover:text-danger-fg")}" aria-label="${esc(t("Se déconnecter"))}" title="${esc(t("Se déconnecter"))}">${icon("logout")}</button>
+        <button type="button" data-action="logout" class="${iconBtn("sm", false, "hover:text-danger-fg")}" aria-label="${esc(t("Se déconnecter"))}" title="${esc(t("Se déconnecter"))}">${icon("logout", "size-5 rtl:-scale-x-100")}</button>
       </div>
     </div>`;
 }
@@ -248,7 +248,7 @@ function accountMenu(area, u) {
         <button type="button" data-action="soon" data-value="mentions" class="${MENU_ITEM}">${icon("fileText", MENU_ICON)}${t("Mentions légales")}</button>
         <button type="button" data-action="soon" data-value="aide" class="${MENU_ITEM}">${icon("help", MENU_ICON)}${t("Aide et support")}</button>
       </div>
-      <div class="border-t border-line p-1.5"><button type="button" data-action="logout" class="${MENU_ROW} text-danger-fg hover:bg-danger-bg">${icon("logout")}${t("Se déconnecter")}</button></div>
+      <div class="border-t border-line p-1.5"><button type="button" data-action="logout" class="${MENU_ROW} text-danger-fg hover:bg-danger-bg">${icon("logout", "size-5 rtl:-scale-x-100")}${t("Se déconnecter")}</button></div>
     </div>
     <div class="flex shrink-0 items-center justify-between gap-3 border-t border-line bg-subtle py-2 pe-1.5 ps-4">
       <span class="text-small font-medium text-fg-muted">${t("Thème")}</span>

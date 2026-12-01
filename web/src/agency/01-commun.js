@@ -114,7 +114,7 @@ const agPlatformIcons = (list) => {
 };
 // Motif du refus d'une campagne (carte) : encadré danger, tronqué à 3 lignes (la fiche le montre en entier).
 const agReasonBox = (c) => (c.reviewNote
-  ? `<div class="rounded-tile border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 line-clamp-3 break-words">${esc(c.reviewNote)}</p></div>`
+  ? `<div class="rounded-tile border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 line-clamp-3 break-words" dir="auto">${esc(c.reviewNote)}</p></div>`
   : "");
 // Montant d'une recharge : vert une fois le crédit reçu, neutre en attente, barré si refusée.
 const agRechargeAmount = (x) =>

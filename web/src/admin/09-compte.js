@@ -12,7 +12,7 @@ function aCompte() {
   const profile = card(`<form data-form="adm-account" novalidate>
       ${cardHeader(t("Profil"), t("Votre photo et votre nom s'affichent dans la barre du haut et dans le journal d'activité."))}
       <div class="mt-5">${imageField({ name: "avatar", value: u.avatar || "", shape: "avatar", label: t("Photo de profil"), hint: t("JPEG, PNG ou WebP. Elle est recadrée en carré et s'affiche en rond."), fallback })}</div>
-      <div class="mt-5">${field(t("Nom"), `<input name="name" required maxlength="80" value="${esc(u.name)}" autocomplete="name" dir="auto" class="${inputCls}"/>`)}</div>
+      <div class="mt-5">${field(t("Nom"), `<input name="name" required maxlength="80" value="${esc(u.name)}" autocomplete="name" class="${inputCls}"/>`)}</div>
       <div class="mt-6 flex justify-end"><button type="submit" class="${btn("primary", "md", "w-full sm:w-auto")}">${t("Enregistrer")}</button></div>
     </form>`);
   const prefs = card(`${cardHeader(t("Préférences"), t("La langue et l'apparence de votre espace."))}

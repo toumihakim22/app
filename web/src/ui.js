@@ -117,6 +117,11 @@ const rate = (r) => t("{amount} / 1\u00a0000\u00a0vues", { amount: da(r) });   /
 const rateShort = (r) => t("{amount} / 1k\u00a0vues", { amount: da(r) });       // puces et cartes uniquement
 // Code, référence, identifiant : toujours de gauche à droite (îlot LTR, même en arabe).
 const code = (s) => `<span class="font-mono text-[0.92em] tracking-wide" dir="ltr">${esc(s)}</span>`;
+// Nom, titre ou marque saisi par un utilisateur, au milieu d'un texte de l'interface : isolé (<bdi>), son sens vient de
+// son contenu. Sans cela, en arabe, « Promo Ramadan ! » s'affiche « ! Promo Ramadan » (et un titre arabe se retourne
+// de même dans l'interface française). HTML seulement : dans un attribut (aria-label, title, value) ou un <option>,
+// garder esc().
+const bidi = (s) => `<bdi>${esc(s)}</bdi>`;
 const groupAccount = (s) => esc(String(s || "").replace(/\s+/g, "")).replace(/(.{4})(?=.)/g, `$1${NB}`);
 
 // ---------- Icônes : grille 24, trait 1,75, taille donnée par cls ou par le parent ([&_svg]:size-*) ----------
@@ -461,7 +466,7 @@ function avatar(u, size = "md") {
 const verifiedBadge = (cls = "size-4", label = t("Agence vérifiée")) =>
   `<svg viewBox="0 0 24 24" class="${cls} inline-block shrink-0 align-[-0.125em] text-verified" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path fill="currentColor" d="M10.80 1.91Q12.00 0.80 13.20 1.91Q14.41 3.02 16.00 2.66Q17.60 2.30 18.09 3.86Q18.58 5.42 20.14 5.91Q21.70 6.40 21.34 8.00Q20.98 9.59 22.09 10.80Q23.20 12.00 22.09 13.20Q20.98 14.41 21.34 16.00Q21.70 17.60 20.14 18.09Q18.58 18.58 18.09 20.14Q17.60 21.70 16.00 21.34Q14.41 20.98 13.20 22.09Q12.00 23.20 10.80 22.09Q9.59 20.98 8.00 21.34Q6.40 21.70 5.91 20.14Q5.42 18.58 3.86 18.09Q2.30 17.60 2.66 16.00Q3.02 14.41 1.91 13.20Q0.80 12.00 1.91 10.80Q3.02 9.59 2.66 8.00Q2.30 6.40 3.86 5.91Q5.42 5.42 5.91 3.86Q6.40 2.30 8.00 2.66Q9.59 3.02 10.80 1.91Z"/><path d="M8.2 12.3l2.6 2.6 5-5.3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 // Nom + badge si l'utilisateur (ou l'agence publique) est vérifié : u.verified === true.
-const nameWithBadge = (u, cls = "size-4") => `${esc(u.name)}${u && u.verified ? `${NB}${verifiedBadge(cls)}` : ""}`;
+const nameWithBadge = (u, cls = "size-4") => `${bidi(u.name)}${u && u.verified ? `${NB}${verifiedBadge(cls)}` : ""}`;
 
 // ---------- Tableau (≥ md) et liste (< md) dans le même conteneur ----------
 const TBL = {
@@ -576,7 +581,7 @@ function accountCard(u) {
       <input type="text" name="username" autocomplete="username" value="${esc(u.email)}" hidden/>
       ${pwd}
     </form>
-    <button type="button" data-action="logout" class="${btn("dangerSoft", "md", "mt-3 w-full")}">${icon("logout")}${t("Se déconnecter")}</button>`);
+    <button type="button" data-action="logout" class="${btn("dangerSoft", "md", "mt-3 w-full")}">${icon("logout", "size-5 rtl:-scale-x-100")}${t("Se déconnecter")}</button>`);
 }
 
 // ---------- Bandeau du site, bascule de thème ----------
@@ -824,7 +829,7 @@ const msgComposer = (form, placeholder, note = "") => note
   ? `<div class="border-t border-line bg-subtle px-4 py-3 text-small text-fg-muted">${note}</div>`
   : `<form data-form="${form}" novalidate class="flex items-end gap-2 border-t border-line bg-surface p-3">
       <label class="sr-only" for="${form}-body">${t("Votre message")}</label>
-      <textarea id="${form}-body" name="body" rows="1" maxlength="1000" data-autogrow data-send-on-enter placeholder="${esc(placeholder)}" class="${inputCls} h-auto max-h-36 min-h-10 resize-none py-2 leading-5" dir="auto"></textarea>
+      <textarea id="${form}-body" name="body" rows="1" maxlength="1000" data-autogrow data-send-on-enter placeholder="${esc(placeholder)}" class="${inputCls} h-auto max-h-36 min-h-10 resize-none py-2 leading-5"></textarea>
       <button class="${btn("primary", "md", "shrink-0")}" aria-label="${esc(t("Envoyer"))}">${icon("send", "size-4 rtl:-scale-x-100")}<span class="max-sm:hidden">${t("Envoyer")}</span></button>
     </form>`;
 
@@ -876,7 +881,7 @@ function msgTeamPage({ area, form, campaignAction, filter, filterAction, title, 
   const href = (x) => `#/${area}/messages/${encodeURIComponent(x.id)}`;
   const filters = all.length ? segmented(filterAction, filter, [["all", t("Toutes"), all.length], ["awaiting", t("À répondre"), awaiting.length]], t("Filtrer les conversations")) : "";
   const list = threads.length
-    ? threads.map((x) => msgThreadItem({ href: href(x), current: x.id === id, thumb: avatar(who(x), "md"), title: esc(who(x).name), sub: esc(campaignById(x.campaignId).title), thread: msgMine(x, false) })).join("")
+    ? threads.map((x) => msgThreadItem({ href: href(x), current: x.id === id, thumb: avatar(who(x), "md"), title: bidi(who(x).name), sub: bidi(campaignById(x.campaignId).title), thread: msgMine(x, false) })).join("")
     : all.length ? emptyState("check", t("Aucune question en attente"), t("Vous avez répondu à tous les clippers."), "", { inCard: true })
       : emptyState("message", t("Aucune conversation"), emptyText, "", { inCard: true });
   let conversation = "";
@@ -887,10 +892,10 @@ function msgTeamPage({ area, form, campaignAction, filter, filterAction, title, 
       const c = campaignById(x.campaignId), u = who(x), view = msgMine(x, false);
       msgAutoRead(x, { campaignId: x.campaignId, clipperId: x.clipperId });
       // Équipe : plusieurs admins répondent, le nom de l'auteur est rappelé au-dessus de ses messages.
-      const messages = area === "admin" ? view.messages.map((m) => (m.mine && m.senderId !== state.session ? { ...m, label: esc((userById(m.senderId) || { name: t("Équipe {brand}") }).name) } : m)) : view.messages;
+      const messages = area === "admin" ? view.messages.map((m) => (m.mine && m.senderId !== state.session ? { ...m, label: bidi((userById(m.senderId) || { name: t("Équipe {brand}") }).name) } : m)) : view.messages;
       conversation = msgConversation({
         back: `#/${area}/messages`,
-        head: `${avatar(u, "md")}<div class="min-w-0"><p class="truncate text-sm font-semibold text-fg">${esc(u.name)}${u.handle ? ` <span class="font-normal text-fg-subtle" dir="ltr">${esc(u.handle)}</span>` : ""}</p><p class="truncate text-xs text-fg-subtle">${esc(c.title)}</p></div>`,
+        head: `${avatar(u, "md")}<div class="min-w-0"><p class="truncate text-sm font-semibold text-fg">${bidi(u.name)}${u.handle ? ` <span class="font-normal text-fg-subtle" dir="ltr">${esc(u.handle)}</span>` : ""}</p><p class="truncate text-xs text-fg-subtle">${bidi(c.title)}</p></div>`,
         actions: `<button type="button" data-action="${campaignAction}" data-id="${c.id}" class="${btn("secondary", "sm", "shrink-0")}">${icon("target", "size-4")}<span class="max-sm:hidden">${t("Voir la campagne")}</span></button>`,
         messages, composer: msgComposer(form, t("Écrivez votre réponse…")),
       });
@@ -936,7 +941,7 @@ const lbPrize = (n, size = "text-sm") => (n ? `<span class="whitespace-nowrap ${
  * meId : ligne du clipper connecté mise en avant ; name(r) : nom en HTML (échappé, ou lien vers la fiche chez l'admin) ;
  * open : rangs primés encore libres cette semaine (« Place à prendre », avec leur prime).
  */
-function lbRows(rows, { meId = "", name = (r) => esc(r.name), amountKey = "prize", open = [] } = {}) {
+function lbRows(rows, { meId = "", name = (r) => bidi(r.name), amountKey = "prize", open = [] } = {}) {
   const item = (inner, mine = false) => `<li class="flex min-w-0 items-center gap-3 py-3 ${mine ? "-mx-3 rounded-control bg-brand-soft px-3" : ""}">${inner}</li>`;
   return `<ol class="divide-y divide-line">${rows.map((r) => item(`${lbRankChip(r.rank)}${avatar(lbPerson(r), "sm")}
       <div class="min-w-0 flex-1"><p class="flex min-w-0 items-center gap-2 text-sm font-medium text-fg"><span class="min-w-0 truncate">${name(r)}</span>${r.userId === meId ? badge(t("Vous"), "brand") : ""}</p>

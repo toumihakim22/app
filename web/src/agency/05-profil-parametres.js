@@ -23,7 +23,7 @@ function agPublicHeader(u, cat) {
       <div aria-hidden="true">${mark}</div>
       <p class="mt-2.5 break-words text-section text-fg">${nameWithBadge(u)}</p>
       <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-fg-muted">${badge(t("Agence"), "info")}<span class="inline-flex items-center gap-1.5">${esc(t(country))}${country === "Algérie" ? flagDz() : ""}</span></p>
-      ${u.bio ? `<p class="mt-3 line-clamp-4 break-words text-small text-fg-muted">${esc(u.bio)}</p>`
+      ${u.bio ? `<p class="mt-3 line-clamp-4 break-words text-small text-fg-muted" dir="auto">${esc(u.bio)}</p>`
         : `<p class="mt-3 text-small text-fg-subtle">${t("Ajoutez une présentation : les clippers la lisent avant de rejoindre vos campagnes.")}</p>`}
     </div>`;
 }
@@ -44,20 +44,20 @@ function agVerifyCard(u) {
   }
   const head = (right = "") => `<header class="flex flex-wrap items-center justify-between gap-2"><h2 class="flex items-center gap-2 text-section text-fg">${icon("shield", "size-5 text-fg-subtle")}${t("Badge de vérification")}</h2>${right}</header>`;
   const intro = `<p class="mt-3 text-small text-fg-muted">${t("Le badge bleu {badge} montre aux clippers que votre agence a été vérifiée par l'équipe {brand}. Il s'affiche à côté de son nom, sur sa page et sur ses campagnes.", { badge: `<span aria-hidden="true">${verifiedBadge("size-4")}</span>` })}</p>`;
-  const ask = (label) => `<button type="button" data-action="ag-verify" class="${btn("secondary", "md", "mt-4 w-full")}">${icon("send")}${label}</button>`;
+  const ask = (label) => `<button type="button" data-action="ag-verify" class="${btn("secondary", "md", "mt-4 w-full")}">${icon("send", "rtl:-scale-x-100")}${label}</button>`;
   if (st === "pending") {
     return card(`${head(badge(t("En cours d'examen"), "warning", { ic: "clock" }))}
       <p class="mt-3 text-sm font-medium text-fg">${t("Demande en cours d'examen")}</p>
       <p class="mt-0.5 text-small text-fg-muted">${t("L'équipe {brand} examine votre demande. Vous serez prévenu de sa décision par notification.")}</p>
-      ${note ? `<figure class="mt-3 rounded-tile bg-subtle p-3"><figcaption class="text-xs text-fg-subtle">${t("Votre message")}</figcaption><blockquote class="mt-1 whitespace-pre-line break-words text-small text-fg">${esc(note)}</blockquote></figure>` : ""}`);
+      ${note ? `<figure class="mt-3 rounded-tile bg-subtle p-3"><figcaption class="text-xs text-fg-subtle">${t("Votre message")}</figcaption><blockquote class="mt-1 whitespace-pre-line break-words text-small text-fg" dir="auto">${esc(note)}</blockquote></figure>` : ""}`);
   }
   if (st === "rejected") {
     return card(`${head(badge(t("Refusée"), "danger", { dot: true }))}
-      <div class="mt-3">${alertBox("danger", `<p class="font-medium">${t("Votre demande a été refusée")}</p>${note ? `<p class="mt-0.5 break-words">${esc(note)}</p>` : ""}`)}</div>
+      <div class="mt-3">${alertBox("danger", `<p class="font-medium">${t("Votre demande a été refusée")}</p>${note ? `<p class="mt-0.5 break-words" dir="auto">${esc(note)}</p>` : ""}`)}</div>
       ${intro}${ask(t("Refaire une demande"))}`);
   }
   return card(`${head()}
-    ${note ? `<div class="mt-3">${alertBox("warning", `<p class="font-medium">${t("Le badge de votre agence a été retiré")}</p><p class="mt-0.5 break-words">${esc(note)}</p>`)}</div>` : ""}
+    ${note ? `<div class="mt-3">${alertBox("warning", `<p class="font-medium">${t("Le badge de votre agence a été retiré")}</p><p class="mt-0.5 break-words" dir="auto">${esc(note)}</p>`)}</div>` : ""}
     ${intro}${ask(t("Demander le badge"))}`);
 }
 

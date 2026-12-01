@@ -15,7 +15,7 @@ function admCampSub(c, withOwner = true) {
   const who = !withOwner ? ""
     : o ? `${admUserLink(o, "font-medium text-fg-muted hover:text-fg")}${sep}`
     : `<span class="shrink-0">${c.ownerId ? t("Agence supprimée") : esc(BRAND)}</span>${sep}`;
-  const brand = !o || c.brand !== o.name ? `${esc(c.brand)} · ` : "";
+  const brand = !o || c.brand !== o.name ? `${bidi(c.brand)} · ` : "";
   return `${who}<span class="min-w-0 truncate">${brand}${esc(t(c.category))}</span>`;
 }
 
@@ -35,7 +35,7 @@ function admCampActions(c, size) {
 function admCampTable(list, { owner = true } = {}) {
   const thumb = (c) => `<button type="button" data-action="adm-camp" data-id="${c.id}" tabindex="-1" aria-hidden="true" class="shrink-0 rounded-tile">${coverThumb(c, "sm")}</button>`;
   // Tableau : titre sur une ligne ; liste (téléphone, tablette) : sur deux lignes.
-  const title = (c, cls = "", clamp = false) => `<p class="flex min-w-0 items-center gap-1.5"><button type="button" data-action="adm-camp" data-id="${c.id}" class="${ADM_ROW_LINK} ${cls}" title="${esc(t("Examiner la campagne"))}"><span class="${clamp ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate"}">${esc(c.title)}</span></button>${c.top ? admTopTag() : ""}</p>`;
+  const title = (c, cls = "", clamp = false) => `<p class="flex min-w-0 items-center gap-1.5"><button type="button" data-action="adm-camp" data-id="${c.id}" class="${ADM_ROW_LINK} ${cls}" title="${esc(t("Examiner la campagne"))}"><span class="${clamp ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate"}">${bidi(c.title)}</span></button>${c.top ? admTopTag() : ""}</p>`;
   const trs = list.map((c) => `<tr data-row="${c.id}" class="${TBL.tr}">
       <td class="${ADM_TD_MAIN}"><div class="flex min-w-0 items-center gap-3">${thumb(c)}<div class="min-w-0">${title(c)}<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${admCampSub(c, owner)}</p></div></div></td>
       <td class="${TBL.td}">${statusBadge(c.status)}</td>

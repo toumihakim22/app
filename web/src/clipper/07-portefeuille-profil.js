@@ -94,10 +94,10 @@ function cProfil() {
       <div class="mt-6 flex justify-end"><button class="${btn("primary")}">${t("Enregistrer")}</button></div>
     </form>`);
   const identity = card(`<div class="flex flex-col items-center text-center">${avatar(u, "xl")}
-      <p class="mt-4 break-words font-display text-section text-fg">${esc(u.name)}</p>
+      <p class="mt-4 break-words font-display text-section text-fg">${bidi(u.name)}</p>
       <p class="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-small text-fg-muted">${u.handle ? `<span dir="ltr">${esc(u.handle)}</span> · ` : ""}${esc(t(u.country))}${u.country === "Algérie" ? flagDz() : ""}</p>
       ${u.level ? `<div class="mt-3">${badge(esc(t(u.level)), "brand", { ic: "medal" })}</div>` : ""}
-      ${u.bio ? `<p class="mt-4 text-sm text-fg-muted">${esc(u.bio)}</p>` : ""}
+      ${u.bio ? `<p class="mt-4 break-words text-sm text-fg-muted" dir="auto">${esc(u.bio)}</p>` : ""}
       <p class="mt-4 text-xs text-fg-subtle">${t("Membre depuis le {date}", { date: date(u.joined) })}</p>
       <div class="mt-4 border-t border-line pt-4 self-stretch">${clLink("#/clipper/parametres", t("Compte, langue et thème"))}</div></div>`);
   return `${pageHeader(t("Profil"), t("Vos informations publiques, votre photo et vos comptes sociaux."))}

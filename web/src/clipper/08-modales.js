@@ -16,14 +16,14 @@ function clCampaignSheet(c, u) {
     ? t("Vous êtes payé à partir de {minViews} ({min}) et jusqu'à {maxViews} ({max}) par plateforme.", pay)
     : t("Vous êtes payé à partir de {minViews} ({min}) et jusqu'à {maxViews} ({max}) par clip.", pay);
   return modalShell({
-    title: esc(c.title), description: t("{category} · créée le {date}", { category: clCatLabel(c), date: date(c.createdAt) }), size: "lg",
+    title: bidi(c.title), description: t("{category} · créée le {date}", { category: clCatLabel(c), date: date(c.createdAt) }), size: "lg",
     body: `<div class="cover relative aspect-[16/9] overflow-hidden rounded-tile sm:aspect-[2/1]" ${coverAttr(c)}>
         ${coverArt(c, "text-6xl")}
         ${c.top ? `<span class="absolute bottom-3 start-3 inline-flex items-center gap-1 rounded-badge bg-on-brand/90 px-1.5 py-0.5 text-[11px] font-semibold text-night">${icon("star", "size-3", true)}${t("Top campagne")}</span>` : ""}</div>
       <a href="${clOrgHref(o.key)}" data-action="close-modal" class="group mt-4 flex items-center gap-3 rounded-tile border border-line p-3 transition-colors duration-150 hover:border-line-strong hover:bg-subtle ${FOCUS}">
         ${clOrgMark(o, "size-10 text-sm")}
         <span class="min-w-0 flex-1"><span class="block text-xs text-fg-subtle">${t("Organisée par")}</span>
-          <span class="flex min-w-0 items-center gap-1 text-sm font-medium text-fg"><span class="truncate">${esc(o.name)}</span>${o.verified ? verifiedBadge("size-4", t("Agence vérifiée")) : ""}</span></span>
+          <span class="flex min-w-0 items-center gap-1 text-sm font-medium text-fg"><span class="truncate">${bidi(o.name)}</span>${o.verified ? verifiedBadge("size-4", t("Agence vérifiée")) : ""}</span></span>
         <span class="inline-flex shrink-0 items-center gap-0.5 text-small font-medium text-brand-fg">${t("Voir la page")}${icon("chevronRight", "size-4 rtl:-scale-x-100")}</span></a>
       <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         ${tile(t("Tarif"), rate(c.rate))}
@@ -121,7 +121,7 @@ function clAppealModal(m) {
   const p = db.publications.find((x) => x.id === m.id && x.userId === state.session);
   if (!p) return "";
   const c = campaignById(p.campaign), a = clAppealOf(p);
-  const description = [t("« {title} »", { title: `<bdi>${esc(p.title)}</bdi>` }), esc(p.platform), c ? esc(c.title) : ""].filter(Boolean).join(" · ");
+  const description = [t("« {title} »", { title: bidi(p.title) }), esc(p.platform), c ? bidi(c.title) : ""].filter(Boolean).join(" · ");
   const refusal = p.reason
     ? `<div class="${TILE}"><p class="text-xs text-fg-subtle">${t("Motif du refus")}</p><p class="mt-0.5 break-words text-sm text-fg" dir="auto">${esc(tServer(p.reason))}</p></div>`
     : "";
@@ -149,7 +149,7 @@ function clAppealModal(m) {
       ${refusal}
       ${alertBox("info", `<strong class="font-semibold">${t("Une seule contestation possible par clip.")}</strong> ${t("Expliquez pourquoi ce refus vous semble injustifié et joignez une capture d'écran qui le prouve. L'équipe {brand} revoit le clip et vous répond par une notification.")}`)}
       <div class="grid gap-1.5" data-field><label class="contents"><span class="text-small font-medium text-fg">${t("Votre message")}</span>
-        <textarea name="message" rows="5" maxlength="1000" required autofocus dir="auto" placeholder="${esc(t("Ex. La musique vient de la bibliothèque audio libre de droits de la plateforme : la licence est sur la capture."))}" aria-describedby="cl-appeal-hint" class="${textareaCls}"></textarea></label>
+        <textarea name="message" rows="5" maxlength="1000" required autofocus placeholder="${esc(t("Ex. La musique vient de la bibliothèque audio libre de droits de la plateforme : la licence est sur la capture."))}" aria-describedby="cl-appeal-hint" class="${textareaCls}"></textarea></label>
         <span id="cl-appeal-hint" class="flex justify-between gap-3 text-xs text-fg-subtle"><span>${t("Entre 20 et 1 000 caractères.")}</span><span data-live-out="count" dir="ltr" class="shrink-0 tabular-nums">${LIVE.clAppeal({}).count}</span></span></div>
       ${imageField({
         name: "proof", shape: "proof", label: t("Preuve (capture d'écran)"),

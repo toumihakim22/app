@@ -69,8 +69,8 @@ Object.assign(I18N.ar, {
   "{n} k": "{n} ألف",
   "< 1 %": "أقل من 1%",
   "{n} %": "{n}%",
-  "{amount} / 1 000 vues": "{amount} لكل 1000 مشاهدة",
-  "{amount} / 1k vues": "{amount} / 1000 مشاهدة",
+  "{amount} / 1 000 vues": "{amount} لكل 1 000 مشاهدة",
+  "{amount} / 1k vues": "{amount} / 1 000 مشاهدة",
   "{list} et {last}": "{list} و{last}",
   "À l'instant": "الآن",
   // Repli (navigateur sans Intl.RelativeTimeFormat) : sinon « قبل 5 دقائق », « قبل ساعتين », accords compris.

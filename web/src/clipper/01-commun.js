@@ -137,7 +137,7 @@ const clOrgType = (o) => (o.agency ? `${t("Agence")} · ${esc(t(o.country || "Al
 // Présentation : la bio de l'agence, sinon une phrase factuelle (marque gérée par ClipBoost, ancienneté de l'agence).
 const clOrgAbout = (o) => (o.bio ? esc(o.bio) : o.agency
   ? t("Agence membre de {brand} depuis le {date}.", { date: date(o.since) })
-  : t("Campagnes de la marque {name}, publiées et vérifiées par l'équipe {brand}.", { name: esc(o.name) }));
+  : t("Campagnes de la marque {name}, publiées et vérifiées par l'équipe {brand}.", { name: bidi(o.name) }));
 // Pastille de l'organisateur (carré arrondi : une structure, pas une personne) : sa photo, sinon ses initiales sur la
 // même teinte que l'avatar de l'agence. size : taille et extras (anneau, marge négative sur une couverture) ;
 // radius : arrondi (plus serré pour la petite pastille des cartes).
@@ -153,7 +153,7 @@ const clOrgCover = (o, cls) => o.cover
 // mark : taille de la pastille affichée avant le nom (sinon aucune).
 const clOrgLink = (c, mark = "") => {
   const o = clOrgOf(c);
-  return `<a href="${clOrgHref(o.key)}" class="${HIT} flex min-w-0 items-center gap-1 rounded-sm font-medium text-fg-muted underline-offset-2 transition-colors duration-150 hover:text-brand-fg hover:underline ${FOCUS}">${mark ? clOrgMark(o, mark, "rounded-[5px]") : ""}<span class="truncate">${esc(o.name)}</span>${o.verified ? verifiedBadge("size-3.5", t("Agence vérifiée")) : ""}</a>`;
+  return `<a href="${clOrgHref(o.key)}" class="${HIT} flex min-w-0 items-center gap-1 rounded-sm font-medium text-fg-muted underline-offset-2 transition-colors duration-150 hover:text-brand-fg hover:underline ${FOCUS}">${mark ? clOrgMark(o, mark, "rounded-[5px]") : ""}<span class="truncate">${bidi(o.name)}</span>${o.verified ? verifiedBadge("size-3.5", t("Agence vérifiée")) : ""}</a>`;
 };
 // Mini-couverture (vignette 20 px) d'une campagne active sur la carte d'une agence.
 const clMiniCover = (c) => `<span class="cover relative grid size-5 shrink-0 place-items-center overflow-hidden rounded-[4px] text-[11px] ring-2 ring-surface" ${coverAttr(c)}>${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 size-full object-cover"/>` : c.emoji}</span>`;
@@ -245,7 +245,7 @@ function campaignCard(c, o) {
       ${open || fav ? `<button type="button" data-action="toggle-fav" data-id="${c.id}" aria-pressed="${fav}" aria-label="${fav ? t("Retirer des favoris") : t("Ajouter aux favoris")}" class="absolute end-2.5 top-2.5 grid size-10 place-items-center rounded-full bg-on-brand/90 text-night/70 shadow-control backdrop-blur-sm transition-colors hover:text-danger-solid aria-pressed:text-danger-solid md:size-8 ${FOCUS}">${icon("heart", "size-4", fav)}</button>` : ""}
     </div>
     <div class="flex flex-1 flex-col gap-3 px-2 pb-1 pt-3">
-      <div class="min-w-0"><p class="flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${org ? `${clOrgLink(c, "size-5 text-[9px]")}<span class="max-w-[60%] shrink-0 truncate">· ${clCatLabel(c)}</span>` : `<span class="truncate">${clCatLabel(c)}</span>`}</p><h3 class="mt-1 font-sans text-[15px] font-semibold leading-snug text-fg">${esc(c.title)}</h3></div>
+      <div class="min-w-0"><p class="flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${org ? `${clOrgLink(c, "size-5 text-[9px]")}<span class="max-w-[60%] shrink-0 truncate">· ${clCatLabel(c)}</span>` : `<span class="truncate">${clCatLabel(c)}</span>`}</p><h3 class="mt-1 font-sans text-[15px] font-semibold leading-snug text-fg">${bidi(c.title)}</h3></div>
       <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-small">
         <dt class="text-fg-subtle">${t("Payé dès")}</dt><dd class="text-end font-medium tabular-nums text-fg">${plural(clThresholdViews(c), "vue", "vues")}</dd>
         <dt class="text-fg-subtle">${capLabel(c)}</dt><dd class="text-end font-medium tabular-nums text-fg">${da(c.maxPayout)}</dd>
@@ -278,7 +278,7 @@ function campaignRow(c) {
   const plats = PLATFORMS.filter((p) => c.platforms.includes(p));
   return `<tr class="${TBL.tr}">
     <td class="${TBL.td}"><div class="flex min-w-0 items-center gap-3"><button type="button" data-action="open-campaign" data-id="${c.id}" tabindex="-1" aria-hidden="true" class="shrink-0 rounded-tile">${coverThumb(c, "sm")}</button>
-      <div class="min-w-0"><button type="button" data-action="open-campaign" data-id="${c.id}" class="block max-w-72 truncate rounded-sm text-start font-medium text-fg underline-offset-2 hover:underline ${FOCUS}" aria-label="${t("Voir la campagne {title}", { title: esc(c.title) })}">${esc(c.title)}</button>
+      <div class="min-w-0"><button type="button" data-action="open-campaign" data-id="${c.id}" class="block max-w-72 truncate rounded-sm text-start font-medium text-fg underline-offset-2 hover:underline ${FOCUS}" aria-label="${t("Voir la campagne {title}", { title: esc(c.title) })}">${bidi(c.title)}</button>
         <p class="mt-0.5 flex min-w-0 max-w-72 items-center gap-1 text-xs text-fg-subtle">${clOrgLink(c)}<span class="max-w-[60%] shrink-0 truncate">· ${clCatLabel(c)}</span></p></div></div></td>
     <td class="${TBL.td}">${clPlatformIcons(plats, "text-fg-muted")}</td>
     <td class="${TBL.td} ${TBL.tdNum}">${money(c.rate)}</td>
@@ -291,7 +291,7 @@ function clCampaignItem(c) {
   const plats = PLATFORMS.filter((p) => c.platforms.includes(p));
   return `<li class="${TBL.item}">
     <div class="flex items-start gap-3"><button type="button" data-action="open-campaign" data-id="${c.id}" tabindex="-1" aria-hidden="true" class="shrink-0 rounded-tile">${coverThumb(c, "sm")}</button>
-      <div class="min-w-0 flex-1"><button type="button" data-action="open-campaign" data-id="${c.id}" class="block max-w-full truncate rounded-sm text-start text-sm font-medium text-fg ${FOCUS}" aria-label="${t("Voir la campagne {title}", { title: esc(c.title) })}">${esc(c.title)}</button>
+      <div class="min-w-0 flex-1"><button type="button" data-action="open-campaign" data-id="${c.id}" class="block max-w-full truncate rounded-sm text-start text-sm font-medium text-fg ${FOCUS}" aria-label="${t("Voir la campagne {title}", { title: esc(c.title) })}">${bidi(c.title)}</button>
         <p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${clOrgLink(c)}<span class="max-w-[70%] shrink-0 truncate">· ${clCatLabel(c)} · ${plural(c.clippers, "clipper", "clippers")}</span></p></div>${clFavButton(c, "md")}</div>
     <div class="flex items-center justify-between gap-3"><span class="flex min-w-0 items-center gap-2 text-small font-medium tabular-nums text-fg">${rateShort(c.rate)}${clPlatformIcons(plats, "text-fg-subtle")}</span>${clCampaignAction(c, "md")}</div>
   </li>`;
@@ -336,7 +336,7 @@ function publicationsTable(list, { showUser = false, actions = false, amountLabe
     // Lien externe vers la vidéo publiée (l'admin l'ouvre d'un pictogramme : le titre mène à la fiche d'examen).
     const external = p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="inline-grid size-6 shrink-0 place-items-center rounded-sm text-fg-subtle transition-colors hover:text-fg ${FOCUS}" aria-label="${t("Ouvrir « {title} » sur {platform}", { title: esc(p.title), platform: esc(p.platform) })}" title="${t("Ouvrir sur {platform}", { platform: esc(p.platform) })}">${icon("external", "size-3.5")}</a>` : "";
     // Lien transformé en bouton par admPubTable (admin.js) : garder la forme <a href="#/admin/moderation/…" class="…" …>titre</a>.
-    const reviewLink = (cls) => `<a href="#/admin/moderation/${encodeURIComponent(p.id)}" class="${cls} underline-offset-2 hover:underline ${FOCUS}" title="${t("Examiner le clip")}">${esc(p.title)}</a>`;
+    const reviewLink = (cls) => `<a href="#/admin/moderation/${encodeURIComponent(p.id)}" class="${cls} underline-offset-2 hover:underline ${FOCUS}" title="${t("Examiner le clip")}">${bidi(p.title)}</a>`;
     // La cellule Clip prend la place restante (w-full max-w-0) : seul le texte trop long est tronqué.
     // Pastille : après le titre dans le tableau, sur sa propre ligne dans la liste (le titre garde toute la largeur).
     const extra = tag ? tag(p) : "", extraLine = extra ? `<span class="mt-1.5 flex">${extra}</span>` : "";
@@ -344,11 +344,11 @@ function publicationsTable(list, { showUser = false, actions = false, amountLabe
     const title = adminArea
       ? `<span class="flex min-w-0 items-center gap-1">${reviewLink("block min-w-0 truncate rounded-sm font-medium text-fg")}${external}${extra ? `<span class="ms-0.5 flex shrink-0">${extra}</span>` : ""}</span>`
       : withTag(p.url
-        ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="block min-w-0 truncate font-medium text-fg underline-offset-2 hover:underline ${FOCUS}">${esc(p.title)}</a>`
-        : `<span class="block min-w-0 truncate font-medium text-fg">${esc(p.title)}</span>`);
+        ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="block min-w-0 truncate font-medium text-fg underline-offset-2 hover:underline ${FOCUS}">${bidi(p.title)}</a>`
+        : `<span class="block min-w-0 truncate font-medium text-fg">${bidi(p.title)}</span>`);
     const titleMobile = adminArea
       ? `<span class="flex min-w-0 items-center gap-1">${reviewLink("min-w-0 truncate rounded-sm text-sm font-medium text-fg")}${external}</span>`
-      : `<p class="line-clamp-2 text-sm font-medium text-fg [overflow-wrap:anywhere]">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:underline">${esc(p.title)}</a>` : esc(p.title)}</p>`;
+      : `<p class="line-clamp-2 text-sm font-medium text-fg [overflow-wrap:anywhere]">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:underline">${bidi(p.title)}</a>` : bidi(p.title)}</p>`;
     const reason = p.status === "Refusée" && p.reason ? `<span class="mt-0.5 block truncate text-xs text-danger-fg">${t("Motif : {reason}", { reason: esc(p.reason) })}</span>` : "";
     const appeal = clipperArea ? clAppealLine(p) : "";
     const also = alsoOn(p);
@@ -371,25 +371,25 @@ function publicationsTable(list, { showUser = false, actions = false, amountLabe
       : p.status === "Validée" ? `<div class="flex justify-end"><button type="button" data-action="adm-views" data-id="${p.id}" class="${btn("secondary", "md")}">${icon("eye")}${t("Relever les vues")}</button></div>` : "";
     // Campagne du clip : sa fiche (clipper) ou sa fiche d'examen (admin). Cible tactile HIT : le titre se tronque dans
     // un span intérieur et la ligne n'a pas d'overflow (la zone de clic n'est pas rognée).
-    const campLabel = `<span class="truncate">${esc(c.title)}</span>`;
+    const campLabel = `<span class="truncate">${bidi(c.title)}</span>`;
     const LINKISH = `${HIT} inline-flex min-w-0 max-w-full rounded-sm text-start underline-offset-2 transition-colors hover:text-fg hover:underline ${FOCUS}`;
     const campName = clipperArea
       ? `<button type="button" data-action="open-campaign" data-id="${c.id}" class="${LINKISH}" aria-label="${t("Voir la campagne {title}", { title: esc(c.title) })}">${campLabel}</button>`
       : adminArea
         ? `<a href="#/admin/campagnes/${encodeURIComponent(c.id)}" class="${LINKISH}" aria-label="${t("Examiner la campagne {title}", { title: esc(c.title) })}">${campLabel}</a>`
-        : `<span class="min-w-0 truncate">${esc(c.title)}</span>`;
+        : `<span class="min-w-0 truncate">${bidi(c.title)}</span>`;
     // Clippeur (agence et admin, sous-ligne de la liste) : chez l'admin, un lien vers son profil.
     const ownerSub = !showUser || !owner ? ""
       : adminArea
-        ? `<a href="${userHref(owner)}" class="${HIT} min-w-0 truncate rounded-sm font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline ${FOCUS}">${esc(owner.name)}</a><span class="shrink-0" aria-hidden="true">·</span>`
-        : `<span class="min-w-0 truncate">${esc(owner.name)}</span><span class="shrink-0" aria-hidden="true">·</span>`;
+        ? `<a href="${userHref(owner)}" class="${HIT} min-w-0 truncate rounded-sm font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline ${FOCUS}">${bidi(owner.name)}</a><span class="shrink-0" aria-hidden="true">·</span>`
+        : `<span class="min-w-0 truncate">${bidi(owner.name)}</span><span class="shrink-0" aria-hidden="true">·</span>`;
     const subLine = `<p class="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-fg-subtle">${ownerSub}${campName}<span class="shrink-0 whitespace-nowrap">· ${date(p.date)}</span></p>`;
     // Sous-ligne du tableau : seule la campagne se tronque ; la plateforme (colonne masquée sous xl) devient un pictogramme.
     const subCell = `<span class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${campName}<span class="shrink-0 whitespace-nowrap">· ${date(p.date)}</span><span class="inline-flex shrink-0 items-center gap-1 xl:hidden" title="${esc(p.platform)}">·${icon(PLATFORM_ICON[p.platform] || "film", "size-3.5")}<span class="sr-only">${esc(p.platform)}</span></span></span>`;
     const ownerCell = !owner ? dash
       : adminArea
-        ? `<a href="${userHref(owner)}" class="flex min-w-0 items-center gap-2 rounded-sm text-small text-fg underline-offset-2 hover:underline ${FOCUS}">${avatar(owner, "xs")}<span class="max-w-40 truncate">${esc(owner.name)}</span>${owner.verified ? verifiedBadge("size-3.5", t("Agence vérifiée")) : ""}</a>`
-        : `<div class="flex items-center gap-2">${avatar(owner, "xs")}<span class="max-w-40 truncate text-small text-fg">${esc(owner.name)}</span></div>`;
+        ? `<a href="${userHref(owner)}" class="flex min-w-0 items-center gap-2 rounded-sm text-small text-fg underline-offset-2 hover:underline ${FOCUS}">${avatar(owner, "xs")}<span class="max-w-40 truncate">${bidi(owner.name)}</span>${owner.verified ? verifiedBadge("size-3.5", t("Agence vérifiée")) : ""}</a>`
+        : `<div class="flex items-center gap-2">${avatar(owner, "xs")}<span class="max-w-40 truncate text-small text-fg">${bidi(owner.name)}</span></div>`;
     return {
       tr: `<tr data-row="${p.id}" class="${TBL.tr}">
         <td class="${TBL.td} w-full max-w-0"><div class="flex min-w-0 items-center gap-3">${coverThumb(c, "sm")}<div class="min-w-0 flex-1">${title}${subCell}${also}${reason}${appeal}</div></div></td>

@@ -86,7 +86,7 @@ function cAccueil() {
       return { label: platformTag(pl), value: v, display: fmt(v) };
     });
     const byCampaign = db.campaigns.map((c) => ({ c, earn: clSum(pubs.filter((p) => p.campaign === c.id).map(earningsOf)) })).filter((x) => x.earn > 0)
-      .map((x) => ({ label: `${coverThumb(x.c, "xs")}<span class="truncate">${esc(x.c.title)}</span>`, value: x.earn, display: money(x.earn) }));
+      .map((x) => ({ label: `${coverThumb(x.c, "xs")}<span class="truncate">${bidi(x.c.title)}</span>`, value: x.earn, display: money(x.earn) }));
     stats = `${clSection(t("Statistiques"), clPeriodSeg())}
       <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">${kpis.join("")}</div>
       <div class="mt-4 lg:mt-5">${chart}</div>
@@ -111,7 +111,7 @@ function cAccueil() {
     ${onboarding}
     ${socialAlert}
     <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-5">${clWalletCard({ curve: true })}${opsCard}</div>
-    ${near ? `<div class="mt-4">${alertBox("info", t("Plus que {views} sur « {title} » pour être payé.", { views: `<strong class="font-semibold">${plural(near.left, "vue", "vues")}</strong>`, title: esc(near.c.title) }))}</div>` : ""}
+    ${near ? `<div class="mt-4">${alertBox("info", t("Plus que {views} sur « {title} » pour être payé.", { views: `<strong class="font-semibold">${plural(near.left, "vue", "vues")}</strong>`, title: bidi(near.c.title) }))}</div>` : ""}
     ${stats}
     ${clips}
     ${discover.length ? `${sectionHeader(t("À découvrir"), "#/clipper/decouvrir", t("Tout voir"))}

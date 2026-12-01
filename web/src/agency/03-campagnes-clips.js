@@ -31,7 +31,7 @@ function agCampaignCard(c) {
     <div class="flex flex-1 flex-col gap-3 px-2 pb-1 pt-3">
       <div>
         <p class="truncate text-xs text-fg-subtle">${esc(t(c.category))}</p>
-        <h3 class="mt-0.5 break-words font-sans text-[15px] font-semibold leading-snug text-fg">${esc(c.title)}</h3>
+        <h3 class="mt-0.5 break-words font-sans text-[15px] font-semibold leading-snug text-fg">${bidi(c.title)}</h3>
         <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">${statusBadge(c.status)}<span class="text-xs text-fg-subtle">${agencyStatusHint(c)}</span></div>
       </div>
       ${refused ? agReasonBox(c) : ""}

@@ -54,7 +54,7 @@ const AG_ONLINE = ["carte Edahabia", "carte CIB"];
 
 // Fiche de retrait (annuler une campagne en attente, supprimer une campagne refusée) : rappel de la campagne.
 const agCampaignSummary = (c) => `<div class="flex items-center gap-3 rounded-tile bg-muted p-3">${coverThumb(c, "md")}
-    <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${esc(c.title)}</p><p class="truncate text-xs tabular-nums text-fg-subtle">${esc(t(c.category))} · ${t("budget {amount}", { amount: da(c.budget) })}</p></div>${statusBadge(c.status)}</div>`;
+    <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${bidi(c.title)}</p><p class="truncate text-xs tabular-nums text-fg-subtle">${esc(t(c.category))} · ${t("budget {amount}", { amount: da(c.budget) })}</p></div>${statusBadge(c.status)}</div>`;
 
 function agencyModal() {
   const m = state.modal;
@@ -75,7 +75,7 @@ function agencyModal() {
     // Approuvée entre-temps (données rechargées pendant la saisie) : plus modifiable.
     if (!agEditable(c)) {
       return modalShell({
-        title: t("Modification impossible"), description: esc(c.title),
+        title: t("Modification impossible"), description: bidi(c.title),
         body: alertBox("info", t("Cette campagne a changé de statut entre-temps : elle ne peut plus être modifiée. Vous pouvez encore lui ajouter du budget ou la mettre en pause.")),
         footer: closeBtn,
       });
@@ -85,7 +85,7 @@ function agencyModal() {
       title: relaunch ? t("Modifier et relancer") : t("Modifier la campagne"),
       description: relaunch ? t("Corrigez la campagne : elle repassera en vérification par l'équipe {brand}.") : t("Elle reste en attente de vérification par l'équipe {brand}."),
       size: "xl", form: "ag-edit", live: "campaign",
-      body: `${relaunch ? alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words">${c.reviewNote ? esc(c.reviewNote) : noReason}</p>`) : ""}
+      body: `${relaunch ? alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words"${c.reviewNote ? ' dir="auto"' : ""}>${c.reviewNote ? esc(c.reviewNote) : noReason}</p>`) : ""}
         ${campaignForm("ag-edit", relaunch ? t("Relancer la campagne") : t("Enregistrer les modifications"), t("Rien n'est prélevé avant l'approbation. Le budget non consommé vous est rendu à la fin de la campagne."), c)}`,
       footer: `${cancel}<button type="submit" class="${btn("primary")}">${relaunch ? `${icon("refresh")}${t("Relancer la campagne")}` : t("Enregistrer les modifications")}</button>`,
     });
@@ -94,7 +94,7 @@ function agencyModal() {
     const c = agMine(m.id), del = m.type === "ag-delete";
     if (!c) return "";
     if (!agRemovable(c) || c.status !== (del ? "Refusée" : "En attente")) {
-      return modalShell({ title: t("Action impossible"), description: esc(c.title), body: alertBox("info", t("Cette campagne a changé de statut entre-temps : elle ne peut plus être retirée.")), footer: closeBtn });
+      return modalShell({ title: t("Action impossible"), description: bidi(c.title), body: alertBox("info", t("Cette campagne a changé de statut entre-temps : elle ne peut plus être retirée.")), footer: closeBtn });
     }
     return modalShell({
       title: del ? t("Supprimer la campagne ?") : t("Annuler la campagne ?"),
@@ -117,7 +117,7 @@ function agencyModal() {
       ...(live ? [[t("Clippers"), fmt(c.clippers), t("ont rejoint")], [t("Clips"), fmt(clips.length), t("{count} en modération", { count: fmt(clips.filter((p) => p.status === "En attente").length) })], [t("Vues"), fmt(views), t("clips validés")]] : []),
     ];
     const notice = refused
-      ? alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words">${c.reviewNote ? esc(c.reviewNote) : noReason}</p><p class="mt-2">${t("Corrigez la campagne puis relancez-la : elle repassera en vérification. Vous pouvez aussi la supprimer.")}</p>`)
+      ? alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words"${c.reviewNote ? ' dir="auto"' : ""}>${c.reviewNote ? esc(c.reviewNote) : noReason}</p><p class="mt-2">${t("Corrigez la campagne puis relancez-la : elle repassera en vérification. Vous pouvez aussi la supprimer.")}</p>`)
       : pending ? alertBox("info", t("L'équipe {brand} vérifie la campagne avant sa mise en ligne. D'ici là, vous pouvez la modifier ou l'annuler : rien n'est prélevé sur votre crédit avant l'approbation."))
       : "";
     const short = pending && cost > u.credit
@@ -133,7 +133,7 @@ function agencyModal() {
       : `${agToggle(c, "md")}<button type="button" data-action="ag-topup" data-id="${c.id}" class="${btn("primary")}">${icon("plus")}${t("Ajouter du budget")}</button>`;
     const edited = pending && c.updatedAt && date(c.updatedAt) !== date(c.createdAt) ? ` · ${t("modifiée le {date}", { date: date(c.updatedAt) })}` : "";
     return modalShell({
-      title: esc(c.title), description: `${t("{category} · créée le {date}", { category: esc(t(c.category)), date: date(c.createdAt) })}${edited}`, size: "lg", footer,
+      title: bidi(c.title), description: `${t("{category} · créée le {date}", { category: esc(t(c.category)), date: date(c.createdAt) })}${edited}`, size: "lg", footer,
       body: `<div class="cover relative grid ${c.image ? "aspect-[2/1] sm:aspect-[5/2]" : "h-28 sm:h-32"} place-items-center overflow-hidden rounded-tile" ${coverAttr(c)} aria-hidden="true">${coverArt(c)}${agRateChip(c.rate)}</div>
         <div class="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1">${statusBadge(c.status)}<span class="text-small text-fg-muted">${agencyStatusHint(c)}</span></div>
         ${notice ? `<div class="mt-4">${notice}</div>` : ""}
@@ -146,7 +146,7 @@ function agencyModal() {
         ${live ? `<div class="mt-6"><div class="mb-2 flex items-baseline justify-between gap-3"><p class="text-small font-medium text-fg">${t("Clips reçus")}</p>${clips.length > 5 ? agMoreLink("#/agence/clips", t("Voir les {count}", { count: fmt(clips.length) })) : ""}</div>
           ${clips.length ? `<ul class="divide-y divide-line rounded-tile border border-line px-3">${clips.slice(0, 5).map((p) => { const owner = userById(p.userId); return `<li class="flex items-center gap-3 py-2.5">
             ${owner ? avatar(owner, "sm") : ""}
-            <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="rounded-sm hover:underline ${FOCUS}">${esc(p.title)}</a>` : esc(p.title)}</p>
+            <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="rounded-sm hover:underline ${FOCUS}">${bidi(p.title)}</a>` : bidi(p.title)}</p>
               <p class="flex min-w-0 items-center gap-1 text-xs tabular-nums text-fg-subtle"><span class="min-w-0 truncate">${esc((owner || {}).name || t("Clipper"))}</span><span class="shrink-0" aria-hidden="true">·</span>${icon(PLATFORM_ICON[p.platform] || "film", "size-3.5 shrink-0")}<span class="shrink-0">${esc(p.platform)} · ${plural(p.views, "vue", "vues")}</span></p></div>
             <div class="flex shrink-0 flex-col items-end gap-1"><span class="text-sm font-medium">${p.status === "Validée" ? money(earningsOf(p)) : `<span class="text-fg-subtle">—</span>`}</span>${statusBadge(p.status)}</div></li>`; }).join("")}</ul>`
             : `<p class="rounded-tile border border-dashed border-line-strong px-4 py-6 text-center text-small text-fg-muted">${t("Aucun clip pour l'instant.")}</p>`}</div>` : ""}`,
@@ -157,7 +157,7 @@ function agencyModal() {
     if (!c) return "";
     const funded = c.status !== "En attente", init = LIVE.budget({ amount: 50000 });
     return modalShell({
-      title: t("Ajouter du budget"), description: t("« {title} » · crédit disponible : {amount}", { title: esc(c.title), amount: da(u.credit) }), form: "ag-topup", live: "budget",
+      title: t("Ajouter du budget"), description: t("« {title} » · crédit disponible : {amount}", { title: bidi(c.title), amount: da(u.credit) }), form: "ag-topup", live: "budget",
       body: `<div class="grid gap-3">
           ${field(t("Montant ajouté au budget"), unitInput(`name="amount" value="${fmt(50000)}" autocomplete="off" autofocus`, t("DA"), { lg: true }), funded ? t("Commission {brand} de {rate} % en plus, prélevée sur votre crédit.", { rate: c.commissionRate }) : "")}
           ${agPresetRow(init.presets)}
@@ -212,11 +212,11 @@ function agencyModal() {
     ];
     return modalShell({
       title: t("Demander le badge de vérification"), description: t("Le badge bleu indique aux clippers que votre agence a été vérifiée par l'équipe {brand}."), form: "ag-verify",
-      body: `<div class="flex items-center gap-3 rounded-tile bg-muted p-3">${avatar(u, "md")}<p class="min-w-0 break-words text-sm font-semibold text-fg">${esc(u.name)}${NB}<span aria-hidden="true">${verifiedBadge("size-4")}</span></p></div>
+      body: `<div class="flex items-center gap-3 rounded-tile bg-muted p-3">${avatar(u, "md")}<p class="min-w-0 break-words text-sm font-semibold text-fg">${bidi(u.name)}${NB}<span aria-hidden="true">${verifiedBadge("size-4")}</span></p></div>
         <ul class="mt-4 grid gap-2">${perks.map((p) => `<li class="flex gap-2 text-sm text-fg-muted">${icon("check", "mt-0.5 size-4 shrink-0 text-income")}<span>${p}</span></li>`).join("")}</ul>
         <div class="mt-5">${field(`${t("Message pour l'équipe")} ${agOptional()}`, `<textarea name="message" rows="3" maxlength="300" placeholder="${t("Site web, comptes officiels de la marque, registre du commerce…")}" class="${textareaCls}"></textarea>`, t("300 caractères maximum."))}</div>
         <p class="mt-4 flex items-start gap-2 text-small text-fg-muted">${icon("info", "mt-0.5 size-4 shrink-0 text-fg-subtle")}<span>${t("L'équipe {brand} examine chaque demande et vous informe de sa décision par notification. Des justificatifs pourront vous être demandés.")}</span></p>`,
-      footer: `${cancel}<button type="submit" class="${btn("primary")}">${icon("send")}${t("Envoyer la demande")}</button>`,
+      footer: `${cancel}<button type="submit" class="${btn("primary")}">${icon("send", "rtl:-scale-x-100")}${t("Envoyer la demande")}</button>`,
     });
   }
   return "";

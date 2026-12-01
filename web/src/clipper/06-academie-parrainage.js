@@ -91,7 +91,7 @@ function cParrainage() {
     const state = x.firstWithdrawal ? badge(t("Premier retrait effectué"), "success", { ic: "check" }) : badge(t("Inscrit"), "idle", { dot: true });
     return `<li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
       ${avatar({ id: x.name + x.joined, name: x.name }, "md")}
-      <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${esc(x.name)}</p>
+      <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${bidi(x.name)}</p>
         <p class="flex flex-wrap gap-x-1 text-xs tabular-nums text-fg-subtle"><span>${t("Inscrit le {date}", { date: date(x.joined) })}</span>${x.bonus ? `<span>· ${t("prime de {amount}", { amount: da(x.bonus) })}</span>` : ""}</p>
         <div class="mt-1.5 sm:hidden">${state}</div></div>
       <div class="hidden shrink-0 sm:block">${state}</div>

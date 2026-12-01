@@ -15,6 +15,11 @@
   @media (min-width: 64rem) { html { scroll-padding-bottom: 1rem; } }
   /* Croix native des champs de recherche masquée : l'app pose son propre bouton « Effacer » (searchInput). */
   input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+  /* Champs de texte libre (nom, titre, présentation, message) : chaque paragraphe prend le sens de son contenu (un titre
+     français dans l'interface arabe, et l'inverse), et un champ vide garde celui de la page (texte indicatif arabe à
+     droite). dir="auto" ne convient pas : un champ vide y passe de gauche à droite. Les champs email et lien restent
+     de gauche à droite (dir="ltr"). */
+  textarea, input:is([type="text"], [type="search"], :not([type])) { unicode-bidi: plaintext; }
   /* Grille sans colonnes déclarées (« grid gap-4 », l'empilement des cartes sur téléphone) : sa colonne implicite (auto)
      ne descend jamais sous la largeur minimale de son contenu, si bien qu'un nom, un montant ou un libellé insécable
      élargit la carte au-delà de l'écran. Une colonne minmax(0, 1fr) suit la largeur disponible ; les utilitaires

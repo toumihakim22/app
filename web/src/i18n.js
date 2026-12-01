@@ -51,6 +51,13 @@ function tPlural(n, one, many) {
 // Texte venu du serveur : traduction exacte, sinon premier motif qui correspond, sinon le texte d'origine.
 // Le serveur écrit le nom de la plateforme en toutes lettres : il est remis en « {brand} » pour chercher la traduction.
 // Les montants du texte obtenu passent en espaces insécables (nbAmounts), en français comme dans les autres langues.
+// Une partie reprise du texte d'origine (titre, nom, motif) est isolée (U+2068…U+2069) dès qu'elle contient une lettre :
+// sa ponctuation reste à sa place dans une phrase de l'autre sens d'écriture (« Promo Ramadan ! » dans une phrase arabe).
+const tServerPart = (s) => (/\p{L}/u.test(s) ? `\u2068${s}\u2069` : s);
+// Montant signé (« +7 230 دج ») dans une phrase de droite à gauche : signe et chiffres isolés de gauche à droite, comme
+// uiSigned (ui.js) ; sinon le « + » passe à droite du nombre. Signe en début de texte ou après une espace, « ( », « : »,
+// « « » ou un isolat : un tiret entre deux nombres (date) n'est pas touché.
+const rtlSigned = (s) => (isRtl() ? s.replace(/(^|[\s(:«\u2068])([+\u2212-])(\u2068?)(\d{1,3}(?:\u00a0\d{3})*)/g, "$1$3\u2066$2$4\u2069") : s);
 function tServer(s) {
   if (!s) return s;
   if (LANG === "fr") return nbAmounts(s);
@@ -59,7 +66,7 @@ function tServer(s) {
   if (typeof exact === "string") return nbAmounts(withBrand(exact));
   for (const [rx, out] of I18N_RX[LANG]) {
     const m = key.match(rx);
-    if (m) return nbAmounts(withBrand(out.replace(/\$(\d)/g, (_, i) => (m[+i] !== undefined ? tServer(withBrand(m[+i])) : ""))));
+    if (m) return rtlSigned(nbAmounts(withBrand(out.replace(/\$(\d)/g, (_, i) => (m[+i] !== undefined ? tServerPart(tServer(withBrand(m[+i]))) : "")))));
   }
   return nbAmounts(s);
 }
