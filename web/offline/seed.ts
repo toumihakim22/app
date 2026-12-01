@@ -19,6 +19,20 @@ export const ADMIN_EMAIL = "admin@clipboost.dz";
 export const ADMIN_PASSWORD = "AdminClip2026";
 export const DEMO_PASSWORD = "Clipboost2026";
 
+/**
+ * Comptes d'exemple proposés sur l'écran de connexion de la version autonome : web/src/auth.js les lit sur l'API
+ * simulée (__CLIPBOOST_OFFLINE__.demoAccounts), si bien que leurs mots de passe ne sont que dans la version autonome,
+ * jamais dans l'application en ligne. label : en français, traduit à l'affichage ; name : repris par la connexion
+ * simulée avec Google, Apple ou Discord quand son adresse est saisie.
+ */
+export const DEMO_ACCOUNTS = [
+  { label: "Admin", name: `Équipe ${BRAND_NAME}`, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, admin: true },
+  { label: "Clipper", name: "Yacine Benali", email: "yacine@clipboost.dz", password: DEMO_PASSWORD },
+  { label: "Agence", name: "Tassili Sport", email: "agence@clipboost.dz", password: DEMO_PASSWORD },
+  { label: "Agence, badge demandé", name: "Hoggar Boissons", email: "hoggar@clipboost.dz", password: DEMO_PASSWORD },
+  { label: "Agence vérifiée", name: "Djurdjura Médias", email: "djurdjura@clipboost.dz", password: DEMO_PASSWORD, verified: true },
+];
+
 export async function seed(): Promise<Store> {
   const db = emptyStore();
   insertUser(db, { id: newId(), role: "admin", email: ADMIN_EMAIL, name: `Équipe ${BRAND_NAME}`, passwordHash: await hashPassword(ADMIN_PASSWORD) });

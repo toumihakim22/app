@@ -16,6 +16,7 @@ import { markThreadRead, sendMessage } from "./messages";
 import { lookupReferral } from "./referrals";
 import { createLesson, deleteLesson, moveLesson, updateLesson } from "./academy";
 import { resumeOnlineTopUp, simulatePayment, startOnlineTopUp } from "./payments";
+import { DEMO_ACCOUNTS } from "./seed";
 import { publicState, stateFor } from "./state";
 import { runDueJobs, trackViews } from "./tracking";
 import { viewsTrackedText } from "../../lib/server/rules";
@@ -443,6 +444,8 @@ export const offlineApi = {
   fetch: (path: string, init?: { method?: string; body?: BodyInit | null }) => serial(() => handle(path, init)),
   /** Efface les données enregistrées dans ce navigateur : les données d'exemple seront recréées. */
   reset: () => serial(async () => clear()),
+  /** Comptes d'exemple de l'écran de connexion, avec leurs mots de passe (web/offline/seed.ts). */
+  demoAccounts: DEMO_ACCOUNTS,
 };
 
 (globalThis as { __CLIPBOOST_OFFLINE__?: typeof offlineApi }).__CLIPBOOST_OFFLINE__ = offlineApi;

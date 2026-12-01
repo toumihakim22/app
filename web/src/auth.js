@@ -206,7 +206,7 @@ function authDemoIdentity(provider, mode, role) {
   const email = String(typed.email || "").trim().toLowerCase(), validEmail = isEmail(email);
   if (mode === "login") {
     if (!validEmail) return { name: "Yacine Benali", email: "yacine@clipboost.dz" };
-    const known = AUTH_DEMO.find((d) => d.email === email);
+    const known = authDemo().find((d) => d.email === email);
     return { name: known ? known.name : authNameFromEmail(email), email };
   }
   const name = role === "agence" ? String(typed.agency || "").trim() : `${String(typed.first || "").trim()} ${String(typed.last || "").trim()}`.trim();
@@ -551,25 +551,22 @@ const devCodeNotice = (devCode) => alertBox("warning", `<p>${window.__CLIPBOOST_
   : t("Mode développement\u00a0: aucun email n'est envoyé. Code\u00a0:")}</p>
   <b class="mt-1 block text-base font-semibold" dir="ltr">${code(devCode)}</b>`).replace('role="note"', 'role="status"');
 
-// Version autonome : comptes d'exemple créés au premier lancement (voir web/offline/seed.ts). label : en français,
-// traduit à l'affichage. name : nom du compte,
-// repris par la connexion simulée avec Google, Apple ou Discord quand son adresse est saisie.
-const AUTH_DEMO = [
-  { label: "Admin", name: `Équipe ${BRAND}`, email: "admin@clipboost.dz", password: "AdminClip2026" },
-  { label: "Clipper", name: "Yacine Benali", email: "yacine@clipboost.dz", password: "Clipboost2026" },
-  { label: "Agence", name: "Tassili Sport", email: "agence@clipboost.dz", password: "Clipboost2026" },
-  { label: "Agence, badge demandé", name: "Hoggar Boissons", email: "hoggar@clipboost.dz", password: "Clipboost2026" },
-  { label: "Agence vérifiée", name: "Djurdjura Médias", email: "djurdjura@clipboost.dz", password: "Clipboost2026", verified: true },
-];
-const demoAccounts = () => `<div class="mt-8">${alertBox("info", `<p class="font-medium">${t("Mode démo\u00a0: les données restent dans ce navigateur.")}</p>
-  <ul class="mt-2 grid gap-1.5">${AUTH_DEMO.map((d) => `<li class="flex items-center gap-2">
+// Version autonome : comptes d'exemple créés au premier lancement, lus sur l'API simulée (web/offline/seed.ts,
+// DEMO_ACCOUNTS) : leurs mots de passe ne sont que dans la version autonome, jamais dans l'application en ligne.
+// label : en français, traduit à l'affichage ; name : repris par la connexion simulée avec Google, Apple ou Discord.
+const authDemo = () => window.__CLIPBOOST_OFFLINE__?.demoAccounts ?? [];
+const demoAccounts = () => {
+  const accounts = authDemo(), admin = accounts.find((d) => d.admin), demo = accounts.find((d) => !d.admin);
+  return `<div class="mt-8">${alertBox("info", `<p class="font-medium">${t("Mode démo\u00a0: les données restent dans ce navigateur.")}</p>
+  <ul class="mt-2 grid gap-1.5">${accounts.map((d) => `<li class="flex items-center gap-2">
     <span class="min-w-0 flex-1"><span class="flex items-center gap-1 text-xs">${t(d.label)}${d.verified ? `<span aria-hidden="true">${verifiedBadge("size-3.5")}</span>` : ""}</span><span class="block truncate text-fg" dir="ltr">${code(d.email)}</span></span>
     <button type="button" data-action="auth-copy" data-value="${d.email}" class="${iconBtn("sm")}" aria-label="${esc(t("Copier {email}", { email: d.email }))}" title="${esc(t("Copier"))}">${icon("copy")}</button>
     <button type="button" data-action="auth-demo" data-value="${d.email}" class="${btn("secondary", "sm")}" aria-label="${esc(t("Utiliser le compte {label}", { label: t(d.label) }))}">${t("Utiliser")}</button></li>`).join("")}</ul>
-  <p class="mt-2 text-xs">${t("Mot de passe\u00a0: {admin} pour l'admin, {demo} pour les comptes d'exemple.", { admin: code("AdminClip2026"), demo: code("Clipboost2026") })}</p>`)}</div>`;
+  ${admin && demo ? `<p class="mt-2 text-xs">${t("Mot de passe\u00a0: {admin} pour l'admin, {demo} pour les comptes d'exemple.", { admin: code(admin.password), demo: code(demo.password) })}</p>` : ""}`)}</div>`;
+};
 // « Utiliser » : remplit l'adresse et le mot de passe du compte choisi, puis place le focus sur « Se connecter ».
 function authUseDemo(email) {
-  const f = document.querySelector('form[data-form="login"]'), acc = AUTH_DEMO.find((d) => d.email === email);
+  const f = document.querySelector('form[data-form="login"]'), acc = authDemo().find((d) => d.email === email);
   if (!f || !acc) return;
   f.elements.email.value = acc.email;
   f.elements.password.value = acc.password;

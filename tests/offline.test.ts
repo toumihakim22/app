@@ -185,6 +185,19 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   assert.equal(linkOf(notes, /non consommés sur/), `#/agence/budget/${campaignId}`);
 });
 
+test("écran de connexion de la version autonome : chaque compte d'exemple proposé se connecte avec son mot de passe", async () => {
+  const accounts = offlineApi.demoAccounts;
+  assert.equal(accounts.length, 5);
+  for (const d of accounts) {
+    const r = await login(d.email, d.password);
+    assert.equal(r.status, 200, d.email);
+    const s = await state(), me = s.users.find((u: { id: string }) => u.id === s.me.id);
+    assert.equal(me.role, "admin" in d && d.admin ? "admin" : d.label.startsWith("Agence") ? "agence" : "clipper", d.email);
+    assert.equal(me.name, d.name);
+    if ("verified" in d) assert.equal(me.verified, true, d.email);
+  }
+});
+
 test("anciennes notifications sans lien : lien déduit du texte", async () => {
   // Copie du navigateur antérieure aux liens : la propriété link n'existe pas dans les notifications enregistrées.
   const accounts: [string, string?][] = [["yacine@clipboost.dz"], ["lina@clipboost.dz"], ["agence@clipboost.dz"], ["atlas@test.dz", "Atlas2026x"], ["admin@clipboost.dz", "AdminClip2026"]];

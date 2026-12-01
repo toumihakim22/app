@@ -32,6 +32,15 @@ if (process.argv.includes("--demo")) {
   }
 }
 
+// Mots de passe des comptes de démonstration, écrits dans le code public (données d'exemple, version autonome) :
+// jamais pour le vrai compte administrateur. Acceptés seulement avec --demo, sur une base de démonstration.
+const DEMO_PASSWORD = "Clipboost2026";
+const DEMO_PASSWORDS = [DEMO_PASSWORD, "AdminClip2026"];
+if (!process.argv.includes("--demo") && DEMO_PASSWORDS.includes(process.env.ADMIN_PASSWORD ?? "")) {
+  console.error("ADMIN_PASSWORD est un mot de passe de démonstration, public dans le code : choisissez-en un autre pour le compte administrateur. Rien n'a été modifié.");
+  process.exit(1);
+}
+
 const { db, migrate, close } = await openDb();
 await migrate();
 
@@ -53,7 +62,7 @@ if (process.argv.includes("--demo")) {
     console.log("Des campagnes existent déjà : données d'exemple ignorées.");
   } else {
     const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
-    const pwd = await hashPassword("Clipboost2026");
+    const pwd = await hashPassword(DEMO_PASSWORD);
     // Chaque clipper a son code de parrainage (celui de Yacine est fixe : DEMO_REFERRAL_CODE).
     const U = (role: "clipper" | "agence", name: string, email: string, extra: Partial<typeof schema.users.$inferInsert> = {}) =>
       ({ id: newId(), role, name, email, passwordHash: pwd, referralCode: role === "clipper" ? referralCode(randomBytes(8)) : null, ...extra });
@@ -280,7 +289,7 @@ if (process.argv.includes("--demo")) {
     // Les événements de plus de 2 jours sont déjà lus ; les plus récents restent à lire.
     await db.insert(schema.activity).values(acts.map(([days, icon, text]) => ({ id: newId(), icon, text, createdAt: daysAgo(days) })));
     await db.insert(schema.notifications).values(notes.map(([u, days, icon, text, href]) => ({ id: newId(), userId: u.id, icon, text, link: href, read: days > 2, createdAt: daysAgo(days) })));
-    console.log("Données d'exemple créées (mot de passe des comptes d'exemple : Clipboost2026).");
+    console.log(`Données d'exemple créées (mot de passe des comptes d'exemple : ${DEMO_PASSWORD}).`);
     console.log("Comptes : yacine@, amira@, lina@ (clippers), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @clipboost.dz.");
   }
 }
