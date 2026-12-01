@@ -6,6 +6,7 @@ import { logActivity, notify } from "../events";
 import { badRequest, notFound } from "../http";
 import { link } from "../links";
 import { storeImage } from "../media";
+import { payoutChangedText } from "../rules";
 
 export type ProfileInput = {
   name?: string; contact?: string; country?: string; bio?: string; handles?: Handles; payoutMethod?: string; payoutAccount?: string;
@@ -14,7 +15,8 @@ export type ProfileInput = {
 
 /**
  * Profil du compte connecté. Tous les comptes (admin compris) : nom, pays, photo de profil, langue de l'interface.
- * Agence : contact, présentation, photo de couverture. Clipper : présentation, moyen de retrait.
+ * Agence : contact, présentation, photo de couverture. Clipper : présentation, moyen de retrait ; ses retraits en cours
+ * gardent le compte enregistré avec leur demande, et un changement pendant qu'un retrait attend l'équipe est noté au journal.
  */
 export async function updateProfile(user: User, input: ProfileInput) {
   const db = await getDb();
@@ -40,6 +42,12 @@ export async function updateProfile(user: User, input: ProfileInput) {
     if (patch.name === "") throw badRequest("Le nom est obligatoire");
     if (!Object.keys(patch).length) return;
     await tx.update(schema.users).set(patch).where(eq(schema.users.id, me.id));
+    const T = schema.transactions;
+    const payoutChanged = (patch.payoutMethod !== undefined && patch.payoutMethod !== me.payoutMethod) || (patch.payoutAccount !== undefined && patch.payoutAccount !== me.payoutAccount);
+    if (payoutChanged) {
+      const [pending] = await tx.select({ id: T.id }).from(T).where(and(eq(T.userId, me.id), eq(T.type, "retrait"), eq(T.status, "En cours"))).limit(1);
+      if (pending) await logActivity(tx, "💳", payoutChangedText(patch.name ?? me.name));
+    }
     // Les campagnes d'une agence portent son nom (marque affichée aux clippers).
     if (me.role === "agence" && patch.name && patch.name !== me.name) {
       await tx.update(schema.campaigns).set({ brand: patch.name }).where(eq(schema.campaigns.ownerId, me.id));

@@ -135,6 +135,9 @@ async function act(method, path, body, success, after) {
   } catch (e) {
     // Session expirée : retour à la connexion (onRoute() referme modale, menus et tiroir).
     if (e.status === 401) { await refresh().catch(() => {}); state.modal = null; navigate("#/connexion"); }
+    // État changé depuis l'affichage (409 : montant, budget, risque d'une confirmation de l'équipe) : données rechargées,
+    // la modale ouverte se réaffiche avec l'état actuel (saisie gardée).
+    if (e.status === 409) { await refresh().catch(() => {}); render(); }
     // Message du serveur (français) traduit à l'affichage dans la langue choisie.
     toast(tServer(e.message), "danger");
     return null;

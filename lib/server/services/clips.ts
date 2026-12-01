@@ -1,13 +1,14 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, isUniqueViolation, schema } from "../db";
 import { PLATFORM_HOSTS } from "../gradients";
 import type { User } from "../auth";
 import { logActivity, notify } from "../events";
-import { badRequest, notFound } from "../http";
+import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { belowMin, clipRisk, payoutDelta, RISK_WINDOW_DAYS, sentence, socialLinkError, utcDay, viewsFor, weekStart } from "../rules";
+import { belowMin, clipRisk, isHighRisk, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
 import { getSettings } from "../settings";
+import { checkOwnership, isOwnershipPayable } from "./ownership";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
@@ -15,7 +16,12 @@ const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")}
  * Un clip publié sur une ou plusieurs plateformes de la campagne : une publication par lien, toutes du même lot (`batch`).
  * Tous les liens sont contrôlés avant le moindre enregistrement : plateforme acceptée par la campagne,
  * lien https vers cette plateforme (PLATFORM_HOSTS), publié depuis le compte vérifié du clipper sur cette plateforme
- * (socialLinkError : compte vérifié, et même compte quand le lien le nomme), lien jamais soumis.
+ * (socialLinkError : compte vérifié, et même compte quand le lien le nomme), lien contenant l'identifiant de la vidéo
+ * (videoKeyOf : un lien court, de partage ou de profil est refusé), lien et vidéo jamais soumis (la même vidéo sous une
+ * autre forme de lien est refusée ; l'index unique sur publications.video_key couvre deux envois simultanés).
+ * Enfin, la propriété de chaque vidéo est contrôlée par l'API de sa plateforme (checkOwnership, services/ownership.ts) :
+ * vidéo d'un autre compte, ou publiée avant la mise en ligne de la campagne, refusée ; sans réponse complète de l'API,
+ * vérification manuelle par l'équipe (publications.ownership et sa note gardent la trace du contrôle).
  * Le score de risque part de l'âge des comptes (« Compte récent ») ; les relevés de vues le complètent ensuite.
  */
 export async function submitClip(user: User, input: { campaignId: string; title: string; links: { platform: string; url: string }[] }) {
@@ -28,7 +34,7 @@ export async function submitClip(user: User, input: { campaignId: string; title:
   if (!member) throw badRequest("Rejoignez la campagne avant de soumettre un clip");
   // Comptes sociaux vérifiés du clipper (Profil → Comptes sociaux), par plateforme.
   const S = schema.socialAccounts;
-  const accounts = await db.select({ platform: S.platform, handle: S.handle, verifiedAt: S.verifiedAt }).from(S).where(and(eq(S.userId, user.id), eq(S.status, "verified")));
+  const accounts = await db.select({ id: S.id, platform: S.platform, handle: S.handle, externalId: S.externalId, verifiedAt: S.verifiedAt }).from(S).where(and(eq(S.userId, user.id), eq(S.status, "verified")));
   const verified = new Map(accounts.map((a) => [a.platform, a.handle]));
   const links = input.links.map(({ platform, url: raw }) => {
     if (!c.platforms.includes(platform)) throw badRequest(`Cette campagne n'accepte pas ${platform}`);
@@ -41,14 +47,27 @@ export async function submitClip(user: User, input: { campaignId: string; title:
     if (!url || url.protocol !== "https:" || !PLATFORM_HOSTS[platform]?.test(url.hostname)) throw badRequest(`Le lien doit être un lien ${platform} (https://…)`);
     const accountError = socialLinkError(platform, url.toString(), verified.get(platform));
     if (accountError) throw badRequest(accountError);
-    return { platform, url: url.toString() };
+    const videoKey = videoKeyOf(platform, url.toString());
+    if (!videoKey) throw badRequest(`Lien ${platform} incomplet : collez le lien complet de la vidéo (pas un lien court, de partage ou de profil)`);
+    return { platform, url: url.toString(), videoKey };
   });
-  const urls = links.map((l) => l.url);
+  const urls = links.map((l) => l.url), keys = links.map((l) => l.videoKey);
   if (new Set(urls).size !== urls.length) throw badRequest("Le même lien est indiqué deux fois");
-  // Lien déjà soumis (par ce clipper ou un autre) : le premier dans l'ordre de l'envoi est cité.
-  const taken = new Set((await db.select({ url: schema.publications.url }).from(schema.publications).where(inArray(schema.publications.url, urls))).map((r) => r.url));
-  const dup = urls.find((u) => taken.has(u));
+  if (new Set(keys).size !== keys.length) throw badRequest("La même vidéo est indiquée deux fois");
+  // Lien ou vidéo déjà soumis (par ce clipper ou un autre, sous n'importe quelle forme de lien) : le premier lien de
+  // l'envoi concerné est cité.
+  const P = schema.publications;
+  const taken = await db.select({ url: P.url, videoKey: P.videoKey }).from(P).where(or(inArray(P.url, urls), inArray(P.videoKey, keys)));
+  const takenUrls = new Set(taken.map((r) => r.url)), takenKeys = new Set(taken.map((r) => r.videoKey));
+  const dup = urls.find((u) => takenUrls.has(u));
   if (dup) throw badRequest(`Ce lien a déjà été soumis : ${dup}`);
+  const dupVideo = links.find((l) => takenKeys.has(l.videoKey));
+  if (dupVideo) throw badRequest(`Cette vidéo a déjà été soumise : ${dupVideo.url}`);
+  // Propriété de chaque vidéo, par l'API de sa plateforme (en parallèle) : le premier refus, dans l'ordre des liens, est renvoyé.
+  const startedAt = c.startedAt ?? c.createdAt, checkedAt = new Date();
+  const checks = await Promise.all(links.map((l) => checkOwnership(accounts.find((a) => a.platform === l.platform)!, l.url, startedAt)));
+  const refused = checks.find((x) => "refuse" in x);
+  if (refused) throw badRequest(refused.refuse);
   const title = input.title.trim(), batch = newId();
   const ids = links.map(() => newId()), now = Date.now();
   const risk = (platform: string) => clipRisk({ createdAt: now, views: 0, likes: null }, [], {
@@ -57,14 +76,15 @@ export async function submitClip(user: User, input: { campaignId: string; title:
   try {
     await db.transaction(async (tx) => {
       await tx.insert(schema.publications).values(links.map((l, i) => {
-        const { score, flags } = risk(l.platform);
-        return { id: ids[i], userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, batch, riskScore: score, riskFlags: flags, createdAt: new Date(now) };
+        const { score, flags } = risk(l.platform), check = checks[i];
+        const ownership = "ownership" in check ? { ownership: check.ownership, ownershipNote: check.note, ownershipCheckedAt: checkedAt } : {};
+        return { id: ids[i], userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, videoKey: l.videoKey, batch, riskScore: score, riskFlags: flags, ...ownership, createdAt: new Date(now) };
       }));
       await logActivity(tx, "🎬", `${user.name} a soumis le clip « ${title} » (${c.title}).`);
     });
   } catch (err) {
-    // Le même lien soumis au même instant par une autre requête (index unique sur l'URL).
-    if (isUniqueViolation(err)) throw badRequest("Ce lien a déjà été soumis");
+    // Le même lien ou la même vidéo soumis au même instant par une autre requête (index uniques sur le lien et la vidéo).
+    if (isUniqueViolation(err)) throw badRequest("Cette vidéo a déjà été soumise");
     throw err;
   }
   return { id: ids[0], ids };
@@ -82,7 +102,11 @@ const paying = (c: { status: string }) => c.status === "Active" || c.status === 
  * `likes` : undefined ou null garde les likes connus. Chaque relevé remplace celui du jour dans l'historique
  * (view_snapshots), sauf celui fait avant le début de la semaine du classement, date le dernier relevé et recalcule le
  * score de risque du clip.
- * Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée.
+ * Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
+ * dans la limite du plafond choisi pour la campagne (par clip, partagé par les liens de son envoi : clipPaid ; ou par
+ * plateforme : voir payoutDelta). Un doublon (duplicateOf, migration
+ * 0012) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée par l'API ni confirmée par l'équipe
+ * (ownership, migration 0013 : clip validé avant ce contrôle, en attente de confirmation).
  */
 export async function recordViews(id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const db = await getDb();
@@ -99,12 +123,13 @@ export async function recordViews(id: string, views: number, likes?: number | nu
     await tx.insert(V).values({ publicationId: id, day: utcDay(now), views, likes: nextLikes, recordedAt: now })
       .onConflictDoUpdate({ target: [V.publicationId, V.day], set: { views, likes: nextLikes, recordedAt: now }, setWhere: sql`${V.recordedAt} >= ${new Date(weekStart(now.getTime())).toISOString()}::timestamptz` });
     const { score, flags } = await riskOf(tx, p, views, nextLikes);
-    await tx.update(schema.publications).set({ views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags }).where(eq(schema.publications.id, id));
-    if (p.status !== "Validée" || !p.approvedAt) return;
+    // Premier relevé du clip : ses vues deviennent la référence du classement (firstViews), jamais modifiée ensuite.
+    await tx.update(schema.publications).set({ views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags, firstViews: p.firstViews ?? views }).where(eq(schema.publications.id, id));
+    if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !isOwnershipPayable(p.ownership)) return;
     if (Date.now() - p.approvedAt.getTime() > settings.earningDays * 86_400_000) return;
     const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
     if (!paying(c)) return;
-    const extra = payoutDelta(views, c, p.paid);
+    const extra = payoutDelta(views, c, p.paid, await clipPaid(tx, p));
     if (!extra) return;
     await credit(tx, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
   });
@@ -116,7 +141,7 @@ type Camp = typeof schema.campaigns.$inferSelect;
 
 /**
  * Score de risque d'un clip (clipRisk, lib/server/rules.ts) : ses derniers relevés jour par jour, l'inscription du
- * clipper et la vérification de son compte social sur la plateforme du clip.
+ * clipper, la vérification de son compte social sur la plateforme du clip, et un éventuel doublon de vidéo.
  */
 async function riskOf(tx: Tx, p: Pub, views: number, likes: number | null) {
   const V = schema.viewSnapshots, S = schema.socialAccounts;
@@ -124,7 +149,20 @@ async function riskOf(tx: Tx, p: Pub, views: number, likes: number | null) {
     .map(({ recordedAt, ...x }) => ({ ...x, at: recordedAt.getTime() }));
   const [u] = await tx.select({ createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.id, p.userId));
   const [social] = await tx.select({ verifiedAt: S.verifiedAt }).from(S).where(and(eq(S.userId, p.userId), eq(S.platform, p.platform), eq(S.status, "verified")));
-  return clipRisk({ createdAt: p.createdAt.getTime(), views, likes }, latest, { userCreatedAt: u?.createdAt.getTime() ?? null, socialVerifiedAt: social?.verifiedAt?.getTime() ?? null });
+  return clipRisk({ createdAt: p.createdAt.getTime(), views, likes }, latest, { userCreatedAt: u?.createdAt.getTime() ?? null, socialVerifiedAt: social?.verifiedAt?.getTime() ?? null }, { duplicate: !!p.duplicateOf });
+}
+
+/**
+ * Déjà versé pour le clip entier, dont le plafond par clip est partagé (payoutDelta) : tous les liens de son envoi (même lot, tous
+ * dans la campagne du clip : l'index de la campagne sert la recherche), ce lien compris ; un lien sans lot est seul. Lu
+ * sous le verrou de la campagne (validateClip, recordViews) : deux liens du même lot sont payés l'un après l'autre, et le
+ * second voit ce que le premier a reçu.
+ */
+async function clipPaid(tx: Tx, p: Pub) {
+  if (!p.batch) return p.paid;
+  const P = schema.publications;
+  const [row] = await tx.select({ total: sql<string>`coalesce(sum(${P.paid}), 0)` }).from(P).where(and(eq(P.campaignId, p.campaignId), eq(P.batch, p.batch)));
+  return Number(row?.total ?? p.paid);
 }
 
 async function credit(tx: Tx, p: Pub, c: Camp, amount: number, label: string, holdDays: number) {
@@ -143,25 +181,58 @@ async function credit(tx: Tx, p: Pub, c: Camp, amount: number, label: string, ho
   }
 }
 
+/** Propriété confirmée par l'équipe après vérification manuelle : la note précédente (raison de cette vérification) est gardée. */
+const confirmedOwnership = (admin: User, p: Pub, at: Date) => ({ ownership: "confirmed" as const, ownershipNote: ownershipConfirmedNote(admin.name, p.ownershipNote), ownershipCheckedAt: at });
+
 /**
  * Validation d'un clip, verrouillé (for update) par l'appelant dans sa transaction : validation normale (reviewClip)
  * ou recours accepté (services/appeals.ts), mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon
  * l'erreur est levée et rien n'est enregistré. Le clip est validé (début de sa fenêtre de gains) et le gain de ses vues
- * relevées (seuil, plafond, budget restant) crédité au clipper, avec sa notification (credit). Renvoie le montant crédité.
+ * relevées (seuil du lien, plafond de la campagne : par clip, partagé par les liens de son envoi, ou par plateforme ;
+ * budget restant) crédité au clipper, avec
+ * sa notification (credit). Renvoie le montant crédité.
+ * Un doublon de vidéo (duplicateOf) n'est jamais validé : il ne peut qu'être refusé.
+ * Propriété de la vidéo ni vérifiée par l'API ni confirmée (ownership) : l'équipe doit confirmer l'avoir vérifiée
+ * (`confirmOwnership`), sinon la validation est refusée ; sa confirmation est enregistrée (note, date, journal).
+ * Risque élevé (score enregistré au dernier relevé, isHighRisk) : l'équipe doit confirmer avoir examiné ses signaux
+ * (`confirmRisk`), sinon la validation est refusée (409 : le score a pu monter depuis l'affichage) ; trace au journal.
  */
-export async function validateClip(tx: Tx, p: Pub, holdDays: number) {
+export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, confirmOwnership = false, confirmRisk = false }: { admin: User; confirmOwnership?: boolean; confirmRisk?: boolean }) {
+  if (p.duplicateOf) throw badRequest("Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.");
   const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
   // Campagne terminée : son budget restant a été rendu à l'agence, un gain ne serait plus couvert. Le clip peut être refusé.
   if (!paying(c)) throw badRequest("Cette campagne est terminée : ce clip ne peut plus être validé");
   if (belowMin(p.views, c)) throw badRequest(`Seuil non atteint : ${viewsFor(c.minPayout, c.rate).toLocaleString("fr-FR")} vues minimum`);
+  const unverified = !isOwnershipPayable(p.ownership);
+  if (unverified && !confirmOwnership) throw badRequest(OWNERSHIP_UNCONFIRMED);
+  const risky = isHighRisk(p.riskScore);
+  if (risky && !confirmRisk) throw conflict(RISK_UNCONFIRMED);
   const now = new Date();
-  await tx.update(schema.publications).set({ status: "Validée", approvedAt: now }).where(eq(schema.publications.id, p.id));
-  const amount = payoutDelta(p.views, c, p.paid);
+  await tx.update(schema.publications).set({ status: "Validée", approvedAt: now, ...(unverified ? confirmedOwnership(admin, p, now) : {}) }).where(eq(schema.publications.id, p.id));
+  if (unverified) await logActivity(tx, "🛡️", ownershipConfirmedText(p.title, admin.name));
+  if (risky) await logActivity(tx, "⚠️", riskAcceptedText(p.title, p.riskScore, admin.name));
+  const amount = payoutDelta(p.views, c, p.paid, await clipPaid(tx, p));
   if (amount > 0) await credit(tx, { ...p, status: "Validée", approvedAt: now }, c, amount, c.title, holdDays);
   return amount;
 }
 
-export async function reviewClip(admin: User, id: string, decision: { approve: true } | { approve: false; reason: string }) {
+/**
+ * L'équipe confirme à la main la propriété de la vidéo d'un clip que l'API n'a pas vérifiée, hors validation : surtout un
+ * clip validé avant le contrôle (migration 0013), dont les vues supplémentaires peuvent ensuite de nouveau être payées.
+ * Un clip en attente est confirmé à sa validation (validateClip).
+ */
+export async function confirmClipOwnership(admin: User, id: string) {
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    const [p] = await tx.select().from(schema.publications).where(eq(schema.publications.id, id)).for("update");
+    if (!p) throw notFound("Clip introuvable");
+    if (isOwnershipPayable(p.ownership)) throw badRequest("La propriété de cette vidéo est déjà vérifiée");
+    await tx.update(schema.publications).set(confirmedOwnership(admin, p, new Date())).where(eq(schema.publications.id, id));
+    await logActivity(tx, "🛡️", ownershipConfirmedText(p.title, admin.name));
+  });
+}
+
+export async function reviewClip(admin: User, id: string, decision: { approve: true; confirmOwnership?: boolean; confirmRisk?: boolean } | { approve: false; reason: string }) {
   const db = await getDb();
   const settings = await getSettings();
   await db.transaction(async (tx) => {
@@ -174,7 +245,7 @@ export async function reviewClip(admin: User, id: string, decision: { approve: t
       await logActivity(tx, "🚫", `Clip « ${p.title} » refusé par ${admin.name}.`);
       return;
     }
-    const amount = await validateClip(tx, p, settings.holdDays);
+    const amount = await validateClip(tx, p, settings.holdDays, { admin, confirmOwnership: decision.confirmOwnership, confirmRisk: decision.confirmRisk });
     if (!amount) await notify(tx, p.userId, "✅", `Votre clip « ${p.title} » a été validé.`, link.clip(p.id));
     await logActivity(tx, "✅", `Clip « ${p.title} » validé (${fmt(amount)}).`);
   });

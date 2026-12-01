@@ -59,7 +59,7 @@ function agCampaignError(d) {
   if (n.rate > 2000) return ["rate", t("Tarif maximum : 2 000 DA pour 1 000 vues.")];
   if (!(n.maxPayout > n.minPayout)) return ["maxPayout", t("Le plafond doit être supérieur au seuil.")];
   if (!(n.budget >= min)) return ["budget", t("Le budget minimum est de {amount}.", { amount: da(min) })];
-  if (n.maxPayout > n.budget) return ["maxPayout", t("Le plafond par clip ne peut pas dépasser le budget.")];
+  if (n.maxPayout > n.budget) return ["maxPayout", n.capScope === "platform" ? t("Le plafond par plateforme ne peut pas dépasser le budget.") : t("Le plafond par clip ne peut pas dépasser le budget.")];
   if (!n.platforms.length) return [`pf-${PLATFORMS[0]}`, t("Choisissez au moins une plateforme.")];
   return null;
 }

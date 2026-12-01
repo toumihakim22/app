@@ -47,13 +47,9 @@ function handleAdminAction(action, el) {
     case "adm-appeal": return admOpenSheet("adm-appeal", id);
     case "adm-proof": return admOpen({ type: "adm-proof", id });
     case "adm-appeal-decide": return admOpen({ type: "adm-appeal-decide", id, decision: v === "approve" ? "approve" : "refuse" });
-    // Décisions sur une campagne. L'approbation débite le crédit de l'agence (budget + commission) : le serveur la refuse
-    // si le crédit ne suffit pas (message traduit par data.js) ; la fiche est refermée après une décision réussie.
-    case "adm-camp-approve": {
-      const c = campaignById(id);
-      if (!c) return;
-      return act("PATCH", `/api/campaigns/${id}`, { status: "Active" }, t("« {title} » est approuvée et en ligne", { title: c.title }), () => admPop(["adm-camp"], id));
-    }
+    // Décisions sur une campagne. L'approbation débite le crédit de l'agence (budget + commission) : elle passe par une
+    // confirmation (montant débité, crédit avant et après), contrôlée par le serveur (montant inchangé, crédit suffisant).
+    case "adm-camp-approve": return campaignById(id) ? admOpen({ type: "adm-camp-approve", id }) : undefined;
     case "adm-camp-resume": case "adm-camp-pause": {
       const c = campaignById(id), pause = action === "adm-camp-pause";
       if (!c) return;
@@ -84,8 +80,10 @@ function handleAdminAction(action, el) {
       return;
     }
     case "adm-new-campaign": state.modal = { type: "new-campaign" }; return render();
-    // Décisions sur un clip (tableaux et fiche) : la fiche est refermée après une décision réussie.
-    case "adm-validate": return act("POST", `/api/clips/${id}/review`, { approve: true }, t("Clip validé, gains crédités au clipper"), () => admPop(["adm-clip"], id));
+    // Décisions sur un clip (tableaux et fiche) : validation et refus passent par une confirmation (gain, alertes, cases
+    // exigées aussi par le serveur) ; la fiche est refermée après une décision réussie.
+    case "adm-validate": return admOpen({ type: "adm-validate", id });
+    case "adm-ownership": return admOpen({ type: "adm-ownership", id });
     case "adm-reject": return admOpen({ type: "reject", id });
     case "adm-views": return admOpen({ type: "views", id });
     // Badge de vérification des agences.
@@ -95,13 +93,8 @@ function handleAdminAction(action, el) {
       return act("POST", `/api/admin/users/${id}/verification`, { decision: "approve" }, t("Badge de vérification accordé à {name}", { name: u.name }));
     }
     case "adm-verify": return admOpen({ type: "adm-verify", id, decision: v === "revoke" ? "revoke" : "reject" });
-    case "adm-tx-approve": case "adm-tx-reject": {
-      const tx = db.transactions.find((x) => x.id === id), approve = action === "adm-tx-approve";
-      const msg = !tx ? (approve ? t("Opération validée") : t("Opération rejetée"))
-        : tx.type === "retrait" ? (approve ? t("Virement de {amount} confirmé", { amount: da(admNet(tx)) }) : t("Retrait de {amount} rejeté", { amount: da(-tx.amount) }))
-        : approve ? t("Recharge de {amount} créditée à l'agence", { amount: da(tx.amount) }) : t("Recharge de {amount} rejetée", { amount: da(tx.amount) });
-      return act("POST", `/api/transactions/${id}/review`, { approve }, msg);
-    }
+    // Retrait ou recharge : confirmation (montants, compte ou moyen, référence, alertes) avant la décision.
+    case "adm-tx-approve": case "adm-tx-reject": return admOpen({ type: "adm-tx", id, approve: action === "adm-tx-approve" });
     // Académie : éditeur (nouvelle leçon ou modification), onglet de langue, publication, ordre, suppression.
     case "adm-lesson-new": state.modal = { type: "adm-lesson", draft: {} }; return render();
     case "adm-lesson-edit": if (!admLessonById(id)) return; state.modal = { type: "adm-lesson", id }; return render();
@@ -170,6 +163,40 @@ function handleAdminSubmit(form, data) {
       toast(t("Export CSV téléchargé"));
     });
   }
+  // Propriété de la vidéo d'un clip déjà validé, vérifiée par l'équipe : ses vues supplémentaires sont de nouveau payées.
+  if (form === "adm-ownership") {
+    if (data.confirmOwnership !== "on") return admInvalid(form, "confirmOwnership", t("Cochez la case pour confirmer votre vérification."));
+    return act("POST", `/api/clips/${m.id}/ownership`, { confirm: true }, t("Propriété de la vidéo confirmée"), () => admPop(["adm-ownership"], m.id));
+  }
+  // Validation d'un clip (confirmation) : cases obligatoires selon le clip, exigées aussi par le serveur (validateClip) :
+  // propriété de la vidéo vérifiée à la main, risque élevé examiné.
+  if (form === "adm-validate") {
+    const p = db.publications.find((x) => x.id === m.id);
+    if (!p) return;
+    const own = !!p.ownershipToConfirm, risky = admIsHighRisk(p.riskScore);
+    if (own && data.confirmOwnership !== "on") return admInvalid(form, "confirmOwnership", t("Cochez la case pour confirmer votre vérification."));
+    if (risky && data.confirmRisk !== "on") return admInvalid(form, "confirmRisk", t("Cochez la case pour confirmer avoir examiné ce risque."));
+    return act("POST", `/api/clips/${m.id}/review`, { approve: true, ...(own ? { confirmOwnership: true } : {}), ...(risky ? { confirmRisk: true } : {}) },
+      t("Clip validé, gains crédités au clipper"), () => admPop(["adm-validate", "adm-clip"], m.id));
+  }
+  // Retrait ou recharge (confirmation) : le montant affiché est envoyé au serveur, qui le compare à celui de l'opération ;
+  // payer un retrait à risque demande la case (confirmRisk), exigée aussi par le serveur. Refus : rien à confirmer.
+  if (form === "adm-tx") {
+    const tx = db.transactions.find((x) => x.id === m.id), approve = !!m.approve;
+    if (!tx) return;
+    const risk = approve && tx.type === "retrait" && admWithdrawalRisk(tx.userId).any;
+    if (risk && data.confirmRisk !== "on") return admInvalid(form, "confirmRisk", t("Cochez la case pour confirmer avoir examiné ces alertes."));
+    const msg = tx.type === "retrait" ? (approve ? t("Virement de {amount} confirmé", { amount: da(admNet(tx)) }) : t("Retrait de {amount} rejeté", { amount: da(-tx.amount) }))
+      : approve ? t("Recharge de {amount} créditée à l'agence", { amount: da(tx.amount) }) : t("Recharge de {amount} rejetée", { amount: da(tx.amount) });
+    return act("POST", `/api/transactions/${m.id}/review`, approve ? { approve, expectedAmount: Math.abs(tx.amount), ...(risk ? { confirmRisk: true } : {}) } : { approve }, msg, () => admPop(["adm-tx"], m.id));
+  }
+  // Approbation d'une campagne (confirmation) : montant débité à l'agence envoyé au serveur, qui refuse s'il a changé.
+  if (form === "adm-camp-approve") {
+    const c = campaignById(m.id);
+    if (!c) return;
+    return act("PATCH", `/api/campaigns/${m.id}`, { status: "Active", expectedCost: c.ownerId ? admFunding(c.budget, c.commissionRate) : 0 },
+      t("« {title} » est approuvée et en ligne", { title: c.title }), () => admPop(["adm-camp-approve", "adm-camp"], m.id));
+  }
   if (form === "adm-reject") {
     return act("POST", `/api/clips/${m.id}/review`, { approve: false, reason: data.reason }, t("Clip refusé, le clipper est notifié"), () => admPop(["reject", "adm-clip"], m.id));
   }
@@ -186,7 +213,12 @@ function handleAdminSubmit(form, data) {
   if (form === "adm-appeal-decide") {
     const reason = String(data.reason || "").trim(), approve = m.decision === "approve";
     if (reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif de votre décision (3 caractères minimum)."));
-    return act("POST", `/api/appeals/${encodeURIComponent(m.id)}/review`, { approve, reason },
+    // Propriété de la vidéo non vérifiée par l'API, risque élevé : cases cochées obligatoires (le serveur les exige aussi).
+    const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId), confirm = approve && !!(p && p.ownershipToConfirm);
+    const risky = approve && !!p && admIsHighRisk(p.riskScore);
+    if (confirm && data.confirmOwnership !== "on") return admInvalid(form, "confirmOwnership", t("Cochez la case pour confirmer votre vérification."));
+    if (risky && data.confirmRisk !== "on") return admInvalid(form, "confirmRisk", t("Cochez la case pour confirmer avoir examiné ce risque."));
+    return act("POST", `/api/appeals/${encodeURIComponent(m.id)}/review`, { approve, reason, ...(confirm ? { confirmOwnership: true } : {}), ...(risky ? { confirmRisk: true } : {}) },
       approve ? t("Recours accepté : clip validé, le clipper est prévenu") : t("Recours refusé, le clipper est prévenu"), () => admPop(["adm-appeal-decide", "adm-proof", "adm-appeal"], m.id));
   }
   // Refus d'une campagne : motif obligatoire (3 à 300 caractères), transmis à l'agence.

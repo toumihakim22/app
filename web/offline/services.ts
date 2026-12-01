@@ -1,12 +1,17 @@
 // Logique métier de la version autonome : la copie fidèle de lib/server/services/*.ts (mêmes contrôles,
 // mêmes messages, mêmes effets), sur la base locale. Les règles de calcul viennent de lib/server/rules.ts.
-import type { CampaignStatus, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
+import type { CampaignStatus, CapScope, Handles, Locale, Role, SignupPayload } from "../../lib/server/db/schema";
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { link } from "../../lib/server/links";
-import { belowMin, clipRisk, fundingCost, instantFee, keepsWeekReading, normalizeHandle, payoutDelta, RISK_WINDOW_DAYS, sentence, socialLinkError, utcDay, validateCampaignNumbers, viewsFor } from "../../lib/server/rules";
+import {
+  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk,
+  keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutChangedText, payoutDelta, RISK_UNCONFIRMED,
+  RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH,
+  WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
+} from "../../lib/server/rules";
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
-  ApiError, badRequest, forbidden, getSettings, insertCampaign, insertPublication, insertTransaction, insertUser, logActivity,
+  ApiError, badRequest, conflict, forbidden, getSettings, insertCampaign, insertPublication, insertTransaction, insertUser, logActivity,
   newId, newRef, newSocialCode, notFound, notify, notifyRole, randomInt, type CampaignRow, type PubRow, type Store, type TxRow, type UserRow,
 } from "./db";
 import { issueDocument } from "./documents";
@@ -132,7 +137,7 @@ export async function verifySignup(ctx: Ctx, emailInput: string, code: string) {
   if (emailTaken(db, email)) throw badRequest("Un compte existe déjà avec cet email");
   const id = newId();
   // Clipper : son code de parrainage (insertUser) et son parrain si le code du lien est valable (sinon ignoré).
-  insertUser(db, { id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, referredBy: referrerFor(db, { id, role: p.role }, p.ref) });
+  insertUser(db, { id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, referredBy: referrerFor(db, { id, role: p.role, email }, p.ref) });
   logActivity(db, p.role === "agence" ? "🏢" : "👤", `${p.name} s'est inscrit${p.role === "agence" ? " (agence)" : ""}.`);
   createSession(db, id);
   return id;
@@ -201,7 +206,7 @@ export function oauthDemo({ db }: Ctx, input: { provider: OAuthProvider; name: s
     if (!settings.signupsOpen) throw forbidden("Les inscriptions sont fermées pour le moment.");
     // Aucun mot de passe (passwordHash vide) : l'utilisateur pourra en définir un dans ses paramètres.
     const id = newId();
-    user = insertUser(db, { id, role: input.role, email, passwordHash: "", name: input.name.trim(), country: "Algérie", referredBy: referrerFor(db, { id, role: input.role }, input.ref) });
+    user = insertUser(db, { id, role: input.role, email, passwordHash: "", name: input.name.trim(), country: "Algérie", referredBy: referrerFor(db, { id, role: input.role, email }, input.ref) });
     logActivity(db, input.role === "agence" ? "🏢" : "👤", `${user.name} s'est inscrit${input.role === "agence" ? " (agence)" : ""}.`);
   }
   if (!linked || linked.userId !== user.id) {
@@ -216,6 +221,8 @@ export function oauthDemo({ db }: Ctx, input: { provider: OAuthProvider; name: s
 
 export type CampaignInput = {
   title: string; brand?: string; category: string; rate: number; budget: number; minPayout: number; maxPayout: number;
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme (voir payoutDelta). */
+  capScope?: CapScope;
   emoji: string; platforms: string[]; rules: string[]; image?: string | null;
 };
 
@@ -238,7 +245,7 @@ export function createCampaign({ db }: Ctx, user: UserRow, input: CampaignInput)
   insertCampaign(db, {
     id, ownerId: isAdmin ? null : user.id, brand: isAdmin ? input.brand!.trim() : user.name,
     title: input.title.trim(), category: input.category, rate: input.rate, budget: input.budget,
-    minPayout: input.minPayout, maxPayout: input.maxPayout, emoji: input.emoji,
+    minPayout: input.minPayout, maxPayout: input.maxPayout, capScope: input.capScope ?? "clip", emoji: input.emoji,
     platforms: input.platforms, rules: input.rules, gradient: GRADIENTS[n % GRADIENTS.length], image,
     status: isAdmin ? "Active" : "En attente", commissionRate: isAdmin ? 0 : settings.commissionRate,
   });
@@ -270,7 +277,7 @@ export function updateCampaign({ db }: Ctx, user: UserRow, id: string, input: Ca
   const title = input.title.trim(), relaunch = c.status === "Refusée";
   Object.assign(c, {
     title, category: input.category, rate: input.rate, budget: input.budget, minPayout: input.minPayout, maxPayout: input.maxPayout,
-    emoji: input.emoji, platforms: input.platforms, rules: input.rules, image,
+    capScope: input.capScope ?? "clip", emoji: input.emoji, platforms: input.platforms, rules: input.rules, image,
     // Pas encore financée : la commission prélevée à l'approbation est celle affichée à l'agence dans le formulaire (réglage actuel).
     commissionRate: settings.commissionRate, updatedAt: Date.now(),
   } satisfies Partial<CampaignRow>);
@@ -318,7 +325,7 @@ export function deleteCampaign({ db }: Ctx, user: UserRow, id: string) {
  * refus motivé (seulement avant l'approbation), pause, reprise, fin (le budget non consommé et sa commission
  * sont rendus à l'agence).
  */
-export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: CampaignStatus, reason?: string) {
+export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: CampaignStatus, { reason, expectedCost }: { reason?: string; expectedCost?: number } = {}) {
   const row = getCampaign(db, id), c = { ...row };
   const isAdmin = user.role === "admin";
   if (!isAdmin) {
@@ -337,10 +344,17 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
   // Une campagne en attente est approuvée (et financée à ce moment-là) ou refusée : jamais mise en pause ou terminée,
   // sinon une reprise la mettrait en ligne sans prélever son budget sur le crédit de l'agence.
   if (c.status === "En attente" && next !== "Active" && next !== "Refusée") throw badRequest("Action impossible sur cette campagne");
+  // Approbation : le montant débité affiché dans la confirmation de l'équipe doit être celui d'aujourd'hui.
+  if (isAdmin && c.status === "En attente" && next === "Active") {
+    const cost = c.ownerId ? fundingCost(c.budget, c.commissionRate) : 0;
+    if (expectedCost === undefined) throw badRequest(EXPECTED_COST_MISSING);
+    if (expectedCost !== cost) throw conflict(fundingChangedText(cost, expectedCost));
+  }
 
   const patch: Partial<CampaignRow> = { status: next };
   if (next === "Refusée") Object.assign(patch, { reviewNote: motive, updatedAt: Date.now() });
-  if (c.status === "En attente" && next === "Active") patch.reviewNote = null;
+  // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
+  if (c.status === "En attente" && next === "Active") Object.assign(patch, { reviewNote: null, startedAt: c.startedAt ?? Date.now() });
   if (isAdmin && c.status === "En attente" && next === "Active" && c.ownerId) {
     const cost = fundingCost(c.budget, c.commissionRate);
     const owner = userOf(db, c.ownerId);
@@ -349,8 +363,7 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
     patch.reserved = cost;
   }
   if (next === "Terminée" && c.ownerId && c.reserved > 0) {
-    const unspent = Math.max(0, c.budget - c.spent);
-    const refund = fundingCost(unspent, c.commissionRate);
+    const refund = endRefund(c);
     if (refund > 0) {
       userOf(db, c.ownerId).credit += refund;
       patch.reserved = c.reserved - refund;
@@ -368,7 +381,7 @@ export function setCampaignStatus({ db }: Ctx, user: UserRow, id: string, next: 
   logActivity(db, "🎯", `Campagne « ${c.title} » : ${c.status} → ${next}.`);
 }
 
-/** L'agence ajoute du budget. Si la campagne est déjà financée, le montant (+ commission) est prélevé sur son crédit. */
+/** L'agence ajoute du budget. Si la campagne est déjà financée, le montant et sa commission (topUpCost) sont prélevés sur son crédit. */
 export function addBudget({ db }: Ctx, user: UserRow, id: string, amount: number) {
   const c = getCampaign(db, id);
   if (c.ownerId !== user.id) throw forbidden();
@@ -377,7 +390,7 @@ export function addBudget({ db }: Ctx, user: UserRow, id: string, amount: number
     c.budget += amount;
     return;
   }
-  const cost = fundingCost(amount, c.commissionRate);
+  const cost = topUpCost(c.budget, amount, c.commissionRate);
   const owner = userOf(db, user.id);
   if (owner.credit < cost) throw badRequest(`Crédit insuffisant : ${fmt(cost)} nécessaires (commission incluse)`);
   owner.credit -= cost;
@@ -408,7 +421,10 @@ export function setTop({ db }: Ctx, id: string, top: boolean) {
  * Un clip publié sur une ou plusieurs plateformes de la campagne : un lien par plateforme, chacun enregistré comme
  * une publication (vues, examen et paiement propres), reliées par le même identifiant de lot. Tous les liens sont
  * vérifiés avant d'enregistrer quoi que ce soit, dont le compte : vérifié par le clipper sur cette plateforme, et le
- * même quand le lien le nomme (socialLinkError). Le score de risque part de l'âge des comptes (« Compte récent »).
+ * même quand le lien le nomme (socialLinkError), et l'identifiant de la vidéo (videoKeyOf) : la même vidéo n'est acceptée
+ * qu'une fois, quelle que soit la forme du lien. Sans API des plateformes, la propriété de la vidéo est simulée
+ * (ownershipDecision : « simulated », comme le serveur en mode simulé). Le score de risque part de l'âge des comptes
+ * (« Compte récent »).
  */
 export function submitClip({ db }: Ctx, user: UserRow, input: { campaignId: string; title: string; links: { platform: string; url: string }[] }) {
   const c = db.campaigns.find((x) => x.id === input.campaignId);
@@ -430,19 +446,26 @@ export function submitClip({ db }: Ctx, user: UserRow, input: { campaignId: stri
     if (!url || url.protocol !== "https:" || !PLATFORM_HOSTS[platform]?.test(url.hostname)) throw badRequest(`Le lien doit être un lien ${platform} (https://…)`);
     const accountError = socialLinkError(platform, url.toString(), verified.get(platform));
     if (accountError) throw badRequest(accountError);
-    return { platform, url: url.toString() };
+    const videoKey = videoKeyOf(platform, url.toString());
+    if (!videoKey) throw badRequest(`Lien ${platform} incomplet : collez le lien complet de la vidéo (pas un lien court, de partage ou de profil)`);
+    return { platform, url: url.toString(), videoKey };
   });
-  const urls = links.map((l) => l.url);
+  const urls = links.map((l) => l.url), keys = links.map((l) => l.videoKey);
   if (new Set(urls).size !== urls.length) throw badRequest("Le même lien est indiqué deux fois");
-  // Lien déjà soumis (par ce clipper ou un autre) : le premier dans l'ordre de l'envoi est cité.
+  if (new Set(keys).size !== keys.length) throw badRequest("La même vidéo est indiquée deux fois");
+  // Lien ou vidéo déjà soumis (par ce clipper ou un autre, sous n'importe quelle forme de lien) : le premier lien concerné est cité.
   const dup = urls.find((u) => db.publications.some((p) => p.url === u));
   if (dup) throw badRequest(`Ce lien a déjà été soumis : ${dup}`);
+  const dupVideo = links.find((l) => db.publications.some((p) => p.videoKey === l.videoKey));
+  if (dupVideo) throw badRequest(`Cette vidéo a déjà été soumise : ${dupVideo.url}`);
   const title = input.title.trim(), batch = newId(), now = Date.now();
   const ids = links.map((l) => {
     const id = newId();
     const social = db.social.find((a) => a.userId === user.id && a.platform === l.platform && a.status === "verified");
     const { score, flags } = clipRisk({ createdAt: now, views: 0, likes: null }, [], { userCreatedAt: user.createdAt, socialVerifiedAt: social?.verifiedAt ?? null });
-    insertPublication(db, { id, userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, batch, riskScore: score, riskFlags: flags, createdAt: now });
+    const check = ownershipDecision(l.platform, social?.handle ?? "", { status: "simulated" }, c.startedAt ?? c.createdAt);
+    const ownership = "ownership" in check ? { ownership: check.ownership, ownershipNote: check.note, ownershipCheckedAt: now } : {};
+    insertPublication(db, { id, userId: user.id, campaignId: c.id, title, platform: l.platform, url: l.url, videoKey: l.videoKey, batch, riskScore: score, riskFlags: flags, ...ownership, createdAt: now });
     return id;
   });
   logActivity(db, "🎬", `${user.name} a soumis le clip « ${title} » (${c.title}).`);
@@ -459,7 +482,9 @@ const paying = (c: CampaignRow) => c.status === "Active" || c.status === "En pau
  * Relevé des vues d'un clip : saisi par l'équipe, ou par le relevé automatique (tracking.ts, `auto` : un nombre inférieur
  * au dernier relevé garde le dernier relevé au lieu d'être refusé). `likes` : undefined ou null garde les likes connus.
  * Chaque relevé remplace celui du jour dans l'historique (snapshots), date le dernier relevé et recalcule le score de
- * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée.
+ * risque. Pendant la fenêtre de gains, un clip validé est payé pour ses vues supplémentaires, si sa campagne est encore financée,
+ * dans la limite du plafond choisi pour la campagne (par clip, partagé par les liens de son envoi : clipPaid ; ou par plateforme : voir payoutDelta).
+ * Un doublon de vidéo (duplicateOf) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée ni confirmée (ownership).
  */
 export function recordViews({ db }: Ctx, id: string, views: number, likes?: number | null, { auto = false } = {}) {
   const settings = getSettings(db);
@@ -475,23 +500,27 @@ export function recordViews({ db }: Ctx, id: string, views: number, likes?: numb
   if (snap) { if (!keepsWeekReading(snap.recordedAt, now)) Object.assign(snap, { views, likes: nextLikes, recordedAt: now }); }
   else db.snapshots.push({ publicationId: id, day, views, likes: nextLikes, recordedAt: now });
   const { score, flags } = riskOf(db, p, views, nextLikes);
-  Object.assign(p, { views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags } satisfies Partial<PubRow>);
-  if (p.status !== "Validée" || !p.approvedAt) return;
+  // Premier relevé du clip : ses vues deviennent la référence du classement (firstViews), jamais modifiée ensuite.
+  Object.assign(p, { views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags, firstViews: p.firstViews ?? views } satisfies Partial<PubRow>);
+  if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !ownershipPayable(p.ownership, true)) return;
   if (Date.now() - p.approvedAt > settings.earningDays * 86_400_000) return;
   const c = getCampaign(db, p.campaignId);
   if (!paying(c)) return;
-  const extra = payoutDelta(views, c, p.paid);
+  const extra = payoutDelta(views, c, p.paid, clipPaid(db, p));
   if (!extra) return;
   credit(db, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
 }
 
-/** Score de risque d'un clip (clipRisk) : ses derniers relevés, l'inscription du clipper, la vérification de son compte social. */
+/** Score de risque d'un clip (clipRisk) : ses derniers relevés, l'inscription du clipper, la vérification de son compte social, un doublon. */
 function riskOf(db: Store, p: PubRow, views: number, likes: number | null) {
   const latest = db.snapshots.filter((x) => x.publicationId === p.id).sort((a, b) => b.day.localeCompare(a.day)).slice(0, RISK_WINDOW_DAYS + 2)
     .map((x) => ({ day: x.day, views: x.views, likes: x.likes, at: x.recordedAt }));
   const social = db.social.find((a) => a.userId === p.userId && a.platform === p.platform && a.status === "verified");
-  return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null });
+  return clipRisk({ createdAt: p.createdAt, views, likes }, latest, { userCreatedAt: db.users.find((u) => u.id === p.userId)?.createdAt ?? null, socialVerifiedAt: social?.verifiedAt ?? null }, { duplicate: !!p.duplicateOf });
 }
+
+/** Déjà versé pour le clip entier (plafond par clip partagé, payoutDelta) : tous les liens de son envoi (même lot), ce lien compris. */
+const clipPaid = (db: Store, p: PubRow) => (p.batch ? db.publications.filter((x) => x.campaignId === p.campaignId && x.batch === p.batch).reduce((s, x) => s + x.paid, 0) : p.paid);
 
 function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: string, holdDays: number) {
   const spent = c.spent + amount;
@@ -513,21 +542,46 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
 /**
  * Validation d'un clip (validateClip du serveur) : validation normale (reviewClip) ou recours accepté (appeals.ts),
  * mêmes règles. La campagne doit encore payer et le seuil être atteint, sinon l'erreur est levée (la requête n'enregistre
- * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper, avec sa notification. Renvoie le montant.
+ * rien). Le clip est validé et le gain de ses vues relevées crédité au clipper (seuil du lien, plafond de la campagne : par
+ * clip, partagé par les liens de son envoi, ou par plateforme ; budget restant), avec sa notification. Renvoie le montant.
+ * Un doublon de vidéo (duplicateOf) n'est jamais validé. Propriété de la vidéo ni vérifiée ni confirmée : l'équipe doit
+ * confirmer l'avoir vérifiée (`confirmOwnership`), et sa confirmation est enregistrée. Risque élevé : l'équipe doit
+ * confirmer avoir examiné ses signaux (`confirmRisk`, 409 sinon), avec une trace au journal.
  */
-export function validateClip(db: Store, p: PubRow, holdDays: number) {
+export function validateClip(db: Store, p: PubRow, holdDays: number, { admin, confirmOwnership = false, confirmRisk = false }: { admin: UserRow; confirmOwnership?: boolean; confirmRisk?: boolean }) {
+  if (p.duplicateOf) throw badRequest("Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.");
   const c = getCampaign(db, p.campaignId);
   // Campagne terminée : son budget restant a été rendu à l'agence, un gain ne serait plus couvert. Le clip peut être refusé.
   if (!paying(c)) throw badRequest("Cette campagne est terminée : ce clip ne peut plus être validé");
   if (belowMin(p.views, c)) throw badRequest(`Seuil non atteint : ${viewsFor(c.minPayout, c.rate).toLocaleString("fr-FR")} vues minimum`);
+  const unverified = !ownershipPayable(p.ownership, true);
+  if (unverified && !confirmOwnership) throw badRequest(OWNERSHIP_UNCONFIRMED);
+  const risky = isHighRisk(p.riskScore);
+  if (risky && !confirmRisk) throw conflict(RISK_UNCONFIRMED);
+  if (unverified) confirmOwnershipOf(db, p, admin);
+  if (risky) logActivity(db, "⚠️", riskAcceptedText(p.title, p.riskScore, admin.name));
   p.status = "Validée";
   p.approvedAt = Date.now();
-  const amount = payoutDelta(p.views, c, p.paid);
+  const amount = payoutDelta(p.views, c, p.paid, clipPaid(db, p));
   if (amount > 0) credit(db, p, c, amount, c.title, holdDays);
   return amount;
 }
 
-export function reviewClip({ db }: Ctx, admin: UserRow, id: string, decision: { approve: true } | { approve: false; reason: string }) {
+/** Propriété confirmée par l'équipe après vérification manuelle (note précédente gardée), avec sa trace au journal. */
+function confirmOwnershipOf(db: Store, p: PubRow, admin: UserRow) {
+  Object.assign(p, { ownership: "confirmed", ownershipNote: ownershipConfirmedNote(admin.name, p.ownershipNote), ownershipCheckedAt: Date.now() } satisfies Partial<PubRow>);
+  logActivity(db, "🛡️", ownershipConfirmedText(p.title, admin.name));
+}
+
+/** L'équipe confirme à la main la propriété de la vidéo d'un clip (clip validé avant le contrôle, surtout). */
+export function confirmClipOwnership({ db }: Ctx, admin: UserRow, id: string) {
+  const p = db.publications.find((x) => x.id === id);
+  if (!p) throw notFound("Clip introuvable");
+  if (ownershipPayable(p.ownership, true)) throw badRequest("La propriété de cette vidéo est déjà vérifiée");
+  confirmOwnershipOf(db, p, admin);
+}
+
+export function reviewClip({ db }: Ctx, admin: UserRow, id: string, decision: { approve: true; confirmOwnership?: boolean; confirmRisk?: boolean } | { approve: false; reason: string }) {
   const settings = getSettings(db);
   const p = db.publications.find((x) => x.id === id);
   if (!p) throw notFound("Clip introuvable");
@@ -539,7 +593,7 @@ export function reviewClip({ db }: Ctx, admin: UserRow, id: string, decision: { 
     logActivity(db, "🚫", `Clip « ${p.title} » refusé par ${admin.name}.`);
     return;
   }
-  const amount = validateClip(db, p, settings.holdDays);
+  const amount = validateClip(db, p, settings.holdDays, { admin, confirmOwnership: decision.confirmOwnership, confirmRisk: decision.confirmRisk });
   if (!amount) notify(db, p.userId, "✅", `Votre clip « ${p.title} » a été validé.`, link.clip(p.id));
   logActivity(db, "✅", `Clip « ${p.title} » validé (${fmt(amount)}).`);
 }
@@ -561,18 +615,22 @@ export function balances(db: Store, userId: string) {
   return { available, pending, earned };
 }
 
-/** Demande de retrait d'un clipper vers son moyen de paiement enregistré. */
+/**
+ * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
+ * moyen et le compte sont enregistrés avec la demande (comme le serveur) : l'équipe vire sur ce compte.
+ */
 export function requestWithdrawal({ db }: Ctx, user: UserRow, amount: number, instant: boolean) {
   const settings = getSettings(db);
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
   if (amount < settings.minWithdraw) throw badRequest(`Le retrait minimum est de ${fmt(settings.minWithdraw)}`);
   const fee = instant ? instantFee(amount, settings.instantFeePercent, settings.instantMinFee) : 0;
+  if (feeExceedsAmount(amount, fee)) throw badRequest(instantFeeTooHighText(amount, fee));
   const { available } = balances(db, user.id);
   if (amount > available) throw badRequest(`Solde disponible insuffisant (${fmt(available)})`);
   const id = newId();
   insertTransaction(db, {
     id, ref: newRef(), userId: user.id, type: "retrait", amount: -amount, fee, status: "En cours",
-    method: user.payoutMethod, label: `Retrait ${instant ? "instantané " : ""}vers ${user.payoutMethod}`,
+    method: user.payoutMethod, payoutAccount: user.payoutAccount, label: `Retrait ${instant ? "instantané " : ""}vers ${user.payoutMethod}`,
   });
   notifyRole(db, "admin", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
   logActivity(db, "💸", `${user.name} a demandé un retrait de ${fmt(amount)}.`);
@@ -604,13 +662,30 @@ export function validateRecharge(db: Store, t: TxRow) {
 /**
  * L'équipe traite un retrait (validé : reçu, et prime de parrainage au premier retrait d'un filleul) ou confirme une
  * recharge annoncée (virement, carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
- * la confirme (ici, la page de paiement simulée).
+ * la confirme (ici, la page de paiement simulée). Validation : montant confirmé (`expectedAmount`) égal à celui de
+ * l'opération, et retrait à risque (withdrawalRisks) payé seulement avec `confirmRisk` (409 sinon), trace au journal.
  */
-export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, approve: boolean) {
+export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decision: { approve: true; expectedAmount: number; confirmRisk?: boolean } | { approve: false }) {
+  const { approve } = decision;
   const t = db.transactions.find((x) => x.id === id);
   if (!t) throw notFound("Transaction introuvable");
   if (t.status !== "En cours" || t.type === "gain") throw badRequest("Cette transaction a déjà été traitée");
   if (t.provider === "chargily") throw badRequest("Paiement en ligne : confirmé automatiquement par Chargily");
+  let riskAccepted = "";
+  if (decision.approve) {
+    const amount = Math.abs(t.amount);
+    if (decision.expectedAmount !== amount) throw conflict(amountChangedText(amount, decision.expectedAmount));
+    if (t.type === "retrait") {
+      // Demande d'avant le contrôle des frais (requestWithdrawal) : rien ne serait versé, elle ne peut qu'être rejetée.
+      if (feeExceedsAmount(amount, t.fee)) throw badRequest(WITHDRAWAL_FEE_TOO_HIGH);
+      // Virement sur le compte enregistré avec la demande, jamais sur celui du profil (qui a pu changer depuis).
+      if (!t.payoutAccount?.trim()) throw badRequest(WITHDRAWAL_ACCOUNT_MISSING);
+      const u = db.users.find((x) => x.id === t.userId);
+      const risk = withdrawalRisks(u ?? { status: "Actif" }, db.publications.filter((p) => p.userId === t.userId));
+      if (hasWithdrawalRisk(risk) && !decision.confirmRisk) throw conflict(WITHDRAWAL_RISK_UNCONFIRMED);
+      if (hasWithdrawalRisk(risk)) riskAccepted = withdrawalRiskAcceptedText(amount, u?.name ?? "", withdrawalRiskDetail(risk), admin.name);
+    }
+  }
   if (t.type === "recharge" && approve) validateRecharge(db, t);
   else {
     t.status = approve ? "Validé" : "Refusé";
@@ -626,6 +701,7 @@ export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, appro
   const net = t.type === "retrait" && approve && t.fee ? ` (${fmt(-t.amount - t.fee)} versés après ${fmt(t.fee)} de frais)` : "";
   notify(db, t.userId, approve ? "✅" : "⚠️", `Votre ${what} a été ${done}${net}.`, link.userTx(t.type, t.id));
   logActivity(db, approve ? "✅" : "🚫", `${what[0].toUpperCase()}${what.slice(1)} ${done} par ${admin.name}.`);
+  if (riskAccepted) logActivity(db, "⚠️", riskAccepted);
 }
 
 // ---------- Profil et administration (profile.ts) ----------
@@ -651,6 +727,10 @@ export function updateProfile({ db }: Ctx, user: UserRow, input: {
   }
   if (patch.name === "") throw badRequest("Le nom est obligatoire");
   const previousName = user.name;
+  // Moyen ou compte de retrait changé pendant qu'un retrait attend l'équipe : noté au journal (comme le serveur) ; ce
+  // retrait garde le compte de sa demande.
+  const payoutChanged = (patch.payoutMethod !== undefined && patch.payoutMethod !== user.payoutMethod) || (patch.payoutAccount !== undefined && patch.payoutAccount !== user.payoutAccount);
+  if (payoutChanged && db.transactions.some((t) => t.userId === user.id && t.type === "retrait" && t.status === "En cours")) logActivity(db, "💳", payoutChangedText(patch.name ?? user.name));
   Object.assign(userOf(db, user.id), patch);
   if (user.role === "agence" && patch.name && patch.name !== previousName) {
     for (const c of db.campaigns) if (c.ownerId === user.id) c.brand = patch.name;
@@ -721,11 +801,11 @@ export function addSocialAccount({ db }: Ctx, user: UserRow, input: { platform: 
   const mine = db.social.find((a) => a.userId === user.id && a.platform === input.platform);
   if (mine?.status === "verified") throw badRequest(`Vous avez déjà un compte ${input.platform} vérifié : retirez-le d'abord pour en changer`);
   if (mine) {
-    Object.assign(mine, { handle, checkedAt: null });
+    Object.assign(mine, { handle, checkedAt: null, externalId: null });
     return { id: mine.id, code: mine.code };
   }
   const id = newId(), code = newSocialCode(db);
-  db.social.push({ id, userId: user.id, platform: input.platform, handle, code, status: "pending", verifiedAt: null, checkedAt: null, createdAt: Date.now() });
+  db.social.push({ id, userId: user.id, platform: input.platform, handle, code, status: "pending", verifiedAt: null, checkedAt: null, externalId: null, createdAt: Date.now() });
   return { id, code };
 }
 

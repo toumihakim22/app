@@ -4,7 +4,7 @@
 import type * as schema from "../../lib/server/db/schema";
 import { documentKindOf, numberDocuments } from "../../lib/server/documents";
 import { STARTER_LESSONS } from "../../lib/server/academy-lessons";
-import { referralCode, socialCode } from "../../lib/server/rules";
+import { OWNERSHIP_LEGACY_NOTE, referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/server/settings";
 import { seed } from "./seed";
 
@@ -12,9 +12,9 @@ import { seed } from "./seed";
 type Row<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? number | null : number };
 export type UserRow = Row<typeof schema.users.$inferSelect, "createdAt">;
 export type CodeRow = Row<typeof schema.emailCodes.$inferSelect, "createdAt" | "expiresAt">;
-export type CampaignRow = Row<typeof schema.campaigns.$inferSelect, "createdAt" | "updatedAt">;
+export type CampaignRow = Row<typeof schema.campaigns.$inferSelect, "createdAt" | "updatedAt" | "startedAt">;
 export type MemberRow = Row<typeof schema.campaignMembers.$inferSelect, "createdAt">;
-export type PubRow = Row<typeof schema.publications.$inferSelect, "createdAt" | "approvedAt" | "checkedAt">;
+export type PubRow = Row<typeof schema.publications.$inferSelect, "createdAt" | "approvedAt" | "checkedAt" | "ownershipCheckedAt">;
 export type TxRow = Row<typeof schema.transactions.$inferSelect, "createdAt" | "availableAt">;
 export type NotifRow = Row<typeof schema.notifications.$inferSelect, "createdAt">;
 export type ActivityRow = Row<typeof schema.activity.$inferSelect, "createdAt">;
@@ -127,17 +127,50 @@ function upgrade(s: Store): Store {
     c.image ??= null;
     c.reviewNote ??= null;
     c.updatedAt ??= c.createdAt;
+    // Base d'avant la mise en ligne datée (comme la migration 0013) : la création pour une campagne qui a été en ligne.
+    if (c.startedAt === undefined) c.startedAt = ["Active", "En pause", "Terminée"].includes(c.status) ? c.createdAt : null;
+    // Base d'avant le choix du plafond (comme la migration 0016) : plafond par clip, toutes plateformes confondues.
+    c.capScope ??= "clip";
   }
   for (const t of s.transactions) {
     t.provider ??= null;
     t.providerRef ??= null;
+    // Base d'avant le compte enregistré avec la demande de retrait (comme la migration 0015) : compte actuel du profil.
+    if (t.payoutAccount === undefined) t.payoutAccount = t.type === "retrait" ? s.users.find((u) => u.id === t.userId)?.payoutAccount ?? null : null;
   }
+  // Plus ancien relevé gardé de chaque clip, pour la base d'avant les vues au premier relevé (comme la migration 0014).
+  const oldest = new Map<string, SnapshotRow>();
+  for (const x of s.snapshots) if ((oldest.get(x.publicationId)?.recordedAt ?? Infinity) > x.recordedAt) oldest.set(x.publicationId, x);
   for (const p of s.publications) {
     p.batch ??= null;
     p.likes ??= null;
     p.checkedAt ??= null;
+    if (p.firstViews === undefined) p.firstViews = oldest.get(p.id)?.views ?? null;
     p.riskScore ??= 0;
     p.riskFlags ??= [];
+    // Base d'avant le contrôle de propriété (comme la migration 0013) : vérification manuelle par l'équipe, validés compris.
+    if (p.ownership === undefined) Object.assign(p, { ownership: "manual", ownershipNote: OWNERSHIP_LEGACY_NOTE, ownershipCheckedAt: null } satisfies Partial<PubRow>);
+  }
+  for (const a of s.social) a.externalId ??= null;
+  // Base d'avant la clé de vidéo (comme la migration 0012) : clé tirée du lien ; la même vidéo soumise sous plusieurs liens
+  // garde son premier clip, les suivants deviennent des doublons (ni validés ni payés, signal « Vidéo déjà soumise »).
+  if (s.publications.some((p) => p.videoKey === undefined)) {
+    for (const p of s.publications) {
+      p.videoKey ??= videoKeyOf(p.platform, p.url);
+      p.duplicateOf ??= null;
+    }
+    const first = new Map<string, string>();
+    for (const p of [...s.publications].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
+      if (!p.videoKey || p.duplicateOf) continue;
+      const original = first.get(p.videoKey);
+      if (!original) {
+        first.set(p.videoKey, p.id);
+        continue;
+      }
+      p.duplicateOf = original;
+      p.riskScore = 100;
+      if (!p.riskFlags.includes(RISK_DUPLICATE)) p.riskFlags = [RISK_DUPLICATE, ...p.riskFlags];
+    }
   }
   return s;
 }
@@ -248,6 +281,8 @@ export class ApiError extends Error {
 export const badRequest = (message: string) => new ApiError(400, message);
 export const forbidden = (message = "Accès refusé") => new ApiError(403, message);
 export const notFound = (message = "Introuvable") => new ApiError(404, message);
+/** L'état a changé depuis l'affichage (montant, budget, risque) : l'interface recharge ses données. */
+export const conflict = (message: string) => new ApiError(409, message);
 
 // ---------- Réglages, notifications et journal (lib/server/settings.ts, events.ts) ----------
 
@@ -279,22 +314,24 @@ export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" |
   return row;
 }
 
-type CampaignInsert = Omit<CampaignRow, "spent" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt"> & Partial<CampaignRow>;
+type CampaignInsert = Omit<CampaignRow, "spent" | "capScope" | "commissionRate" | "reserved" | "top" | "emoji" | "image" | "reviewNote" | "createdAt" | "updatedAt" | "startedAt"> & Partial<CampaignRow>;
+/** Campagne : mise en ligne (startedAt) à sa création si elle est en ligne, sauf valeur donnée. */
 export function insertCampaign(db: Store, v: CampaignInsert) {
-  const createdAt = v.createdAt ?? Date.now();
-  const row: CampaignRow = { spent: 0, commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, ...v };
+  const createdAt = v.createdAt ?? Date.now(), live = v.status === "Active" || v.status === "En pause" || v.status === "Terminée";
+  const row: CampaignRow = { spent: 0, capScope: "clip", commissionRate: 0, reserved: 0, top: false, emoji: "🎬", image: null, reviewNote: null, createdAt, updatedAt: createdAt, startedAt: live ? createdAt : null, ...v };
   db.campaigns.push(row);
   return row;
 }
 
 export function insertPublication(db: Store, v: Pick<PubRow, "id" | "userId" | "campaignId" | "title" | "platform" | "url"> & Partial<PubRow>) {
-  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, riskScore: 0, riskFlags: [], createdAt: Date.now(), ...v };
+  // Propriété « manual » par défaut, comme la colonne SQL : jamais présumée vérifiée.
+  const row: PubRow = { batch: null, views: 0, status: "En attente", reason: null, paid: 0, approvedAt: null, likes: null, checkedAt: null, firstViews: null, riskScore: 0, riskFlags: [], videoKey: null, duplicateOf: null, ownership: "manual", ownershipNote: null, ownershipCheckedAt: null, createdAt: Date.now(), ...v };
   db.publications.push(row);
   return row;
 }
 
 export function insertTransaction(db: Store, v: Pick<TxRow, "id" | "ref" | "userId" | "type" | "label" | "amount" | "status"> & Partial<TxRow>) {
-  const row: TxRow = { fee: 0, method: null, availableAt: null, publicationId: null, provider: null, providerRef: null, createdAt: Date.now(), ...v };
+  const row: TxRow = { fee: 0, method: null, payoutAccount: null, availableAt: null, publicationId: null, provider: null, providerRef: null, createdAt: Date.now(), ...v };
   db.transactions.push(row);
   return row;
 }

@@ -81,6 +81,7 @@ Object.assign(I18N.en, {
   "Ajoutez le lien de votre clip": "Add your clip's link",
   "Un seul lien par plateforme": "Only one link per platform",
   "Le même lien est indiqué deux fois": "The same link is entered twice",
+  "La même vidéo est indiquée deux fois": "The same video is entered twice",
   "Recharge minimum : 10 000 DA": "Minimum top-up: 10,000 DA",
   "Moyen de paiement inconnu": "Unknown payment method",
   "Carte invalide": "Invalid card",
@@ -110,6 +111,8 @@ Object.assign(I18N.en, {
   "Indiquez la marque": "Enter the brand",
   "Le plafond doit être supérieur au seuil minimum": "The payout cap must be higher than the minimum payout",
   "Le plafond par clip ne peut pas dépasser le budget": "The payout cap per clip cannot exceed the budget",
+  "Le plafond par plateforme ne peut pas dépasser le budget": "The payout cap per platform cannot exceed the budget",
+  "Choix du plafond inconnu": "Unknown payout cap option",
   "Cette campagne ne peut plus être modifiée": "This campaign can no longer be edited",
   "Cette campagne ne peut pas être supprimée": "This campaign cannot be deleted",
   "Action impossible sur cette campagne": "This action isn't possible on this campaign",
@@ -122,9 +125,16 @@ Object.assign(I18N.en, {
   // ---------- Clips ----------
   "Rejoignez la campagne avant de soumettre un clip": "Join the campaign before submitting a clip",
   "Ce lien a déjà été soumis": "This link has already been submitted",
+  "Cette vidéo a déjà été soumise": "This video has already been submitted",
+  "Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.": "This clip is a duplicate: the same video has already been submitted under another link. It can't be approved.",
   "Lien invalide": "Invalid link",
   "Clip introuvable": "Clip not found",
   "Le nombre de vues ne peut pas diminuer": "The view count cannot go down",
+  // Propriété de la vidéo d'un clip (contrôle à l'envoi, lib/server/rules.ts : ownershipDecision).
+  "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip": "The API didn't verify who owns this video: check that it comes from the clipper's verified account and was published after the campaign went live, then confirm it to approve this clip",
+  "La propriété de cette vidéo est déjà vérifiée": "Ownership of this video is already verified",
+  "Confirmez avoir vérifié la propriété de la vidéo": "Confirm that you checked who owns the video",
+  "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "Clip submitted before the ownership check: ownership to be checked by the team",
   "Relevé planifié désactivé : définissez CRON_SECRET": "Scheduled tracking disabled: set CRON_SECRET",
   "Ce clip a déjà été traité": "This clip has already been reviewed",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
@@ -209,16 +219,34 @@ I18N_RX.en.push(
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)\.$/, "The link must be a $1 link (https://…)."],
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)$/, "The link must be a $1 link (https://…)"],
   [/^Ce lien a déjà été soumis : (.+)$/, "This link has already been submitted: $1"],
+  [/^Cette vidéo a déjà été soumise : (.+)$/, "This video has already been submitted: $1"],
+  [/^Lien (.+) incomplet : collez le lien complet de la vidéo \(pas un lien court, de partage ou de profil\)$/, "Incomplete $1 link: paste the full link to the video (not a short, share or profile link)"],
   [/^Vérifiez d'abord votre compte (.+) \(Profil → Comptes sociaux\)$/, "First verify your $1 account (Profile → Social accounts)"],
   [/^Ce lien ne vient pas de votre compte (.+) vérifié \(@(.+)\)$/, "This link isn't from your verified $1 account (@$2)"],
+  [/^Cette vidéo n'a pas été publiée par votre compte (.+) vérifié \(@(.+)\)$/, "This video wasn't published by your verified $1 account (@$2)"],
+  [/^Cette vidéo a été publiée le (.+), avant la mise en ligne de la campagne le (.+) \(heure d'Alger\) : seules les vidéos publiées après sont acceptées$/, "This video was published on $1, before the campaign went live on $2 (Algiers time): only videos published afterwards are accepted"],
+  // Note du contrôle de propriété d'une vidéo (fiche d'examen d'un clip, admin).
+  [/^Mode simulé \(sans clés d'API (.+)\) : propriété non vérifiée$/, "Simulated mode (no $1 API keys): ownership not verified"],
+  [/^Clés d'API (.+) absentes : propriété à vérifier par l'équipe$/, "$1 API keys missing: ownership to be checked by the team"],
+  [/^API (.+) indisponible à l'envoi : propriété à vérifier par l'équipe$/, "$1 API unavailable at submission: ownership to be checked by the team"],
+  [/^Aucune API (.+) autorisée pour ce contrôle : propriété à vérifier par l'équipe$/, "No $1 API is authorized for this check: ownership to be checked by the team"],
+  [/^Vidéo introuvable par l'API (.+) : propriété à vérifier par l'équipe$/, "Video not found by the $1 API: ownership to be checked by the team"],
+  [/^L'API (.+) ne permet pas de comparer l'auteur de la vidéo au compte @(.+) : propriété à vérifier par l'équipe$/, "The $1 API can't compare the video's author with the account @$2: ownership to be checked by the team"],
+  [/^Date de publication non communiquée par l'API (.+) : propriété à vérifier par l'équipe$/, "Publication date not provided by the $1 API: ownership to be checked by the team"],
+  [/^Vérifiée par l'API (.+) : vidéo du compte @(.+), publiée le (.+) \(heure d'Alger\)$/, "Verified by the $1 API: video from the account @$2, published on $3 (Algiers time)"],
+  [/^Confirmée par (.+) après vérification manuelle \((.+)\)$/, "Confirmed by $1 after a manual check ($2)"],
+  [/^Confirmée par (.+) après vérification manuelle$/, "Confirmed by $1 after a manual check"],
   [/^Vous avez déjà un compte (.+) vérifié : retirez-le d'abord pour en changer$/, "You already have a verified $1 account: remove it first to change it"],
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "$1 account @$2 not found: check the username"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "Code $1 isn't in the bio of @$2: paste it, save, then try again"],
   [/^Vérification (.+) indisponible pour le moment, réessayez plus tard$/, "$1 verification is unavailable right now, please try again later"],
+  [/^Vérification (.+) impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée\. Votre compte reste en attente\.$/, "$1 verification isn't possible yet: the connection to this platform isn't configured. Your account stays pending."],
   [/^Cette campagne n'accepte pas (.+)$/, "This campaign doesn't accept $1"],
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "Threshold not reached: $1 views minimum"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "The minimum withdrawal is $1"],
   [/^Solde disponible insuffisant \(([+-]?[\d\s]+ DA)\)$/, "Insufficient available balance ($1)"],
+  [/^(.+) a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande\.$/, "$1 changed their payout account: their pending withdrawals are still paid to the account given with each request."],
+  [/^Les frais du retrait instantané \(([\d\s]+ DA)\) atteignent le montant demandé \(([\d\s]+ DA)\) : demandez davantage, ou un retrait standard, sans frais$/, "The instant withdrawal fee ($1) reaches the amount requested ($2): request more, or a standard withdrawal, with no fee"],
 
   // ---------- Campagnes : notifications et journal d'activité ----------
   [/^Nouvelle campagne : (.+) \(([\d\s]+) DA \/1K\)\.$/, "New campaign: $1 ($2 DA /1K)."],
@@ -298,6 +326,7 @@ I18N_RX.en.push(
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "Your agency's verification badge has been removed: $1"],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "Settings changed by $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "$1 verified their $2 account @$3."],
+  [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "Ownership of the video “$1” confirmed by $2 (manual check)."],
   [/^(.+) a retiré son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "$1 removed their $2 account @$3."],
 
   // ---------- Libellés des opérations (transactions[].label) ----------
@@ -366,6 +395,9 @@ I18N_RX.en.push(
   [/^Prime de parrainage de ([\d\s]+ DA) versée à (.+) \(premier retrait de (.+)\)\.$/, "Referral bonus of $1 paid to $2 (first withdrawal by $3)."],
   [/^Prime de parrainage non versée : (.+), parrain de (.+), est suspendu\.$/, "Referral bonus not paid: $1, who referred $2, is suspended."],
   [/^Prime de parrainage non versée : (.+) retire vers le même compte que son parrain (.+)\.$/, "Referral bonus not paid: $1 withdraws to the same account as their referrer $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), est suspendu\.$/, "Referral bonus not paid: $1, referred by $2, is suspended."],
+  [/^Prime de parrainage non versée : (.+) utilise la même boîte mail que son parrain (.+)\.$/, "Referral bonus not paid: $1 uses the same mailbox as their referrer $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), a des clips validés à risque élevé\.$/, "Referral bonus not paid: $1, referred by $2, has approved high-risk clips."],
 );
 
 // Académie (lib/server/validation.ts : lessonSchema, lessonMoveSchema ; academy.ts : journal d'activité). « Leçon
@@ -410,4 +442,27 @@ I18N_RX.en.push(
   [/^Leçon « (.+) » publiée dans l'Académie par (.+)\.$/, "Lesson “$1” published in the Academy by $2."],
   [/^Leçon « (.+) » retirée de l'Académie \(brouillon\) par (.+)\.$/, "Lesson “$1” removed from the Academy (draft) by $2."],
   [/^Leçon « (.+) » supprimée par (.+)\.$/, "Lesson “$1” deleted by $2."],
+);
+
+// Confirmations de l'équipe (lib/server/rules.ts : RISK_UNCONFIRMED, riskAcceptedText, WITHDRAWAL_RISK_UNCONFIRMED,
+// withdrawalRiskAcceptedText, withdrawalRiskDetail, amountChangedText, fundingChangedText, EXPECTED_COST_MISSING ;
+// validation.ts : reviewTransactionSchema). Les noms et titres restent tels quels ; le détail d'un risque accepté ($4)
+// est traduit à son tour (motifs « compte suspendu, … » et « N clips validés à risque élevé »).
+Object.assign(I18N.en, {
+  "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "High-risk clip: review its risk signals, then confirm it to approve this clip",
+  "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "Risky withdrawal (suspended account or high-risk clips): review the alerts, then confirm it to pay this withdrawal",
+  "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant": "This withdrawal's fee reaches its amount, so the clipper would receive nothing: reject it to return the amount to them",
+  "Aucun compte de retrait n'est enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte": "No payout account was saved with this request: reject it, and the clipper will make a new one with their account",
+  "Confirmez le montant de l'opération": "Confirm the transaction amount",
+  "Confirmez le montant débité à l'agence": "Confirm the amount charged to the agency",
+  "compte suspendu": "suspended account",
+  "1 clip validé à risque élevé": "1 approved high-risk clip",
+});
+I18N_RX.en.push(
+  [/^Risque élevé accepté par (.+) pour le clip « (.+) » \(score (\d+)\/100\)\.$/, "High risk accepted by $1 for the clip “$2” (score $3/100)."],
+  [/^Alerte de risque acceptée par (.+) pour le retrait de ([+-]?[\d\s]+ DA) de (.+) : (.+)\.$/, "Risk alert accepted by $1 for the $2 withdrawal by $3: $4."],
+  [/^compte suspendu, (.+)$/, "suspended account, $1"],
+  [/^(\d+) clips validés à risque élevé$/, "$1 approved high-risk clips"],
+  [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "This transaction's amount is $1, not $2: check it again"],
+  [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "This campaign's budget changed during your review: $1 will be charged to the agency, not $2. Check it again"],
 );

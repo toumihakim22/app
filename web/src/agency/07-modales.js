@@ -12,7 +12,7 @@ LIVE.budget = (d) => {
   if (c.status === "En attente") {
     return { "": summary([[t("Budget actuel"), money(c.budget)], [t("Ajout"), money(a)], [t("Nouveau budget"), money(c.budget + a), true]]), btn: label, presets: agPresets(agTopupPresets(c, u), a) };
   }
-  const cost = withCommission(a, c.commissionRate), fee = cost - a;
+  const cost = agTopUpCost(c, a), fee = cost - a;
   return {
     "": `${summary([[t("Ajouté au budget"), money(a)], [t("Commission {brand} ({rate} %)", { rate: c.commissionRate }), money(fee)], [t("Débité de votre crédit"), money(cost), true]])}
       <div class="mt-3">${cost > u.credit
@@ -113,7 +113,7 @@ function agencyModal() {
     const tiles = [
       [t("Tarif"), `${fmt(c.rate)}${NB}${t("DA")}`, t("pour 1 000 vues")],
       [t("Seuil"), da(c.minPayout), t("dès {views}", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") })],
-      [t("Plafond"), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") })],
+      [capLabel(c), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") })],
       ...(live ? [[t("Clippers"), fmt(c.clippers), t("ont rejoint")], [t("Clips"), fmt(clips.length), t("{count} en modération", { count: fmt(clips.filter((p) => p.status === "En attente").length) })], [t("Vues"), fmt(views), t("clips validés")]] : []),
     ];
     const notice = refused

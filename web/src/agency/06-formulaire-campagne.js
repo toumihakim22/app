@@ -26,10 +26,11 @@ function agCategoryOf(d) {
 }
 
 // Récapitulatif en direct de la campagne (équivalents en vues, budget débité, couverture : photo choisie, sinon
-// pictogramme sur la teinte de la catégorie, avec la puce de tarif).
+// pictogramme sur la teinte de la catégorie, avec la puce de tarif). Le libellé du plafond et ses explications suivent le
+// choix « par clip » ou « par plateforme » (capScope, voir payoutDelta).
 LIVE.campaign = (d) => {
   const admin = state.route.area === "admin", s = db.settings, commission = admin ? 0 : s.commissionRate;
-  const r = agNum(d.rate), b = agNum(d.budget), mn = agNum(d.minPayout), mx = agNum(d.maxPayout);
+  const r = agNum(d.rate), b = agNum(d.budget), mn = agNum(d.minPayout), mx = agNum(d.maxPayout), perPlatform = d.capScope === "platform";
   const views = (amount) => (r && amount ? `=${NB}${plural(Math.ceil((amount * 1000) / r), "vue", "vues")}` : "");
   const fee = Math.round((b * commission) / 100), cost = b + fee, credit = admin ? 0 : me().credit, waiting = admin ? 0 : agPendingCredit();
   const category = agCategoryOf(d), cat = CATEGORIES.includes(category) ? category : "Autre";
@@ -41,7 +42,12 @@ LIVE.campaign = (d) => {
     cover: `<span class="cover absolute inset-0 grid place-items-center overflow-hidden" data-cat="${cat}">${art}${r ? agRateChip(r) : ""}</span>`,
     rate: r < 20 || r > 2000 ? agHint(t("Entre 20 et 2 000 DA pour 1 000 vues."), !!d.rate) : t("100 000 vues = {amount}", { amount: da(r * 100) }),
     min: views(mn) || t("Gain minimum d'un clip"),
-    max: mx && mx <= mn ? agHint(t("Doit dépasser le seuil."), true) : b && mx > b ? agHint(t("Ne peut pas dépasser le budget."), true) : views(mx) || t("Gain maximum d'un clip"),
+    maxLabel: capLabel({ capScope: d.capScope }),
+    max: mx && mx <= mn ? agHint(t("Doit dépasser le seuil."), true) : b && mx > b ? agHint(t("Ne peut pas dépasser le budget."), true)
+      : views(mx) || (perPlatform ? t("Gain maximum sur chaque plateforme") : t("Gain maximum d'un clip, toutes plateformes confondues")),
+    capNote: perPlatform
+      ? t("Seuil : gain à atteindre avant que le clip soit examiné. Plafond : sur chaque plateforme, un clip viral ne peut pas dépasser ce montant.")
+      : t("Seuil : gain à atteindre avant que le clip soit examiné. Plafond : un clip viral ne peut pas dépasser ce montant."),
     budget: `${summary(admin
       ? [[t("Budget"), money(b)], [t("Commission {brand}"), t("Aucune")], [t("Engagé à la publication"), money(b), true]]
       : [[t("Budget"), money(b)], [t("Commission {brand} ({rate} %)", { rate: commission }), money(fee)], [t("Débité à l'approbation"), money(cost), true]])}
@@ -64,16 +70,20 @@ function campaignForm(formName, submitLabel, note, c = null) {
   const known = !!c && CATEGORIES.includes(c.category) && c.category !== "Autre";
   const base = c
     ? { title: c.title, brand: c.brand || "", category: known ? c.category : "Autre", categoryOther: known ? "" : c.category, emoji: c.emoji, image: c.image || "",
-      rate: fmt(c.rate), budget: fmt(c.budget), minPayout: fmt(c.minPayout), maxPayout: fmt(c.maxPayout), rules: (c.rules || []).join("\n"),
+      rate: fmt(c.rate), budget: fmt(c.budget), minPayout: fmt(c.minPayout), maxPayout: fmt(c.maxPayout), capScope: c.capScope || "clip", rules: (c.rules || []).join("\n"),
       ...Object.fromEntries(PLATFORMS.map((pl) => [`pf-${pl}`, (c.platforms || []).includes(pl)])) }
     : { title: "", brand: "", category: CATEGORIES[0], categoryOther: "", emoji: AG_EMOJIS[0], image: "",
-      rate: fmt(120), budget: fmt(Math.max(200000, s.minBudget)), minPayout: fmt(240), maxPayout: fmt(24000), rules: `${t("Clip de 15 à 60 secondes")}\n${t("Mentionner la marque")}`,
+      rate: fmt(120), budget: fmt(Math.max(200000, s.minBudget)), minPayout: fmt(240), maxPayout: fmt(24000), capScope: "clip", rules: `${t("Clip de 15 à 60 secondes")}\n${t("Mentionner la marque")}`,
       ...Object.fromEntries(PLATFORMS.map((pl) => [`pf-${pl}`, true])) };
   const v = { ...base, ...((state.modal && state.modal.draft) || {}) };
   const live = LIVE.campaign(v);
   const out = (k) => `<span data-live-out="${k}">${live[k]}</span>`;
   const emoji = v.emoji || AG_EMOJIS[0], emojis = AG_EMOJIS.includes(emoji) ? AG_EMOJIS : [emoji, ...AG_EMOJIS];
   const on = PLATFORMS.filter((pl) => !!v[`pf-${pl}`]), all = on.length === PLATFORMS.length;
+  // Choix du plafond (capScope) : par clip, toutes plateformes confondues (par défaut), ou par plateforme.
+  const capScope = v.capScope === "platform" ? "platform" : "clip";
+  const capChoice = (value, title, text) => `<label class="${CHOICE}"><input type="radio" name="capScope" value="${value}" ${capScope === value ? "checked" : ""} class="${RADIO}"/>
+      <span class="min-w-0 flex-1"><span class="block text-sm font-medium text-fg">${title}</span><span class="block text-xs text-fg-subtle">${text}</span></span></label>`;
   // Sans photo, l'aperçu de l'imageField est la couverture en direct (LIVE.campaign → data-live-out="cover").
   const coverFallback = `<span data-live-out="cover" class="absolute inset-0">${live.cover}</span>`;
   return `<form data-form="${formName}" data-live="campaign" novalidate class="contents">
@@ -101,9 +111,16 @@ function campaignForm(formName, submitLabel, note, c = null) {
       <div class="clear-both grid gap-4 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
         ${field(t("Tarif"), unitInput(`name="rate" value="${esc(v.rate)}" required autocomplete="off"`, t("DA / 1 000 vues")), out("rate"))}
         ${field(t("Seuil par clip"), unitInput(`name="minPayout" value="${esc(v.minPayout)}" required autocomplete="off"`, t("DA")), out("min"))}
-        ${field(t("Plafond par clip"), unitInput(`name="maxPayout" value="${esc(v.maxPayout)}" required autocomplete="off"`, t("DA")), out("max"))}
+        ${field(out("maxLabel"), unitInput(`name="maxPayout" value="${esc(v.maxPayout)}" required autocomplete="off"`, t("DA")), out("max"))}
       </div>
-      <p class="mt-3 text-xs text-fg-subtle">${t("Seuil : gain à atteindre avant que le clip soit examiné. Plafond : un clip viral ne peut pas dépasser ce montant.")}</p>
+      <div class="mt-4 grid gap-2" role="radiogroup" aria-labelledby="${formName}-cap">
+        <span id="${formName}-cap" class="text-small font-medium text-fg">${t("Le plafond s'applique")}</span>
+        <div class="grid gap-2 sm:grid-cols-2">
+          ${capChoice("clip", t("Par clip"), t("Le plafond vaut pour le clip entier, toutes plateformes confondues."))}
+          ${capChoice("platform", t("Par plateforme"), t("Chaque plateforme a son propre plafond : un clip publié sur plusieurs plateformes peut rapporter plusieurs fois ce montant."))}
+        </div>
+      </div>
+      <p class="mt-3 text-xs text-fg-subtle">${out("capNote")}</p>
     </fieldset>
     <fieldset class="${AG_FIELDSET}">
       <legend class="${AG_LEGEND}">${t("Budget")}</legend>
@@ -154,7 +171,7 @@ function campaignPayload(data) {
   return {
     title: String(data.title || "").trim(), brand: data.brand, category: agCategoryOf(data),
     rate: num(data.rate), budget: num(data.budget), minPayout: num(data.minPayout), maxPayout: num(data.maxPayout),
-    emoji: data.emoji, platforms: PLATFORMS.filter((pl) => data[`pf-${pl}`]),
+    capScope: data.capScope === "platform" ? "platform" : "clip", emoji: data.emoji, platforms: PLATFORMS.filter((pl) => data[`pf-${pl}`]),
     rules: String(data.rules || "").split("\n").map((r) => r.trim()).filter(Boolean),
     image: data.image || "",
   };

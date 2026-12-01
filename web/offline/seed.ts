@@ -8,7 +8,7 @@ import { DEMO_CONTENDERS, demoLastWeek } from "../../lib/server/demo-leaderboard
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../../lib/server/demo-referrals";
 import { demoThreads } from "../../lib/server/demo-messages";
 import { numberDocuments } from "../../lib/server/documents";
-import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, weekClosedText } from "../../lib/server/rules";
+import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
 import { DEFAULT_SETTINGS } from "../../lib/server/settings";
 import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTransaction, insertUser, newId, newRef, newSocialCode, type CampaignRow, type Store, type UserRow } from "./db";
@@ -57,7 +57,7 @@ export async function seed(): Promise<Store> {
   // en attente de vérification (code à coller dans sa bio). Les « @compte » des profils (handles) sont ceux-là.
   const social = (u: UserRow, platform: string, handle: string, verifiedDaysAgo: number | null) => db.social.push({
     id: newId(), userId: u.id, platform, handle, code: newSocialCode(db), status: verifiedDaysAgo === null ? "pending" : "verified",
-    verifiedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), checkedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo),
+    verifiedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), checkedAt: verifiedDaysAgo === null ? null : daysAgo(verifiedDaysAgo), externalId: null,
     createdAt: daysAgo(verifiedDaysAgo === null ? 0.2 : verifiedDaysAgo + 0.01),
   });
   social(yacine, "TikTok", "yacine.clips", 30); social(yacine, "Instagram", "yacine.clips", 12); social(yacine, "YouTube", "yacineclips", 12);
@@ -126,11 +126,15 @@ export async function seed(): Promise<Store> {
     const endAt = p.status === "Refusée" ? decidedAt : Math.min(lastRun, p.status === "Validée" ? decidedAt + earningMs : Infinity);
     if (endAt === lastRun) tracked++;
     const snaps = simulatedHistory(id, createdAt, endAt, p.views, { likeRate: p.likeRate, spike: p.spike }), last = snaps.at(-1);
+    const firstViews = simulatedFirstViews(id, createdAt, endAt, p.views, { spike: p.spike });
     const social = db.social.find((a) => a.userId === p.u.id && a.platform === p.platform && a.status === "verified");
     const risk = clipRisk({ createdAt, views: p.views, likes: last?.likes ?? null }, snaps, { userCreatedAt: p.u.createdAt, socialVerifiedAt: social?.verifiedAt ?? null });
+    const url = p.url ?? `https://${host}demo${++i}`;
     insertPublication(db, {
-      id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url: p.url ?? `https://${host}demo${++i}`, batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason ?? null, paid,
-      approvedAt: p.status === "Validée" ? decidedAt : null, createdAt, likes: last?.likes ?? null, checkedAt: last?.at ?? null, riskScore: risk.score, riskFlags: risk.flags,
+      id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason ?? null, paid,
+      approvedAt: p.status === "Validée" ? decidedAt : null, createdAt, likes: last?.likes ?? null, checkedAt: last?.at ?? null, firstViews, riskScore: risk.score, riskFlags: risk.flags,
+      // Liens fictifs : propriété simulée (version autonome, toujours en mode simulé).
+      ownership: "simulated", ownershipNote: (ownershipDecision(p.platform, "", { status: "simulated" }, 0) as { note: string }).note, ownershipCheckedAt: createdAt,
     });
     for (const x of snaps) db.snapshots.push({ publicationId: id, day: x.day, views: x.views, likes: x.likes, recordedAt: x.at });
     const txId = newId();
@@ -171,11 +175,11 @@ export async function seed(): Promise<Store> {
   db.appeals.push({ id: appealId, publicationId: sketchId, userId: lina.id, message: DEMO_APPEAL_MESSAGE, proof: DEMO_PROOF_DATA_URL, status: "En attente", decisionNote: null, decidedBy: null, decidedAt: null, createdAt: daysAgo(0.6) });
   acts.push([0.6, "⚖️", `${lina.name} a contesté le refus du clip « Sketch du marché ».`]);
   // Dernier relevé automatique des vues (toutes les 6 heures, simulé) : le prochain sera lancé à l'ouverture de l'app dans 4 heures.
-  db.jobRuns.push({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0 } });
+  db.jobRuns.push({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0, unconfigured: 0 } });
   // Dernière semaine clôturée du classement (tâche « weekly ») : la semaine écoulée.
   db.jobRuns.push({ name: "weekly", lastRunAt: lastWeek.closedAt, summary: { week: lastWeek.week, winners: prizeCount, paid: prizeTotal } });
   const withdrawalId = newId(), rechargeId = newId();
-  insertTransaction(db, { id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", createdAt: daysAgo(1) });
+  insertTransaction(db, { id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", payoutAccount: amira.payoutAccount, createdAt: daysAgo(1) });
   const rechargeRef = newRef();
   insertTransaction(db, { id: rechargeId, ref: rechargeRef, userId: hoggar.id, type: "recharge", label: "Recharge par virement bancaire", amount: 600000, status: "En cours", method: "virement bancaire", createdAt: daysAgo(1) });
   const admin = db.users[0];
@@ -189,10 +193,10 @@ export async function seed(): Promise<Store> {
   // chacun a son document (factures FAC-…, reçu REC-…), numérotés dans l'ordre des dates comme par la migration 0007.
   const transferId = newId(), payoutId = newId();
   insertTransaction(db, { id: transferId, ref: newRef(), userId: djurdjura.id, type: "recharge", label: "Recharge par virement bancaire", amount: 500000, status: "Validé", method: "virement bancaire", createdAt: daysAgo(8.2) });
-  insertTransaction(db, { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", createdAt: daysAgo(4.2) });
+  insertTransaction(db, { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", payoutAccount: yacine.payoutAccount, createdAt: daysAgo(4.2) });
   // Premier retrait de Karim, filleul de Yacine, versé : son reçu, et la prime de parrainage payée à Yacine (en rétention).
   const karimPayoutId = newId(), bonusId = newId(), kp = DEMO_REFEREE_PAYOUT, bonus = DEFAULT_SETTINGS.referralBonus;
-  insertTransaction(db, { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, createdAt: daysAgo(kp.requestedDaysAgo) });
+  insertTransaction(db, { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, payoutAccount: kp.account, createdAt: daysAgo(kp.requestedDaysAgo) });
   insertTransaction(db, { id: bonusId, ref: newRef(), userId: yacine.id, type: "gain", label: referralLabel(karim.name), amount: bonus, status: "Validé", availableAt: daysAgo(kp.paidDaysAgo - DEFAULT_SETTINGS.holdDays), createdAt: daysAgo(kp.paidDaysAgo) });
   db.referralRewards.push({ refereeId: karim.id, referrerId: yacine.id, amount: bonus, transactionId: bonusId, createdAt: daysAgo(kp.paidDaysAgo) });
   notes.push([karim, kp.paidDaysAgo, "✅", `Votre retrait de ${fmt(kp.amount)} a été validé.`, link.clipperTx(karimPayoutId)], [yacine, kp.paidDaysAgo, "🎁", referralNotice(karim.name, bonus), link.clipperTx(bonusId)]);

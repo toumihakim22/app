@@ -5,16 +5,19 @@ import { campaignSchema, campaignStatusSchema } from "@/lib/server/validation";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Statut (admin : approuver, refuser avec motif, mettre en pause, terminer ; agence : pause et reprise) et mise en avant (admin). */
+/**
+ * Statut (admin : approuver avec le montant débité à l'agence confirmé, refuser avec motif, mettre en pause, terminer ;
+ * agence : pause et reprise) et mise en avant (admin).
+ */
 export const PATCH = route<Ctx>(async (req, { params }) => {
   const user = await requireUser("agence", "admin");
   const { id } = await params;
-  const { status, top, reason } = await body(req, campaignStatusSchema);
+  const { status, top, reason, expectedCost } = await body(req, campaignStatusSchema);
   if (top !== undefined) {
     if (user.role !== "admin") throw forbidden();
     await setTop(id, top);
   }
-  if (status) await setCampaignStatus(user, id, status, reason);
+  if (status) await setCampaignStatus(user, id, status, { reason, expectedCost });
   return json({ ok: true });
 });
 

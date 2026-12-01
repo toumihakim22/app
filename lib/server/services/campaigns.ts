@@ -1,18 +1,20 @@
 import { count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
-import type { CampaignStatus } from "../db/schema";
+import type { CampaignStatus, CapScope } from "../db/schema";
 import type { User } from "../auth";
 import { logActivity, notify, notifyRole } from "../events";
-import { badRequest, forbidden, notFound } from "../http";
+import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
 import { deleteMedia, storeImage } from "../media";
-import { fundingCost, sentence, validateCampaignNumbers } from "../rules";
+import { endRefund, EXPECTED_COST_MISSING, fundingChangedText, fundingCost, sentence, topUpCost, validateCampaignNumbers } from "../rules";
 import { getSettings } from "../settings";
 import { GRADIENTS } from "../gradients";
 
 export type CampaignInput = {
   title: string; brand?: string; category: string; rate: number; budget: number; minPayout: number; maxPayout: number;
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme (voir payoutDelta). */
+  capScope?: CapScope;
   emoji: string; platforms: string[]; rules: string[];
   /** Photo de la campagne : data URL (nouvelle), adresse actuelle (inchangée), "" ou null (retirée), absente (inchangée). */
   image?: string | null;
@@ -45,9 +47,11 @@ export async function createCampaign(user: User, input: CampaignInput) {
     await tx.insert(schema.campaigns).values({
       id, ownerId: isAdmin ? null : user.id, brand: isAdmin ? input.brand!.trim() : user.name,
       title, category: input.category, rate: input.rate, budget: input.budget,
-      minPayout: input.minPayout, maxPayout: input.maxPayout, emoji: input.emoji,
+      minPayout: input.minPayout, maxPayout: input.maxPayout, capScope: input.capScope ?? "clip", emoji: input.emoji,
       platforms: input.platforms, rules: input.rules, image, gradient: GRADIENTS[n % GRADIENTS.length],
       status: isAdmin ? "Active" : "En attente", commissionRate: isAdmin ? 0 : settings.commissionRate,
+      // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
+      startedAt: isAdmin ? new Date() : null,
     });
     if (isAdmin) {
       await notifyRole(tx, "clipper", "🎯", `Nouvelle campagne : ${title} (${input.rate} DA /1K).`, link.clipperCampaign(id));
@@ -80,7 +84,7 @@ export async function updateCampaign(user: User, id: string, input: CampaignInpu
     const relaunch = c.status === "Refusée", title = input.title.trim();
     await tx.update(schema.campaigns).set({
       title, category: input.category, rate: input.rate, budget: input.budget, minPayout: input.minPayout, maxPayout: input.maxPayout,
-      emoji: input.emoji, platforms: input.platforms, rules: input.rules,
+      capScope: input.capScope ?? "clip", emoji: input.emoji, platforms: input.platforms, rules: input.rules,
       image: await storeImage(tx, user.id, input.image, c.image),
       // Pas encore financée : la commission prélevée à l'approbation est celle affichée à l'agence dans le formulaire (réglage actuel).
       commissionRate: settings.commissionRate,
@@ -129,9 +133,12 @@ export async function deleteCampaign(user: User, id: string) {
  * - Admin : approuver (le budget + commission est prélevé sur le crédit de l'agence), refuser une campagne en attente
  *   (avec un motif transmis à l'agence, qui peut la modifier et la relancer), mettre en pause, reprendre, terminer.
  * - Agence : mettre en pause ou reprendre ses propres campagnes actives.
- * Terminer une campagne rend à l'agence le budget non consommé et la commission correspondante.
+ * Terminer une campagne rend à l'agence le budget non consommé et la commission correspondante (endRefund : jamais plus
+ * que la commission réellement prélevée).
+ * Approbation contrôlée par le serveur : `expectedCost`, le montant débité affiché dans la confirmation de l'équipe, est
+ * obligatoire et doit être celui calculé au moment de la décision (409 sinon : l'agence a pu modifier son budget).
  */
-export async function setCampaignStatus(user: User, id: string, next: CampaignStatus, reason?: string) {
+export async function setCampaignStatus(user: User, id: string, next: CampaignStatus, { reason, expectedCost }: { reason?: string; expectedCost?: number } = {}) {
   const db = await getDb();
   await db.transaction(async (tx) => {
     const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)).for("update");
@@ -157,9 +164,13 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     const patch: Partial<typeof c> = { status: next };
     if (next === "Refusée") Object.assign(patch, { reviewNote: note, updatedAt: new Date() });
     if (isAdmin && c.status === "En attente" && next === "Active") {
+      const cost = c.ownerId ? fundingCost(c.budget, c.commissionRate) : 0;
+      if (expectedCost === undefined) throw badRequest(EXPECTED_COST_MISSING);
+      if (expectedCost !== cost) throw conflict(fundingChangedText(cost, expectedCost));
       patch.reviewNote = null;
+      // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
+      patch.startedAt = c.startedAt ?? new Date();
       if (c.ownerId) {
-        const cost = fundingCost(c.budget, c.commissionRate);
         const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, c.ownerId)).for("update");
         if (owner.credit < cost) throw badRequest(`Crédit de l'agence insuffisant : ${fmt(cost)} nécessaires (budget + ${c.commissionRate} % de commission), ${fmt(owner.credit)} disponibles`);
         await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, owner.id));
@@ -167,8 +178,7 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
       }
     }
     if (next === "Terminée" && c.ownerId && c.reserved > 0) {
-      const unspent = Math.max(0, c.budget - c.spent);
-      const refund = fundingCost(unspent, c.commissionRate);
+      const refund = endRefund(c);
       if (refund > 0) {
         await tx.update(schema.users).set({ credit: sql`${schema.users.credit} + ${refund}` }).where(eq(schema.users.id, c.ownerId));
         patch.reserved = c.reserved - refund;
@@ -187,7 +197,10 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
   });
 }
 
-/** L'agence ajoute du budget à une campagne. Si la campagne est déjà financée, le montant (+ commission) est prélevé sur son crédit. */
+/**
+ * L'agence ajoute du budget à une campagne. Si la campagne est déjà financée, le montant et sa commission (topUpCost,
+ * calculée sur le budget total) sont prélevés sur son crédit.
+ */
 export async function addBudget(user: User, id: string, amount: number) {
   const db = await getDb();
   await db.transaction(async (tx) => {
@@ -199,7 +212,7 @@ export async function addBudget(user: User, id: string, amount: number) {
       await tx.update(schema.campaigns).set({ budget: c.budget + amount }).where(eq(schema.campaigns.id, id));
       return;
     }
-    const cost = fundingCost(amount, c.commissionRate);
+    const cost = topUpCost(c.budget, amount, c.commissionRate);
     const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id)).for("update");
     if (owner.credit < cost) throw badRequest(`Crédit insuffisant : ${fmt(cost)} nécessaires (commission incluse)`);
     await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, user.id));

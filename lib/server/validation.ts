@@ -3,7 +3,7 @@ import { z } from "zod";
 // (web/offline/build.mjs écarte les autres de z.locales).
 import fr from "zod/v4/locales/fr.js";
 import { PLATFORMS } from "./gradients";
-import { normalizeReferralCode } from "./rules";
+import { CAP_SCOPES, normalizeReferralCode } from "./rules";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -76,6 +76,8 @@ export const campaignSchema = z.object({
   budget: money("Budget"),
   minPayout: money("Seuil minimum"),
   maxPayout: money("Plafond"),
+  /** Plafond par clip, toutes plateformes confondues (par défaut), ou par plateforme : voir CAP_SCOPES et payoutDelta. */
+  capScope: z.enum(CAP_SCOPES, { error: "Choix du plafond inconnu" }).default("clip"),
   emoji: z.string().trim().min(1).max(8).default("🎬"),
   platforms: z.array(z.enum(PLATFORMS as [string, ...string[]])).min(1, "Choisissez au moins une plateforme")
     .refine((l) => new Set(l).size === l.length, "Plateforme en double"),
@@ -89,6 +91,11 @@ export const campaignStatusSchema = z.object({
   top: z.boolean().optional(),
   /** Motif d'un refus par l'équipe (obligatoire avec status « Refusée »), transmis à l'agence. */
   reason: z.string().trim().max(300, "Motif trop long (300 caractères maximum)").optional(),
+  /**
+   * Approbation d'une campagne en attente par l'équipe : montant débité à l'agence affiché dans la confirmation (budget +
+   * commission), obligatoire ; le serveur refuse si le budget a changé depuis (setCampaignStatus).
+   */
+  expectedCost: z.number().int().min(0).optional(),
 });
 
 export const amountSchema = z.object({ amount: money("Montant").pipe(z.number().min(1, "Montant invalide")) });
@@ -102,10 +109,17 @@ export const clipSchema = z.object({
     .refine((l) => new Set(l.map((x) => x.platform)).size === l.length, "Un seul lien par plateforme")
     .refine((l) => new Set(l.map((x) => x.url.trim())).size === l.length, "Le même lien est indiqué deux fois"),
 });
+/**
+ * Décision de l'équipe sur un clip. Validation d'un clip dont la propriété de la vidéo n'a pas été vérifiée par l'API :
+ * confirmOwnership (l'équipe l'a vérifiée elle-même) ; d'un clip à risque élevé : confirmRisk (signaux examinés).
+ * Sans la confirmation nécessaire, le serveur refuse la validation (validateClip).
+ */
 export const reviewClipSchema = z.discriminatedUnion("approve", [
-  z.object({ approve: z.literal(true) }),
+  z.object({ approve: z.literal(true), confirmOwnership: z.boolean().optional(), confirmRisk: z.boolean().optional() }),
   z.object({ approve: z.literal(false), reason: text("Motif", 200) }),
 ]);
+/** Propriété de la vidéo d'un clip confirmée à la main par l'équipe (clip validé avant le contrôle de propriété). */
+export const ownershipSchema = z.object({ confirm: z.literal(true, { error: "Confirmez avoir vérifié la propriété de la vidéo" }) });
 /**
  * Recours d'un clipper contre le refus d'un clip : son explication (20 à 1 000 caractères) et une preuve obligatoire,
  * une capture d'écran envoyée en data URL JPEG, PNG ou WebP (réduite dans le navigateur, sans recadrage).
@@ -116,9 +130,14 @@ export const appealSchema = z.object({
   proof: z.string({ error: "Ajoutez une capture d'écran comme preuve" }).min(1, "Ajoutez une capture d'écran comme preuve")
     .max(MAX_IMAGE_CHARS, "Image trop lourde (1,5 Mo maximum)").refine((v) => IMAGE_DATA_URL.test(v), "Image invalide (JPEG, PNG ou WebP)"),
 });
-/** Décision de l'équipe sur un recours : acceptation (le clip est validé) ou refus, motif obligatoire dans les deux cas. */
+/**
+ * Décision de l'équipe sur un recours : acceptation (le clip est validé) ou refus, motif obligatoire dans les deux cas.
+ * confirmOwnership, confirmRisk : comme pour une validation (reviewClipSchema).
+ */
 export const reviewAppealSchema = z.object({
   approve: z.boolean({ error: "Indiquez votre décision" }),
+  confirmOwnership: z.boolean().optional(),
+  confirmRisk: z.boolean().optional(),
   reason: z.string({ error: "Motif manquant" }).trim()
     .min(3, "Indiquez le motif de votre décision (3 caractères minimum)").max(300, "Motif trop long (300 caractères maximum)"),
 });
@@ -164,7 +183,19 @@ export const checkoutSchema = z.object({
 });
 /** Mode simulé : issue du paiement choisie sur la page de paiement simulée (payé ou annulé). */
 export const simulatePaymentSchema = z.object({ paid: z.boolean() });
-export const approveSchema = z.object({ approve: z.boolean() });
+/**
+ * Décision de l'équipe sur une opération en attente : retrait à payer ou recharge annoncée à confirmer (refus : rien à
+ * confirmer). Validation : expectedAmount, le montant affiché dans la confirmation (retrait : montant demandé ; recharge :
+ * montant annoncé), comparé par le serveur ; confirmRisk : alertes de risque d'un retrait examinées (withdrawalRisks).
+ */
+export const reviewTransactionSchema = z.discriminatedUnion("approve", [
+  z.object({
+    approve: z.literal(true),
+    expectedAmount: z.number({ error: "Confirmez le montant de l'opération" }).int("Montant invalide").min(0, "Montant invalide"),
+    confirmRisk: z.boolean().optional(),
+  }),
+  z.object({ approve: z.literal(false) }),
+], { error: "Indiquez votre décision" });
 /**
  * Filtres de l'export CSV des transactions (paramètres de GET /api/admin/transactions/export) : type, statut, période
  * (jours « AAAA-MM-JJ », inclus). Un paramètre vide compte comme absent.

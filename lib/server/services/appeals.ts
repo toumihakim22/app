@@ -47,7 +47,7 @@ export async function submitAppeal(user: User, publicationId: string, input: { m
  * impossible, l'erreur est renvoyée et le recours reste en attente (l'équipe peut alors le refuser). Refusé : le clip
  * reste refusé, définitivement. Le clipper reçoit la décision et son motif (lien vers le clip).
  */
-export async function reviewAppeal(admin: User, id: string, input: { approve: boolean; reason: string }) {
+export async function reviewAppeal(admin: User, id: string, input: { approve: boolean; reason: string; confirmOwnership?: boolean; confirmRisk?: boolean }) {
   const db = await getDb();
   const settings = await getSettings();
   const A = schema.appeals, P = schema.publications;
@@ -59,7 +59,7 @@ export async function reviewAppeal(admin: User, id: string, input: { approve: bo
     const [u] = await tx.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, a.userId));
     const reason = input.reason.trim(), who = u?.name ?? "";
     if (input.approve) {
-      const amount = await validateClip(tx, p, settings.holdDays);
+      const amount = await validateClip(tx, p, settings.holdDays, { admin, confirmOwnership: input.confirmOwnership, confirmRisk: input.confirmRisk });
       await tx.update(A).set({ status: "Acceptée", decisionNote: reason, decidedBy: admin.id, decidedAt: new Date() }).where(eq(A.id, id));
       await notify(tx, p.userId, "✅", `Recours accepté pour « ${p.title} » : le clip est validé. ${sentence(reason)}`, link.clip(p.id));
       await logActivity(tx, "✅", `Recours de ${who} sur « ${p.title} » accepté par ${admin.name} : clip validé (${fmt(amount)}).`);

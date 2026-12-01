@@ -34,10 +34,11 @@ const admRechargeMethod = (tx) => {
   return tx.method ? badge(admMethod(tx.method), "idle") : admDash;
 };
 
-// Retraits : tableau à partir de 1 400 px (7 colonnes), cartes en dessous. La date de la demande est sous le nom.
+// Retraits : tableau à partir de 1 400 px (7 colonnes), cartes en dessous. La date de la demande est sous le nom. Moyen et
+// compte : ceux enregistrés avec la demande (le profil a pu changer depuis).
 function admWithdrawals(list) {
   const rows = list.map((tx) => {
-    const u = admUser(tx.userId), acc = admAccountValue(u.payoutAccount), method = tx.method || u.payoutMethod || "", pending = tx.status === "En cours";
+    const u = admUser(tx.userId), acc = admAccountValue(tx.payoutAccount), method = tx.method || "", pending = tx.status === "En cours";
     const fee = tx.fee ? admMuted(tx.fee) : admDash, noAccount = t("Aucun compte enregistré");
     return {
       tr: `<tr data-row="${tx.id}" class="${TBL.tr}">
@@ -125,7 +126,7 @@ function admExportModal(m) {
           ${field(`${t("Du")} ${OPTIONAL}`, day("from"))}
           ${field(`${t("Au")} ${OPTIONAL}`, day("to"))}
         </div>
-        ${alertBox("info", t("Colonnes : référence, date et heure (UTC), type, utilisateur, email, rôle, libellé, montant, frais, statut, moyen et numéro de facture ou de reçu."))}
+        ${alertBox("info", t("Colonnes : référence, date et heure (UTC), type, utilisateur, email, rôle, libellé, montant, frais, statut, moyen, numéro de facture ou de reçu et catégorie (qui paie un gain : agence, {brand}, prime du classement ou de parrainage)."))}
       </div>`,
     footer: `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Annuler")}</button><button type="submit" class="${btn("primary")}">${icon("download")}${t("Exporter en CSV")}</button>`,
   });

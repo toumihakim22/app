@@ -77,7 +77,7 @@ function admCampSheet(m) {
     <dl class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
       ${admTile(t("Tarif"), da(c.rate), t("pour 1 000 vues · 100 000 vues = {amount}", { amount: da(c.rate * 100) }), "col-span-2 sm:col-span-1")}
       ${admTile(t("Seuil par clip"), da(c.minPayout), t("payé dès {views}", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }))}
-      ${admTile(t("Plafond par clip"), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") }))}
+      ${admTile(capLabel(c), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") }))}
     </dl>`;
 
   // Financement : ce qui sera débité à l'approbation (et le crédit de l'agence), ou ce qui a été consommé.
@@ -168,16 +168,19 @@ function admClipPeople(p, c) {
 }
 
 // Fiche d'examen d'un clip : lien de la vidéo (ouvrir, copier), clipper (fiche), campagne (sa fiche), vues, seuil et
-// plafond, gain estimé ou crédité, risque de fraude et historique des vues, autres plateformes du même envoi, motif d'un
-// refus ; décision (valider, refuser).
+// plafond, gain estimé ou crédité, propriété de la vidéo, risque de fraude et historique des vues, autres plateformes du
+// même envoi, motif d'un refus ; décision (valider, refuser).
 function admClipSheet(m) {
   const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
   if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   const pending = p.status === "En attente", validated = p.status === "Validée", appeal = admAppealOf(p);
   const seuil = viewsFor(c, c.minPayout), cap = viewsFor(c, c.maxPayout);
-  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond, budget restant.
-  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, capped = raw >= c.maxPayout;
-  const due = under ? 0 : Math.min(raw, c.maxPayout), remaining = Math.max(0, c.budget - c.spent), est = Math.min(due, remaining);
+  // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond choisi par l'agence
+  // (par clip : partagé par les liens de son envoi, others = déjà crédité sur ses autres plateformes ; par plateforme :
+  // others = 0), budget restant.
+  const others = otherLinksPaid(p), room = clipRoom(p);
+  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, capped = raw >= room;
+  const due = under ? 0 : Math.min(raw, room), remaining = Math.max(0, c.budget - c.spent), est = Math.min(due, remaining);
   const siblings = p.batch ? db.publications.filter((x) => x.batch === p.batch && x.id !== p.id) : [];
   const platform = esc(p.platform);
   const linkBox = admClipLinkBox(p), people = admClipPeople(p, c);
@@ -198,7 +201,7 @@ function admClipSheet(m) {
   const threshold = under && !validated ? `<div class="mt-3">${progress(p.views, seuil, { label: false, aria: t("Progression vers le seuil") })}
       <p class="mt-1.5 text-xs tabular-nums text-fg-subtle">${t("{pct} du seuil : il manque {views}.", { pct: pct(Math.min(99, Math.floor((p.views / Math.max(1, seuil)) * 100))), views: plural(seuil - p.views, "vue", "vues") })}</p></div>` : "";
   const capNote = (txt) => `<span class="ms-1.5 text-xs font-normal text-fg-subtle">${txt}</span>`;
-  const rows = [[t("Tarif"), rate(c.rate)], [t("Gain brut des vues"), money(raw)]];
+  const rows = [[t("Tarif"), rate(c.rate)], [t("Gain brut des vues"), money(raw)], ...(others ? [[t("Déjà crédité sur ses autres plateformes"), money(others)]] : [])];
   if (pending) {
     rows.push([t("Gain estimé à la validation"), under ? `<span class="font-normal text-fg-subtle">${t("— sous le seuil")}</span>`
       : `${money(est)}${est < due ? capNote(t("budget restant")) : capped ? capNote(t("plafond")) : ""}`, true]);
@@ -208,7 +211,7 @@ function admClipSheet(m) {
     <dl class="mt-2 grid grid-cols-3 gap-2">
       ${admTile(t("Vues relevées"), fmt(p.views))}
       ${admTile(t("Seuil"), plural(seuil, "vue", "vues"), da(c.minPayout))}
-      ${admTile(t("Plafond"), plural(cap, "vue", "vues"), da(c.maxPayout))}
+      ${admTile(capLabel(c), plural(cap, "vue", "vues"), da(c.maxPayout))}
     </dl>${threshold}${summary(rows)}
     ${validated ? `<p class="mt-2 text-xs text-fg-subtle">${t("Les vues relevées pendant {days} après la validation sont payées en plus, dans la limite du plafond et du budget restant.", { days: plural(db.settings.earningDays, "jour", "jours") })}</p>` : ""}`;
 
@@ -231,26 +234,30 @@ function admClipSheet(m) {
 
   return modalShell({
     title: esc(p.title), description: `${platform} · ${esc(c.title)}`, size: "xl", footer,
-    body: `${linkBox}${status}${reason}${appealBox}${ended}${people}${payout}${admRiskPanel(p)}${batch}${rules}`,
+    body: `${linkBox}${status}${reason}${appealBox}${ended}${people}${payout}${admOwnershipPanel(p)}${admRiskPanel(p)}${batch}${rules}`,
   });
 }
 
+// Validation possible d'un clip (validation, recours accepté) et gain qu'elle créditerait : même règle que le serveur
+// (payoutDelta : plafond choisi par l'agence, par clip ou par plateforme, budget restant) ; impossible si la campagne ne paie
+// plus ou si le seuil n'est pas atteint (blocked).
+function admClipCheck(p, c) {
+  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, ended = !["Active", "En pause"].includes(c.status);
+  const paid = p.paid || 0, room = Math.max(0, clipRoom(p) - paid);
+  const due = under ? 0 : Math.max(0, Math.min(Math.min(raw, c.maxPayout) - paid, room)), est = Math.min(due, Math.max(0, c.budget - c.spent));
+  const blocked = ended ? t("Cette campagne est terminée : ce clip ne peut plus être validé.")
+    : under ? t("Seuil non atteint : {views} minimum", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }) : "";
+  return { under, ended, est, blocked };
+}
 // Fiche d'un recours (contestation d'un clip refusé) : le clip (lien, plateforme, vues, campagne), le motif du refus
 // d'origine, le message du clipper, sa preuve (agrandie au clic, proportions gardées) et le risque de fraude du clip ;
 // en attente : « Refuser » ou « Accepter » (motif obligatoire, modale par-dessus). Accepter valide le clip comme une
 // validation normale : impossible si la campagne ne paie plus ou si le seuil n'est pas atteint (bouton désactivé,
 // le serveur le refuse aussi). Décidé : la décision, son auteur et son motif.
-function admAppealCheck(p, c) {
-  const raw = Math.floor((p.views * c.rate) / 1000), under = raw < c.minPayout, ended = !["Active", "En pause"].includes(c.status);
-  const due = under ? 0 : Math.max(0, Math.min(raw, c.maxPayout) - (p.paid || 0)), est = Math.min(due, Math.max(0, c.budget - c.spent));
-  const blocked = ended ? t("Cette campagne est terminée : ce clip ne peut plus être validé.")
-    : under ? t("Seuil non atteint : {views} minimum", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") }) : "";
-  return { under, ended, est, blocked };
-}
 function admAppealSheet(m) {
   const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId), c = p && campaignById(p.campaign);
   if (!a || !p || !c) return admGone(t("Recours introuvable"), t("Ce recours n'existe plus."));
-  const u = admUser(a.userId), pending = a.status === "En attente", { under, est, blocked } = admAppealCheck(p, c);
+  const u = admUser(a.userId), pending = a.status === "En attente", { under, est, blocked } = admClipCheck(p, c);
   const decider = a.decidedBy ? admUser(a.decidedBy) : null;
   const status = `<div class="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">${appealBadge(a.status)}<span class="text-small text-fg-muted">${t("Envoyé le {date}", { date: date(a.createdAt) })}</span>
       <button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "ms-auto text-small")}">${t("Fiche d'examen du clip")}</button></div>`;
@@ -277,6 +284,6 @@ function admAppealSheet(m) {
       <button type="button" data-action="adm-appeal-decide" data-id="${a.id}" data-value="approve" class="${btn("primary")}"${blocked ? ` disabled title="${esc(blocked)}"` : ""}>${icon("check")}${t("Accepter le recours")}</button>` : ""}`;
   return modalShell({
     title: t("Recours sur « {title} »", { title: `<bdi>${esc(p.title)}</bdi>` }), description: `${esc(u.name)} · ${esc(p.platform)} · ${esc(c.title)}`, size: "xl", footer,
-    body: `${admClipLinkBox(p)}${status}${decision}${admClipPeople(p, c)}${tiles}${refusal}${message}${proof}${admRiskPanel(p)}`,
+    body: `${admClipLinkBox(p)}${status}${decision}${admClipPeople(p, c)}${tiles}${refusal}${message}${proof}${admOwnershipPanel(p)}${admRiskPanel(p)}`,
   });
 }

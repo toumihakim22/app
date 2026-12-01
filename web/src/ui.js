@@ -40,10 +40,17 @@ const initials = (name) => {
 const campaignById = (id) => db.campaigns.find((c) => c.id === id);
 const userById = (id) => db.users.find((u) => u.id === id);
 const rawEarnings = (p) => (p.views / 1000) * campaignById(p.campaign).rate;
-// Sous le seuil minimum, un clip ne rapporte rien ; au-delà du plafond, ses gains s'arrêtent.
+// Sous le seuil minimum, un lien ne rapporte rien ; au-delà du plafond, ses gains s'arrêtent. Comme sur le serveur
+// (payoutDelta), le plafond est choisi par l'agence (capScope) : par clip (par défaut), il vaut pour le clip entier, les
+// liens d'un même envoi (même lot, toutes plateformes confondues) le partagent et ce qu'ils ont déjà reçu (otherLinksPaid)
+// réduit la marge de chacun (clipRoom) ; par plateforme, chaque lien a le sien.
+const capPerPlatform = (c) => !!c && c.capScope === "platform";
+const capLabel = (c) => (capPerPlatform(c) ? t("Plafond par plateforme") : t("Plafond par clip"));
 const belowMin = (p) => rawEarnings(p) < (campaignById(p.campaign).minPayout || 0);
-const isCapped = (p) => rawEarnings(p) >= (campaignById(p.campaign).maxPayout || Infinity);
-const payoutOf = (p) => (belowMin(p) ? 0 : Math.min(rawEarnings(p), campaignById(p.campaign).maxPayout || Infinity));
+const otherLinksPaid = (p) => (p.batch && !capPerPlatform(campaignById(p.campaign)) ? db.publications.filter((x) => x.batch === p.batch && x.id !== p.id).reduce((s, x) => s + (x.paid || 0), 0) : 0);
+const clipRoom = (p) => Math.max(0, (campaignById(p.campaign).maxPayout || Infinity) - otherLinksPaid(p));
+const isCapped = (p) => rawEarnings(p) >= clipRoom(p);
+const payoutOf = (p) => (belowMin(p) ? 0 : Math.min(rawEarnings(p), clipRoom(p)));
 // Montant réellement crédité par le serveur pour un clip validé.
 const earningsOf = (p) => (p.status === "Validée" ? p.paid : 0);
 const viewsFor = (c, amount) => Math.ceil((amount / c.rate) * 1000);
@@ -73,7 +80,7 @@ const homeOf = (u) => ({ admin: "#/admin/apercu", agence: "#/agence/apercu", cli
 
 // ===================== web/src/ui.js : référence du design system =====================
 // Conserver tel quel (en tête de fichier) : esc, MONTHS, date, ago, initials, campaignById, userById, rawEarnings,
-// belowMin, isCapped, payoutOf, earningsOf, viewsFor, isEmail, copy, handlePasswordSubmit, homeOf.
+// belowMin, otherLinksPaid, clipRoom, isCapped, payoutOf, earningsOf, viewsFor, isEmail, copy, handlePasswordSubmit, homeOf.
 
 // ---------- Formats (argent, nombres) ----------
 const NB = " ", MINUS = "−";

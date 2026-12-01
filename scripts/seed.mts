@@ -1,4 +1,5 @@
-// Crée le compte administrateur (ADMIN_EMAIL / ADMIN_PASSWORD) et, avec --demo, des données d'exemple.
+// Crée le compte administrateur (ADMIN_EMAIL / ADMIN_PASSWORD) et, avec --demo, des données d'exemple (refusées en
+// production ; avec DATABASE_URL, --confirm-demo en plus).
 import { randomBytes } from "node:crypto";
 import { eq, max } from "drizzle-orm";
 import * as schema from "../lib/server/db/schema";
@@ -12,10 +13,24 @@ import { numberDocuments } from "../lib/server/documents";
 import { newId, newRef } from "../lib/server/ids";
 import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
-import { clipRisk, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedHistory, socialCode, weekClosedText, type WeekReading } from "../lib/server/rules";
+import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openDb } from "./db";
 import { BRAND_NAME } from "../lib/brand";
+
+// Données d'exemple (comptes au mot de passe connu, crédits et gains fictifs) : jamais en production, et sur une base
+// désignée par DATABASE_URL seulement avec --confirm-demo, pour qu'un --demo lancé par erreur sur la base de production
+// ne touche à rien. Vérifié avant toute connexion.
+if (process.argv.includes("--demo")) {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
+    console.error("Données d'exemple refusées en production (NODE_ENV ou VERCEL_ENV à « production ») : rien n'a été modifié.");
+    process.exit(1);
+  }
+  if (process.env.DATABASE_URL && !process.argv.includes("--confirm-demo")) {
+    console.error("DATABASE_URL est définie : les données d'exemple (comptes au mot de passe connu, crédits fictifs) iraient dans cette base. Rien n'a été modifié. S'il s'agit bien d'une base de démonstration, relancez avec : npm run db:seed:demo -- --confirm-demo");
+    process.exit(1);
+  }
+}
 
 const { db, migrate, close } = await openDb();
 await migrate();
@@ -76,7 +91,9 @@ if (process.argv.includes("--demo")) {
     await db.insert(schema.socialAccounts).values(socialRows);
 
     const C = (ownerId: string | null, title: string, brand: string, category: string, rate: number, budget: number, status: schema.CampaignStatus, emoji: string, gradient: string, platforms: string[], rules: string[], extra: Partial<typeof schema.campaigns.$inferInsert> = {}) =>
-      ({ id: newId(), ownerId, title, brand, category, rate, budget, status, emoji, gradient, platforms, rules, minPayout: rate * 2, maxPayout: rate * 200, commissionRate: ownerId ? 15 : 0, reserved: ownerId && status !== "En attente" ? Math.round(budget * 1.15) : 0, ...extra, updatedAt: extra.updatedAt ?? extra.createdAt });
+      ({ id: newId(), ownerId, title, brand, category, rate, budget, status, emoji, gradient, platforms, rules, minPayout: rate * 2, maxPayout: rate * 200, commissionRate: ownerId ? 15 : 0, reserved: ownerId && status !== "En attente" ? Math.round(budget * 1.15) : 0, ...extra, updatedAt: extra.updatedAt ?? extra.createdAt,
+        // Mise en ligne (contrôle de propriété des clips) : à la création pour les données d'exemple ; jamais pour une campagne en attente ou refusée.
+        startedAt: status === "En attente" || status === "Refusée" ? null : extra.createdAt });
     const derby = C(tassili.id, "Derby Algérois", "Tassili Sport", "Sport", 150, 600000, "Active", "⚽", "from-emerald-400 via-teal-500 to-cyan-600", ["TikTok", "Instagram", "YouTube"], ["Clip de 15 à 60 secondes", "Mentionner @tassilisport", "Pas de musique protégée"], { top: true, createdAt: daysAgo(10) });
     const maillot = C(tassili.id, "Nouveau maillot 2027", "Tassili Sport", "Sport", 140, 300000, "En pause", "👕", "from-emerald-500 via-green-600 to-teal-700", ["Instagram", "TikTok"], ["Porter le maillot à l'écran", "Mentionner @tassilisport"], { createdAt: daysAgo(27) });
     const soirees = C(hoggar.id, "Spécial Soirées d'Été", "Hoggar Boissons", "Food", 135, 500000, "En attente", "🥤", "from-cyan-300 via-sky-500 to-blue-600", ["TikTok", "Instagram"], ["Montrer la bouteille", "Ambiance soirée entre amis"], { createdAt: daysAgo(2) });
@@ -139,7 +156,7 @@ if (process.argv.includes("--demo")) {
     ];
     let i = 0, tracked = 0, sketchId = "";
     // Clips et relevés gardés pour le classement de la semaine écoulée (clôturée plus bas).
-    const clipRows: { id: string; userId: string; status: string }[] = [], readings: WeekReading[] = [];
+    const clipRows: { id: string; userId: string; status: string; firstViews: number | null }[] = [], readings: WeekReading[] = [];
     const lastRun = new Date(Date.now() - 2 * 3_600_000), earningMs = DEFAULT_SETTINGS.earningDays * 86_400_000;
     for (const p of pubs) {
       // Un lien TikTok nomme le compte : celui que le clipper a vérifié.
@@ -150,14 +167,18 @@ if (process.argv.includes("--demo")) {
       const endAt = p.status === "Refusée" ? decidedAt : Math.min(lastRun.getTime(), p.status === "Validée" ? decidedAt + earningMs : Infinity);
       if (endAt === lastRun.getTime()) tracked++;
       const snaps = simulatedHistory(id, createdAt, endAt, p.views, { likeRate: p.likeRate, spike: p.spike }), last = snaps.at(-1);
+      const firstViews = simulatedFirstViews(id, createdAt, endAt, p.views, { spike: p.spike });
       const social = socialRows.find((a) => a.userId === p.u.id && a.platform === p.platform && a.verifiedAt);
       const risk = clipRisk({ createdAt, views: p.views, likes: last?.likes ?? null }, snaps, { userCreatedAt: (p.u.createdAt as Date).getTime(), socialVerifiedAt: social?.verifiedAt?.getTime() ?? null });
+      const url = p.url ?? `https://${host}demo${++i}`;
       await db.insert(schema.publications).values({
-        id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url: p.url ?? `https://${host}demo${++i}`, batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason, paid,
+        id, userId: p.u.id, campaignId: p.c.id, title: p.title, platform: p.platform, url, videoKey: videoKeyOf(p.platform, url), batch: p.batch ?? null, views: p.views, status: p.status, reason: p.reason, paid,
         approvedAt: p.status === "Validée" ? daysAgo(p.days) : null, createdAt: new Date(createdAt),
-        likes: last?.likes ?? null, checkedAt: last ? new Date(last.at) : null, riskScore: risk.score, riskFlags: risk.flags,
+        likes: last?.likes ?? null, checkedAt: last ? new Date(last.at) : null, firstViews, riskScore: risk.score, riskFlags: risk.flags,
+        // Liens fictifs : propriété simulée, payable en développement seulement (ownershipPayable).
+        ownership: "simulated", ownershipNote: (ownershipDecision(p.platform, "", { status: "simulated" }, 0) as { note: string }).note, ownershipCheckedAt: new Date(createdAt),
       });
-      clipRows.push({ id, userId: p.u.id, status: p.status });
+      clipRows.push({ id, userId: p.u.id, status: p.status, firstViews });
       readings.push(...snaps.map((x) => ({ publicationId: id, views: x.views, at: x.at })));
       if (snaps.length) await db.insert(schema.viewSnapshots).values(snaps.map((x) => ({ publicationId: id, day: x.day, views: x.views, likes: x.likes, recordedAt: new Date(x.at) })));
       const txId = newId();
@@ -202,9 +223,9 @@ if (process.argv.includes("--demo")) {
     await db.insert(schema.jobRuns).values({ name: "weekly", lastRunAt: closedAt, summary: { week: lastWeek.week, winners: prizeCount, paid: prizeTotal } });
     for (const c of [derby, rire, kahwa]) await db.update(schema.campaigns).set({ spent: c.spent }).where(eq(schema.campaigns.id, c.id));
     // Dernier relevé automatique des vues (tâche « views » de job_runs, toutes les 6 heures), tout en mode simulé.
-    await db.insert(schema.jobRuns).values({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0 } });
+    await db.insert(schema.jobRuns).values({ name: "views", lastRunAt: lastRun, summary: { by: "cron", total: tracked, updated: tracked, simulated: tracked, failed: 0, unconfigured: 0 } });
     const withdrawalId = newId(), rechargeId = newId();
-    await db.insert(schema.transactions).values({ id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", createdAt: daysAgo(1) });
+    await db.insert(schema.transactions).values({ id: withdrawalId, ref: newRef(), userId: amira.id, type: "retrait", label: "Retrait vers BaridiMob", amount: -2000, status: "En cours", method: "BaridiMob", payoutAccount: amira.payoutAccount, createdAt: daysAgo(1) });
     const rechargeRef = newRef();
     await db.insert(schema.transactions).values({ id: rechargeId, ref: rechargeRef, userId: hoggar.id, type: "recharge", label: "Recharge par virement bancaire", amount: 600000, status: "En cours", method: "virement bancaire", createdAt: daysAgo(1) });
     // Recharge payée en ligne par carte Edahabia (Chargily Pay), validée automatiquement par le webhook.
@@ -218,8 +239,8 @@ if (process.argv.includes("--demo")) {
     const transferId = newId(), payoutId = newId(), karimPayoutId = newId(), bonusId = newId(), kp = DEMO_REFEREE_PAYOUT;
     await db.insert(schema.transactions).values([
       { id: transferId, ref: newRef(), userId: djurdjura.id, type: "recharge", label: "Recharge par virement bancaire", amount: 500000, status: "Validé", method: "virement bancaire", createdAt: daysAgo(8.2) },
-      { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", createdAt: daysAgo(4.2) },
-      { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, createdAt: daysAgo(kp.requestedDaysAgo) },
+      { id: payoutId, ref: newRef(), userId: yacine.id, type: "retrait", label: "Retrait vers CCP", amount: -4000, status: "Validé", method: "CCP", payoutAccount: yacine.payoutAccount, createdAt: daysAgo(4.2) },
+      { id: karimPayoutId, ref: newRef(), userId: karim.id, type: "retrait", label: `Retrait vers ${kp.method}`, amount: -kp.amount, status: "Validé", method: kp.method, payoutAccount: kp.account, createdAt: daysAgo(kp.requestedDaysAgo) },
       { id: bonusId, ref: newRef(), userId: yacine.id, type: "gain", label: referralLabel(karim.name), amount: DEFAULT_SETTINGS.referralBonus, status: "Validé", availableAt: daysAgo(kp.paidDaysAgo - DEFAULT_SETTINGS.holdDays), createdAt: daysAgo(kp.paidDaysAgo) },
     ]);
     await db.insert(schema.referralRewards).values({ refereeId: karim.id, referrerId: yacine.id, amount: DEFAULT_SETTINGS.referralBonus, transactionId: bonusId, createdAt: daysAgo(kp.paidDaysAgo) });

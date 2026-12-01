@@ -59,6 +59,7 @@ function cClassement() {
 
   const rules = [
     t("Seules les vues validées comptent : les vues gagnées pendant la semaine par vos clips validés, du lundi 00:00 au dimanche 24:00 (heure d'Alger)."),
+    t("Les vues d'une vidéo avant sa soumission ne comptent pas : le classement part de son premier relevé des vues sur {brand}."),
     t("Les 10 premiers de la semaine gagnent une prime, versée lundi dans votre portefeuille."),
     t("Comme vos autres gains, une prime reste en rétention {days} avant d'être retirable.", { days: plural(hold, "jour", "jours") }),
     t("À égalité de vues, le clipper inscrit le plus tôt passe devant."),

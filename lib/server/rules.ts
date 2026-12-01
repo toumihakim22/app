@@ -1,8 +1,16 @@
 // Règles métier pures (sans base de données), partagées par l'API et les tests.
 import { PLATFORM_HOSTS } from "./gradients";
 import { BRAND_NAME } from "../brand";
+import type { CapScope, Ownership } from "./db/schema";
 
 export type PayoutCampaign = { rate: number; minPayout: number; maxPayout: number };
+
+/**
+ * Portée du plafond (maxPayout), choisie par l'agence pour sa campagne (par l'équipe pour les siennes) :
+ * « clip » (par défaut) : une seule fois pour le clip entier, toutes plateformes confondues, les liens d'un même envoi
+ * se le partagent ; « platform » : chaque lien (une plateforme) a son propre plafond. Voir payoutDelta.
+ */
+export const CAP_SCOPES = ["clip", "platform"] as const satisfies readonly CapScope[];
 
 /** Gain brut d'un clip : tarif pour 1 000 vues, sans seuil ni plafond. */
 export const rawEarnings = (views: number, rate: number) => Math.floor((views * rate) / 1000);
@@ -19,8 +27,54 @@ export function payoutFor(views: number, c: PayoutCampaign): number {
 /** Vues nécessaires pour atteindre un montant donné. */
 export const viewsFor = (amount: number, rate: number) => Math.ceil((amount * 1000) / rate);
 
+/** Commission ClipBoost sur un budget (pourcentage de la campagne), arrondie au dinar le plus proche. */
+export const commissionOn = (budget: number, commissionRate: number) => Math.round((budget * commissionRate) / 100);
+
 /** Montant à prélever sur le crédit de l'agence : budget + commission ClipBoost. */
-export const fundingCost = (budget: number, commissionRate: number) => budget + Math.round((budget * commissionRate) / 100);
+export const fundingCost = (budget: number, commissionRate: number) => budget + commissionOn(budget, commissionRate);
+
+/**
+ * Ajout de budget à une campagne déjà financée : le montant ajouté et sa commission, calculée sur le budget total
+ * (commission du nouveau budget moins celle de l'ancien). Découper un ajout en petits montants ne change donc rien :
+ * arrondie ajout par ajout, la commission d'un petit montant tombait à 0 (3 DA à 15 % : 0,45 DA, arrondi à 0).
+ */
+export const topUpCost = (budget: number, amount: number, commissionRate: number) =>
+  amount + commissionOn(budget + amount, commissionRate) - commissionOn(budget, commissionRate);
+
+/**
+ * Remboursement d'une campagne financée qui se termine : le budget non consommé, plus la commission réellement prélevée
+ * (reserved − budget) au-delà de celle due sur le budget consommé. Jamais plus que ce qui reste réservé (reserved −
+ * spent) : l'agence ne récupère jamais une commission qu'elle n'a pas payée, et paie au final le budget consommé et sa
+ * commission (reserved après le remboursement).
+ */
+export function endRefund(c: { budget: number; spent: number; reserved: number; commissionRate: number }) {
+  const unspent = Math.max(0, c.budget - c.spent), charged = Math.max(0, c.reserved - c.budget);
+  return Math.max(0, Math.min(unspent + Math.max(0, charged - commissionOn(c.spent, c.commissionRate)), c.reserved - c.spent));
+}
+
+/** Total et nombre d'opérations (primes versées…). */
+export type Tally = { amount: number; count: number };
+
+/**
+ * Comptabilité de ClipBoost (vue d'ensemble de l'admin), depuis l'ouverture. Revenus : la commission sur le budget
+ * consommé des campagnes d'agences (commissionOn). Coûts payés par ClipBoost lui-même : les primes du classement et de
+ * parrainage versées, et les gains versés sur ses propres campagnes (team : campagne de l'équipe, isTeamCampaign),
+ * qu'aucune agence ne finance. balance : commissions moins ces coûts. Indicatif : hors frais de retrait instantané,
+ * frais bancaires ou de paiement et charges de l'entreprise.
+ */
+export function platformAccounting(campaigns: { team: boolean; spent: number; commissionRate: number }[], prizes: Tally, referrals: Tally) {
+  let commissions = 0;
+  const internal: Tally = { amount: 0, count: 0 };
+  for (const c of campaigns) {
+    if (!c.team) commissions += commissionOn(c.spent, c.commissionRate);
+    else {
+      internal.amount += c.spent;
+      internal.count += 1;
+    }
+  }
+  const costs = prizes.amount + referrals.amount + internal.amount;
+  return { commissions, prizes, referrals, internal, costs, balance: commissions - costs };
+}
 
 /** Frais d'un retrait instantané. */
 export function instantFee(amount: number, feePercent: number, minFee: number) {
@@ -28,19 +82,44 @@ export function instantFee(amount: number, feePercent: number, minFee: number) {
 }
 
 /**
- * Montant supplémentaire à créditer quand les vues d'un clip validé évoluent :
- * on paie la différence avec ce qui a déjà été versé, sans dépasser le budget restant.
+ * Un retrait doit laisser une somme à verser : refusé quand ses frais atteignent ou dépassent le montant demandé. Seuls
+ * les frais minimum d'un retrait instantané (instantMinFee) le peuvent, sur un petit montant, quand l'équipe baisse le
+ * retrait minimum (minWithdraw) ; le pourcentage (20 % au plus) jamais.
  */
-export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number }, alreadyPaid: number) {
-  const due = payoutFor(views, c) - alreadyPaid;
+export const feeExceedsAmount = (amount: number, fee: number) => fee >= amount;
+export const instantFeeTooHighText = (amount: number, fee: number) =>
+  `Les frais du retrait instantané (${amountText(fee)}) atteignent le montant demandé (${amountText(amount)}) : demandez davantage, ou un retrait standard, sans frais`;
+/** Retrait demandé avant ce contrôle dont les frais atteignent le montant : jamais payé (rien ne serait versé), à rejeter. */
+export const WITHDRAWAL_FEE_TOO_HIGH = "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant";
+
+/**
+ * Compte d'un retrait : celui du profil au moment de la demande, enregistré avec elle (transactions.payout_account) ; l'équipe
+ * vire sur ce compte, jamais sur celui du profil, qui a pu changer depuis. Un retrait sans compte enregistré (ancien
+ * retrait d'un profil sans compte à la migration 0015) n'est jamais payé : à rejeter, le clipper en demande un nouveau.
+ */
+export const WITHDRAWAL_ACCOUNT_MISSING = "Aucun compte de retrait n'est enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte";
+/** Ligne du journal : compte de retrait changé pendant qu'un retrait attend l'équipe (versé sur le compte de sa demande). */
+export const payoutChangedText = (name: string) => `${name} a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande.`;
+
+/**
+ * Montant supplémentaire à créditer quand les vues d'un lien validé évoluent : la différence avec ce qui a déjà été versé
+ * pour ce lien (alreadyPaid), sans dépasser le plafond ni le budget restant. Plafond par clip (capScope « clip », par
+ * défaut) : il vaut pour le clip entier, les liens d'un même envoi (la même vidéo publiée sur plusieurs plateformes, même
+ * lot) le partagent ; clipPaid : déjà versé pour tout le lot, ce lien compris (pour un lien seul, clipPaid = alreadyPaid).
+ * Plafond par plateforme (capScope « platform ») : chaque lien a le sien, clipPaid ne compte pas. Le seuil minimum reste
+ * vérifié lien par lien (payoutFor).
+ */
+export function payoutDelta(views: number, c: PayoutCampaign & { budget: number; spent: number; capScope?: CapScope }, alreadyPaid: number, clipPaid: number) {
+  const capUsed = c.capScope === "platform" ? alreadyPaid : clipPaid;
+  const due = Math.min(payoutFor(views, c) - alreadyPaid, c.maxPayout - capUsed);
   if (due <= 0) return 0;
   return Math.max(0, Math.min(due, c.budget - c.spent));
 }
 
-export function validateCampaignNumbers(n: { rate: number; budget: number; minPayout: number; maxPayout: number }, minBudget: number): string | null {
+export function validateCampaignNumbers(n: { rate: number; budget: number; minPayout: number; maxPayout: number; capScope?: CapScope }, minBudget: number): string | null {
   if (n.budget < minBudget) return `Le budget minimum est de ${minBudget} DA`;
   if (n.maxPayout <= n.minPayout) return "Le plafond doit être supérieur au seuil minimum";
-  if (n.maxPayout > n.budget) return "Le plafond par clip ne peut pas dépasser le budget";
+  if (n.maxPayout > n.budget) return n.capScope === "platform" ? "Le plafond par plateforme ne peut pas dépasser le budget" : "Le plafond par clip ne peut pas dépasser le budget";
   return null;
 }
 
@@ -121,6 +200,133 @@ export function socialLinkError(platform: string, url: string, handle: string | 
   return named && named !== handle ? `Ce lien ne vient pas de votre compte ${platform} vérifié (@${handle})` : null;
 }
 
+// ---------- Identifiant de la vidéo d'un clip : doublons et relevé des vues ----------
+
+/** Forme de l'identifiant d'une vidéo sur chaque plateforme. */
+export const VIDEO_ID_FORMAT: Record<string, RegExp> = {
+  YouTube: /^[A-Za-z0-9_-]{11}$/, TikTok: /^\d{6,25}$/, Instagram: /^[A-Za-z0-9_-]{5,40}$/, Facebook: /^\d{5,25}$/,
+};
+const pathParts = (url: URL) => url.pathname.split("/").filter(Boolean);
+/** Segment qui suit la première occurrence de l'un des mots dans le chemin (« /shorts/<id> »…), casse indifférente. */
+const segmentAfter = (parts: string[], words: string[], skip = 0) => {
+  const i = parts.findIndex((p) => words.includes(p.toLowerCase()));
+  return i >= 0 ? parts[i + 1 + skip] ?? null : null;
+};
+const validId = (platform: string, id: string | null | undefined) => (id && VIDEO_ID_FORMAT[platform].test(id) ? id : null);
+
+/**
+ * Identifiant de la vidéo dans le lien d'un clip, null si le lien ne le contient pas (lien court à ouvrir, lien de
+ * partage, profil…) :
+ * - YouTube : « youtu.be/<id> », « watch?v=<id> » (www., m., music.), « /shorts/<id> », « /live/<id> », « /embed/<id> »,
+ *   « /v/<id> » (11 signes) ;
+ * - TikTok : « /@compte/video/<id> », « /photo/<id> », ancien lien mobile « /v/<id>.html » (chiffres) ; les liens courts
+ *   « vm.tiktok.com/… » et « tiktok.com/t/… » ne le contiennent pas ;
+ * - Instagram : code de la publication, « /reel/<code> », « /reels/<code> », « /p/<code> », « /tv/<code> », précédés ou non
+ *   du compte ; pas les liens « /share/… » (jeton de partage, différent du code de la publication) ;
+ * - Facebook : « watch?v=<id> », « video.php?v=<id> », « /videos/<id> », « /videos/<titre>/<id> », « /reel/<id> »
+ *   (chiffres) ; pas « fb.watch/… » ni « /share/… ».
+ * Le paramètre « v » d'un lien YouTube ou Facebook, s'il est présent, décide seul.
+ * Les clips déjà enregistrés ont reçu leur identifiant en SQL (migration 0012, même règle : test de parité).
+ */
+export function videoIdOf(platform: string, raw: string): string | null {
+  if (!VIDEO_ID_FORMAT[platform]) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const parts = pathParts(url), host = url.hostname.toLowerCase();
+  const shared = parts[0]?.toLowerCase() === "share";
+  if (platform === "YouTube") {
+    return validId(platform, /(^|\.)youtu\.be$/.test(host) ? parts[0] : url.searchParams.get("v") ?? segmentAfter(parts, ["shorts", "live", "embed", "v"]));
+  }
+  if (platform === "TikTok") {
+    return validId(platform, segmentAfter(parts, ["video", "photo"]) ?? segmentAfter(parts, ["v"])?.replace(/\.html$/i, ""));
+  }
+  if (platform === "Instagram") return shared ? null : validId(platform, segmentAfter(parts, ["reel", "reels", "p", "tv"]));
+  // Facebook
+  if (shared) return null;
+  const v = url.searchParams.get("v");
+  if (v !== null) return validId(platform, v);
+  const words = ["videos", "reel", "reels"];
+  return validId(platform, segmentAfter(parts, words)) ?? validId(platform, segmentAfter(parts, words, 1));
+}
+
+/**
+ * Clé d'une vidéo contre les doublons : « Plateforme:identifiant » (null si le lien ne contient pas l'identifiant).
+ * Une même vidéo n'est acceptée qu'une fois, quelle que soit la forme du lien (publications.video_key, index unique).
+ */
+export function videoKeyOf(platform: string, url: string): string | null {
+  const id = videoIdOf(platform, url);
+  return id ? `${platform}:${id}` : null;
+}
+
+// ---------- Propriété de la vidéo d'un clip : contrôlée à l'envoi par l'API de la plateforme ----------
+
+/**
+ * Ce que l'API d'une plateforme dit de la vidéo d'un clip (fetchVideoInfo, lib/server/platforms.ts), ou pourquoi elle ne dit
+ * rien : simulée (développement et tests, sans clés), clés absentes, API en erreur, aucune API autorisée pour ce contrôle,
+ * vidéo introuvable ; ou trouvée, avec son auteur comparé au compte vérifié du clipper (owner : null quand l'API ne permet
+ * pas la comparaison) et sa date de publication (ms, null si l'API ne la donne pas).
+ */
+export type VideoFacts =
+  | { status: "simulated" | "unconfigured" | "failed" | "unsupported" | "not_found" }
+  | { status: "found"; owner: boolean | null; publishedAt: number | null };
+
+/** Résultat du contrôle : clip refusé (message pour le clipper), ou propriété enregistrée avec sa trace (note pour l'équipe). */
+export type OwnershipCheck = { refuse: string } | { ownership: Ownership; note: string };
+
+/** Note des clips enregistrés avant le contrôle de propriété (migration 0013 ; même texte en SQL). */
+export const OWNERSHIP_LEGACY_NOTE = "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe";
+/** Validation refusée tant que l'équipe n'a pas confirmé la propriété d'une vidéo que l'API n'a pas vérifiée. */
+export const OWNERSHIP_UNCONFIRMED = "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip";
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** Date et heure d'Alger, « 15/03/2026 09:12 » (textes du contrôle de propriété). */
+export function algiersDateTime(at: number) {
+  const d = new Date(at + ALGIERS_OFFSET_MS);
+  return `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
+
+const TO_CHECK = "propriété à vérifier par l'équipe";
+
+/**
+ * Décision sur la propriété de la vidéo d'un clip, à son envoi. Refusée : vidéo publiée par un autre compte que le compte
+ * vérifié du clipper sur la plateforme (`handle`), ou publiée avant la mise en ligne de la campagne (`startedAt`, ms).
+ * Vérifiée : l'API confirme les deux. Sans réponse complète de l'API, rien n'est présumé : vérification manuelle par
+ * l'équipe (« manual »), avec la raison dans la note ; simulée en développement et dans les tests (« simulated »).
+ */
+export function ownershipDecision(platform: string, handle: string, facts: VideoFacts, startedAt: number): OwnershipCheck {
+  switch (facts.status) {
+    case "simulated": return { ownership: "simulated", note: `Mode simulé (sans clés d'API ${platform}) : propriété non vérifiée` };
+    case "unconfigured": return { ownership: "manual", note: `Clés d'API ${platform} absentes : ${TO_CHECK}` };
+    case "failed": return { ownership: "manual", note: `API ${platform} indisponible à l'envoi : ${TO_CHECK}` };
+    case "unsupported": return { ownership: "manual", note: `Aucune API ${platform} autorisée pour ce contrôle : ${TO_CHECK}` };
+    case "not_found": return { ownership: "manual", note: `Vidéo introuvable par l'API ${platform} : ${TO_CHECK}` };
+  }
+  if (facts.owner === false) return { refuse: `Cette vidéo n'a pas été publiée par votre compte ${platform} vérifié (@${handle})` };
+  if (facts.publishedAt !== null && facts.publishedAt < startedAt) {
+    return { refuse: `Cette vidéo a été publiée le ${algiersDateTime(facts.publishedAt)}, avant la mise en ligne de la campagne le ${algiersDateTime(startedAt)} (heure d'Alger) : seules les vidéos publiées après sont acceptées` };
+  }
+  if (facts.owner === null) return { ownership: "manual", note: `L'API ${platform} ne permet pas de comparer l'auteur de la vidéo au compte @${handle} : ${TO_CHECK}` };
+  if (facts.publishedAt === null) return { ownership: "manual", note: `Date de publication non communiquée par l'API ${platform} : ${TO_CHECK}` };
+  return { ownership: "verified", note: `Vérifiée par l'API ${platform} : vidéo du compte @${handle}, publiée le ${algiersDateTime(facts.publishedAt)} (heure d'Alger)` };
+}
+
+/**
+ * Propriétés qui permettent de valider sans confirmation et de payer un clip (vues supplémentaires, classement) : vérifiée
+ * par l'API ou confirmée par l'équipe ; simulée seulement en mode simulé (`simulation` : simulationAllowed() sur le serveur,
+ * toujours vrai dans la version autonome).
+ */
+export const payableOwnerships = (simulation: boolean): Ownership[] => (simulation ? ["verified", "confirmed", "simulated"] : ["verified", "confirmed"]);
+export const ownershipPayable = (ownership: string, simulation: boolean) => (payableOwnerships(simulation) as string[]).includes(ownership);
+
+/** Trace d'une propriété confirmée à la main par l'équipe : la raison de la vérification manuelle (note précédente) est gardée. */
+export const ownershipConfirmedNote = (adminName: string, previous: string | null) => `Confirmée par ${adminName} après vérification manuelle${previous ? ` (${previous})` : ""}`;
+/** Journal d'activité : propriété confirmée par l'équipe. */
+export const ownershipConfirmedText = (title: string, adminName: string) => `Propriété de la vidéo « ${title} » confirmée par ${adminName} (vérification manuelle).`;
+
 // ---------- Relevé des vues : historique jour par jour, score de risque de fraude, mode simulé ----------
 
 /**
@@ -181,7 +387,9 @@ export function viewRates(history: ViewPoint[], publishedAt?: number) {
 export const RISK_SPIKE = "Pic de vues soudain";
 export const RISK_LOW_LIKES = "Beaucoup de vues, peu de likes";
 export const RISK_NEW_ACCOUNT = "Compte récent";
-export const RISK_WEIGHTS: Record<string, number> = { [RISK_SPIKE]: 45, [RISK_LOW_LIKES]: 35, [RISK_NEW_ACCOUNT]: 20 };
+/** Doublon : la même vidéo a déjà été soumise sous un autre lien (publications.duplicate_of, migration 0012). */
+export const RISK_DUPLICATE = "Vidéo déjà soumise";
+export const RISK_WEIGHTS: Record<string, number> = { [RISK_DUPLICATE]: 100, [RISK_SPIKE]: 45, [RISK_LOW_LIKES]: 35, [RISK_NEW_ACCOUNT]: 20 };
 /**
  * Pic : entre deux relevés, un rythme de plus de 5 000 vues par jour et plus de 5 fois le rythme moyen des intervalles
  * précédents ; ou plus de 50 000 vues par jour au premier relevé, fait dans les 48 heures après la publication.
@@ -201,11 +409,12 @@ export const NEW_ACCOUNT_DAYS = 7;
  *   ou plus de FIRST_DAY_SPIKE vues par jour au premier relevé, fait moins de 48 heures après la publication
  *   (`publishedAt` connu ; un premier relevé de quelques heures compte pour un jour) ;
  * - « Beaucoup de vues, peu de likes » (35) : au moins LOW_LIKES_MIN_VIEWS vues et moins de 0,5 % de likes ;
- * - « Compte récent » (20) : un des deux comptes a moins de NEW_ACCOUNT_DAYS jours.
+ * - « Compte récent » (20) : un des deux comptes a moins de NEW_ACCOUNT_DAYS jours ;
+ * - « Vidéo déjà soumise » (100) : le clip est un doublon d'une vidéo déjà soumise (`duplicate`).
  * Un pic reste signalé tant qu'il est dans la fenêtre : l'équipe examine un clip plusieurs jours après son envoi.
  */
-export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: number | null; accountAgeDays: number; socialAgeDays?: number | null; publishedAt?: number }) {
-  const flags: string[] = [];
+export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: number | null; accountAgeDays: number; socialAgeDays?: number | null; publishedAt?: number; duplicate?: boolean }) {
+  const flags: string[] = input.duplicate ? [RISK_DUPLICATE] : [];
   const rates = viewRates(input.history, input.publishedAt);
   const before: number[] = [];
   let spike = false;
@@ -228,20 +437,57 @@ export function fraudRisk(input: { history: ViewPoint[]; views: number; likes: n
  * en a autant, dans n'importe quel ordre), de la date de son envoi et de celles de ses comptes (inscription du clipper,
  * vérification de son compte social sur la plateforme du clip). Même calcul sur le serveur et hors ligne.
  * La publication ne sert au rythme du premier relevé que si tout l'historique est là (sinon, ce relevé est la base).
+ * `duplicate` : le clip est un doublon d'une vidéo déjà soumise (signal « Vidéo déjà soumise »).
  */
-export function clipRisk(clip: { createdAt: number; views: number; likes: number | null }, latest: ViewPoint[], accounts: { userCreatedAt: number | null; socialVerifiedAt: number | null }) {
+export function clipRisk(clip: { createdAt: number; views: number; likes: number | null }, latest: ViewPoint[], accounts: { userCreatedAt: number | null; socialVerifiedAt: number | null }, extra: { duplicate?: boolean } = {}) {
   const sorted = [...latest].sort((a, b) => b.day.localeCompare(a.day));
   const complete = sorted.length <= RISK_WINDOW_DAYS + 1;
   const history = sorted.slice(0, RISK_WINDOW_DAYS + 1).reverse();
   const age = (at: number | null) => (at === null ? null : (clip.createdAt - at) / DAY_MS);
   return fraudRisk({
     history, views: clip.views, likes: clip.likes, accountAgeDays: age(accounts.userCreatedAt) ?? Infinity, socialAgeDays: age(accounts.socialVerifiedAt),
-    publishedAt: complete ? clip.createdAt : undefined,
+    publishedAt: complete ? clip.createdAt : undefined, duplicate: extra.duplicate,
   });
 }
 
 /** Niveau d'un score de risque : faible (< 30), moyen (30 à 59), élevé (≥ 60). */
 export const riskLevel = (score: number): "faible" | "moyen" | "élevé" => (score >= 60 ? "élevé" : score >= 30 ? "moyen" : "faible");
+
+// ---------- Confirmations de l'équipe sur les actions sensibles (contrôlées par le serveur) ----------
+// L'interface affiche un récapitulatif (bénéficiaire, montant, compte, alertes de risque) ; le serveur refuse ensuite
+// toute décision qui ne correspond plus à l'état actuel (409) : montant ou budget différent de celui affiché, risque
+// élevé non confirmé (le score change à chaque relevé des vues). Même règle hors ligne (web/offline).
+
+/** Clip à risque élevé (riskLevel) : validation seulement si l'équipe confirme avoir examiné ses signaux (confirmRisk). */
+export const isHighRisk = (score: number) => riskLevel(score) === "élevé";
+export const RISK_UNCONFIRMED = "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip";
+/** Ligne du journal d'activité : risque élevé accepté à la validation d'un clip (trace de la décision). */
+export const riskAcceptedText = (title: string, score: number, adminName: string) => `Risque élevé accepté par ${adminName} pour le clip « ${title} » (score ${score}/100).`;
+
+/**
+ * Alertes de risque d'un retrait, à confirmer par l'équipe avant de le payer (confirmRisk) : le clipper est suspendu, ou
+ * des clips validés de ce clipper ont un score de risque élevé (leurs gains sont dans son solde ; le score peut monter
+ * après la validation, avec les vues relevées ensuite). Même calcul dans l'interface (web/src/admin).
+ */
+export function withdrawalRisks(user: { status: string }, clips: { status: string; riskScore: number }[]) {
+  return { suspended: user.status === "Suspendu", riskyClips: clips.filter((p) => p.status === "Validée" && isHighRisk(p.riskScore)).length };
+}
+export const hasWithdrawalRisk = (r: { suspended: boolean; riskyClips: number }) => r.suspended || r.riskyClips > 0;
+/** Alertes d'un retrait en clair (journal d'activité) : « compte suspendu, 2 clips validés à risque élevé ». */
+export const withdrawalRiskDetail = (r: { suspended: boolean; riskyClips: number }) => [
+  r.suspended ? "compte suspendu" : "",
+  r.riskyClips ? `${r.riskyClips} clip${r.riskyClips > 1 ? "s" : ""} validé${r.riskyClips > 1 ? "s" : ""} à risque élevé` : "",
+].filter(Boolean).join(", ");
+export const WITHDRAWAL_RISK_UNCONFIRMED = "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait";
+export const withdrawalRiskAcceptedText = (amount: number, userName: string, detail: string, adminName: string) =>
+  `Alerte de risque acceptée par ${adminName} pour le retrait de ${amountText(amount)} de ${userName} : ${detail}.`;
+/** Opération validée avec un autre montant que le sien (retrait : montant demandé ; recharge : montant annoncé). */
+export const amountChangedText = (actual: number, expected: number) =>
+  `Le montant de cette opération est de ${amountText(actual)}, et non ${amountText(expected)} : vérifiez-la de nouveau`;
+/** Approbation d'une campagne : le montant débité à l'agence (fundingCost) a changé depuis l'affichage (budget modifié). */
+export const fundingChangedText = (cost: number, expected: number) =>
+  `Le budget de cette campagne a changé pendant votre examen : ${amountText(cost)} seront débités à l'agence, et non ${amountText(expected)}. Vérifiez-la de nouveau`;
+export const EXPECTED_COST_MISSING = "Confirmez le montant débité à l'agence";
 
 /** Ligne du journal d'activité d'un relevé lancé par l'équipe (même texte sur le serveur et hors ligne). */
 export const viewsTrackedText = (name: string, updated: number, failed: number) =>
@@ -284,24 +530,41 @@ export function simulatedStats(id: string, ageHours: number, last: { views: numb
   return { views, likes };
 }
 
+/** Premier relevé possible d'un clip des données d'exemple : une heure après son envoi. */
+const FIRST_READING_MS = 3_600_000;
+
+/** Vues à l'instant `at` sur la courbe simulée qui atteint `views` à `endAt` ; pic : 2 % des vues finales par jour (à l'heure près). */
+function simulatedViewsAt(id: string, createdAt: number, endAt: number, views: number, spike: boolean | undefined, at: number) {
+  const { tau } = simulatedProfile(id), age = (t: number) => (t - createdAt) / 3_600_000;
+  return spike ? Math.round((views * 0.02 * age(at)) / 24) : Math.round((views * reached(age(at), tau)) / reached(age(endAt), tau));
+}
+
 /**
  * Historique simulé d'un clip jusqu'à un relevé connu (`views` à `endAt`, en ms) : un relevé par jour UTC (à 22 h, le
  * dernier à `endAt`) sur la courbe du mode simulé, likes au taux de son profil ou à `likeRate`. `spike` : vues faibles
  * et régulières (2 % par jour) puis un pic au dernier relevé, à la place de la courbe. Sert aux données d'exemple (serveur et version autonome).
  */
 export function simulatedHistory(id: string, createdAt: number, endAt: number, views: number, opts: { likeRate?: number; spike?: boolean } = {}) {
-  const { tau, likeRate } = simulatedProfile(id), rate = opts.likeRate ?? likeRate;
+  const rate = opts.likeRate ?? simulatedProfile(id).likeRate;
   const times: number[] = [];
   for (let d = utcDay(createdAt), end = utcDay(endAt); d <= end; d = utcDay(Date.parse(`${d}T12:00:00Z`) + DAY_MS)) {
     const at = d === end ? endAt : Date.parse(`${d}T22:00:00Z`);
-    if (at >= createdAt + 3_600_000) times.push(at);
+    if (at >= createdAt + FIRST_READING_MS) times.push(at);
   }
-  const age = (at: number) => (at - createdAt) / 3_600_000;
   return times.map((at, i): ViewPoint & { at: number } => {
-    // Pic : 2 % des vues finales par jour (à l'heure près), puis le saut du dernier relevé.
-    const v = i === times.length - 1 ? views : opts.spike ? Math.round((views * 0.02 * age(at)) / 24) : Math.round((views * reached(age(at), tau)) / reached(age(endAt), tau));
+    const v = i === times.length - 1 ? views : simulatedViewsAt(id, createdAt, endAt, views, opts.spike, at);
     return { day: utcDay(at), at, views: v, likes: Math.round(v * rate) };
   });
+}
+
+/**
+ * Vues au premier relevé d'un clip des données d'exemple (publications.first_views) : une heure après son envoi, sur la
+ * courbe de simulatedHistory (relevé ensuite remplacé dans l'historique par le relevé du jour, comme sur le serveur) ;
+ * null si le clip n'a aucun relevé.
+ */
+export function simulatedFirstViews(id: string, createdAt: number, endAt: number, views: number, opts: { spike?: boolean } = {}) {
+  const at = createdAt + FIRST_READING_MS;
+  return endAt < at ? null : Math.min(views, simulatedViewsAt(id, createdAt, endAt, views, opts.spike, at));
 }
 
 // ---------- Messagerie par campagne (clipper ↔ agence, ou équipe ClipBoost) ----------
@@ -420,19 +683,27 @@ export const keepsWeekReading = (previousAt: number, now: number) => previousAt 
 export type WeekReading = { publicationId: string; views: number; at: number };
 
 /**
- * Vues gagnées par chaque clip pendant la semaine [start, end[ : vues du dernier relevé avant la fin, moins celles du
- * dernier relevé avant le début (0 sans relevé avant : toutes ses vues comptent). Clip sans relevé dans la semaine : 0.
+ * Vues gagnées par chaque clip pendant la semaine [start, end[ : vues du dernier relevé avant la fin, moins celles de sa
+ * référence. Référence : le dernier relevé avant le début ; sans relevé avant (clip relevé pour la première fois pendant
+ * la semaine), ses vues au premier relevé (`firstViews`, publications.first_views), à défaut le plus ancien des relevés
+ * fournis. Les vues que la vidéo avait déjà à sa soumission, et celles gagnées avant son premier relevé, ne comptent donc
+ * jamais. Clip sans relevé dans la semaine : 0 ; jamais de gain négatif (vues corrigées à la baisse par la plateforme).
  */
-export function weekGains(readings: WeekReading[], start: number, end: number) {
-  const before = new Map<string, WeekReading>(), last = new Map<string, WeekReading>();
+export function weekGains(readings: WeekReading[], start: number, end: number, firstViews: ReadonlyMap<string, number> = new Map()) {
+  const before = new Map<string, WeekReading>(), last = new Map<string, WeekReading>(), oldest = new Map<string, WeekReading>();
   for (const r of readings) {
     if (r.at < start && (before.get(r.publicationId)?.at ?? -Infinity) < r.at) before.set(r.publicationId, r);
     if (r.at < end && (last.get(r.publicationId)?.at ?? -Infinity) < r.at) last.set(r.publicationId, r);
+    if ((oldest.get(r.publicationId)?.at ?? Infinity) > r.at) oldest.set(r.publicationId, r);
   }
   const gains = new Map<string, number>();
-  for (const [id, r] of last) gains.set(id, Math.max(0, r.views - (before.get(id)?.views ?? 0)));
+  for (const [id, r] of last) gains.set(id, Math.max(0, r.views - (before.get(id)?.views ?? firstViews.get(id) ?? oldest.get(id)!.views)));
   return gains;
 }
+
+/** Vues au premier relevé des clips qui en ont un (publications.first_views), pour weekGains. */
+export const firstViewsOf = (clips: { id: string; firstViews: number | null }[]) =>
+  new Map(clips.flatMap((c) => (c.firstViews === null ? [] : [[c.id, c.firstViews] as const])));
 
 /** Ligne du classement : rang (à partir de 1), clipper, vues validées de la semaine, prime de son rang (0 au-delà du 10e). */
 export type RankRow = { rank: number; userId: string; views: number; prize: number };
@@ -483,26 +754,55 @@ export function normalizeReferralCode(value: unknown): string | null {
 export const referralFirstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 /**
- * Parrain retenu à l'inscription d'un clipper : un clipper actif, autre que le compte inscrit. Sinon null : un code
- * inconnu ou refusé n'empêche jamais l'inscription, il est simplement ignoré.
+ * Boîte mail d'une adresse, pour reconnaître deux comptes d'une même personne : en minuscules, sans la sous-adresse
+ * « +étiquette » (acceptée par la plupart des messageries) ; pour Gmail, sans les points, que Gmail ignore
+ * (googlemail.com est gmail.com). « Y.acine+2@Gmail.com » et « yacine@gmail.com » sont la même boîte.
  */
-export function acceptedReferrer<U extends { id: string; role: string; status: string }>(referrer: U | null | undefined, signup: { id: string; role: string }): U | null {
+export function mailboxKey(email: string) {
+  const value = email.trim().toLowerCase(), at = value.lastIndexOf("@");
+  if (at < 0) return value;
+  let local = value.slice(0, at).split("+")[0], domain = value.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
+/**
+ * Parrain retenu à l'inscription d'un clipper : un clipper actif, autre que le compte inscrit, et qui n'a pas la même
+ * boîte mail (mailboxKey : un second compte de la même personne). Sinon null : un code inconnu ou refusé n'empêche
+ * jamais l'inscription, il est simplement ignoré.
+ */
+export function acceptedReferrer<U extends { id: string; role: string; status: string; email: string }>(referrer: U | null | undefined, signup: { id: string; role: string; email: string }): U | null {
   if (!referrer || signup.role !== "clipper" || referrer.role !== "clipper" || referrer.status !== "Actif" || referrer.id === signup.id) return null;
+  if (mailboxKey(referrer.email) === mailboxKey(signup.email)) return null;
   return referrer;
 }
 
 /** Compte de retrait comparé sans espaces, tirets ni points, et sans tenir compte des majuscules (« 0021234567 clé 89 »). */
 export const payoutKey = (account: string | null | undefined) => (account ?? "").toLowerCase().replace(/[\s.\-_/]+/g, "");
 
+/** Raison d'une prime de parrainage non versée (referralDecision). */
+export type ReferralRefusal = "suspended" | "referee-suspended" | "same-account" | "same-email" | "risky-clips";
+
 /**
- * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), « suspended » (parrain
- * suspendu) ou « same-account » (le filleul retire vers le même compte que son parrain : même personne probable).
- * Les cas sans prime du tout (pas de parrain, retrait qui n'est pas le premier, prime déjà versée) sont écartés avant.
+ * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), sinon la raison du
+ * refus : parrain suspendu (« suspended ») ou filleul suspendu (« referee-suspended ») ; même personne probable, quand le
+ * filleul et son parrain ont un compte de retrait en commun (« same-account », payoutKey : comptes de leur profil et de
+ * leurs demandes de retrait, payoutAccounts) ou la même boîte mail (« same-email », mailboxKey) ; filleul dont des clips
+ * validés sont à risque élevé (`riskyClips` de withdrawalRisks : vues suspectes, « risky-clips »), même si l'équipe a
+ * accepté ce risque pour payer le retrait. Les cas sans prime du tout (pas de parrain, retrait qui n'est pas le premier,
+ * prime déjà traitée) sont écartés avant.
  */
-export function referralDecision(referrer: { status: string; payoutAccount: string | null }, referee: { payoutAccount: string | null }): "pay" | "suspended" | "same-account" {
+export function referralDecision(
+  referrer: { status: string; payoutAccounts: (string | null)[]; email: string },
+  referee: { status: string; payoutAccounts: (string | null)[]; email: string; riskyClips: number },
+): "pay" | ReferralRefusal {
   if (referrer.status !== "Actif") return "suspended";
-  const a = payoutKey(referee.payoutAccount);
-  if (a && a === payoutKey(referrer.payoutAccount)) return "same-account";
+  if (referee.status !== "Actif") return "referee-suspended";
+  const theirs = new Set(referrer.payoutAccounts.map(payoutKey).filter(Boolean));
+  if (referee.payoutAccounts.some((a) => theirs.has(payoutKey(a)))) return "same-account";
+  if (mailboxKey(referee.email) === mailboxKey(referrer.email)) return "same-email";
+  if (referee.riskyClips > 0) return "risky-clips";
   return "pay";
 }
 
@@ -512,7 +812,10 @@ export const referralLabel = (refereeName: string) => `Parrainage · premier ret
 export const referralNotice = (refereeName: string, amount: number) => `${refereeName} a fait son premier retrait : +${amountText(amount)} de parrainage`;
 /** Lignes du journal d'activité : prime versée, ou refusée avec sa raison. */
 export const referralPaidText = (referrerName: string, refereeName: string, amount: number) => `Prime de parrainage de ${amountText(amount)} versée à ${referrerName} (premier retrait de ${refereeName}).`;
-export const referralRefusedText = (referrerName: string, refereeName: string, reason: "suspended" | "same-account") =>
-  reason === "suspended"
-    ? `Prime de parrainage non versée : ${referrerName}, parrain de ${refereeName}, est suspendu.`
-    : `Prime de parrainage non versée : ${refereeName} retire vers le même compte que son parrain ${referrerName}.`;
+export const referralRefusedText = (referrerName: string, refereeName: string, reason: ReferralRefusal) => ({
+  suspended: `Prime de parrainage non versée : ${referrerName}, parrain de ${refereeName}, est suspendu.`,
+  "referee-suspended": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, est suspendu.`,
+  "same-account": `Prime de parrainage non versée : ${refereeName} retire vers le même compte que son parrain ${referrerName}.`,
+  "same-email": `Prime de parrainage non versée : ${refereeName} utilise la même boîte mail que son parrain ${referrerName}.`,
+  "risky-clips": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, a des clips validés à risque élevé.`,
+})[reason];

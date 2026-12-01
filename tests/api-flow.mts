@@ -59,26 +59,35 @@ assert.equal((await fetch(BASE + firstAvatar)).status, 404); assert.equal((await
 assert.equal((await agency("POST", "/api/auth/password", { current: "Mauvais2026", next: "Atlas2027x" })).status, 400);
 step("photo de profil enregistrée, images remplacées supprimées, langue mémorisée");
 
-// 2. Règles de campagne : plafond > seuil, budget minimum.
+// 2. Règles de campagne : plafond > seuil, budget minimum, choix du plafond (par clip par défaut, ou par plateforme).
 assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 60000, minPayout: 300, maxPayout: 200, platforms: ["TikTok"], rules: [] })).status, 400);
+assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 60000, minPayout: 300, maxPayout: 3000, capScope: "lien", platforms: ["TikTok"], rules: [] })).data.error, "Choix du plafond inconnu");
 assert.equal((await agency("POST", "/api/campaigns", { title: "Test", category: "Sport", rate: 150, budget: 1000, minPayout: 300, maxPayout: 600, platforms: ["TikTok"], rules: [] })).status, 400);
 r = await agency("POST", "/api/campaigns", { title: "Défi Sahara", category: "Sport", rate: 200, budget: 100000, minPayout: 400, maxPayout: 20000, emoji: "🏜️", platforms: ["TikTok", "Instagram"], rules: ["Mentionner @atlas"] });
 ok(r, "création campagne"); const campaignId = r.data.id;
 assert.equal(linkOf(await agency("GET", "/api/state"), /en cours de vérification/), `#/agence/campagnes/${campaignId}`);
-step("campagne créée (en attente), règles vérifiées");
+assert.equal((await agency("GET", "/api/state")).data.campaigns.find((c: { id: string }) => c.id === campaignId).capScope, "clip");
+step("campagne créée (en attente, plafond par clip par défaut), règles vérifiées");
 
-// 3. Admin : approbation impossible sans crédit, puis recharge confirmée, puis approbation (budget + 15 %).
+// 3. Admin : approbation impossible sans crédit, puis recharge confirmée, puis approbation (budget + 15 %). Chaque
+// validation porte le montant affiché dans la confirmation de l'équipe, contrôlé par le serveur.
 const admin = client();
 ok(await admin("POST", "/api/auth/login", ADMIN), "connexion admin");
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" });
+assert.equal(r.status, 400); assert.equal(r.data.error, "Confirmez le montant débité à l'agence");
+r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 });
 assert.equal(r.status, 400); assert.match(r.data.error, /insuffisant/);
 r = await agency("POST", "/api/credit", { amount: 120000, method: "virement bancaire" }); ok(r, "demande de recharge");
 let st = await admin("GET", "/api/state");
 const recharge = st.data.transactions.find((t: { ref: string }) => t.ref === r.data.ref);
 assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} a soumis la campagne`)), `#/admin/campagnes/${campaignId}`);
 assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} annonce une recharge`)), `#/admin/retraits/${recharge.id}`);
-ok(await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true }), "recharge confirmée");
-ok(await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" }), "approbation");
+assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true })).status, 400);
+assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 12000 })).status, 409);
+ok(await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 120000 }), "recharge confirmée");
+r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 100000 });
+assert.equal(r.status, 409); assert.match(r.data.error, /115 000 DA seront débités/);
+ok(await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 }), "approbation");
 r = await agency("GET", "/api/state"); assert.equal(r.data.me.credit, 120000 - 115000);
 assert.equal(linkOf(r, /^Votre recharge de 120 000 DA a été validée\.$/), `#/agence/budget/${recharge.id}`);
 assert.equal(linkOf(r, /a été approuvée et est en ligne/), `#/agence/campagnes/${campaignId}`);
@@ -100,7 +109,8 @@ assert.equal((await agency("POST", "/api/credit", { amount: 20000, method: "cart
 r = await agency("POST", "/api/credit/checkout", { amount: 20000, method: "carte Edahabia" }); ok(r, "paiement en ligne");
 assert.equal(r.data.simulated, true); assert.equal(r.data.checkoutUrl, `#/agence/paiement/${r.data.id}`);
 const onlineId = r.data.id;
-assert.equal((await admin("POST", `/api/transactions/${onlineId}/review`, { approve: true })).status, 400);
+r = await admin("POST", `/api/transactions/${onlineId}/review`, { approve: true, expectedAmount: 20000 });
+assert.equal(r.status, 400); assert.equal(r.data.error, "Paiement en ligne : confirmé automatiquement par Chargily");
 assert.equal((await admin("POST", `/api/payments/simulate/${onlineId}`, { paid: true })).status, 403);
 ok(await agency("POST", `/api/payments/simulate/${onlineId}`, { paid: true }), "paiement simulé");
 assert.equal((await agency("POST", `/api/payments/simulate/${onlineId}`, { paid: true })).status, 400);
@@ -115,11 +125,12 @@ assert.equal(r.status, 503);
 step("paiement en ligne simulé : crédit ajouté au paiement, annulation sans crédit, webhook refusé sans clé");
 
 // 3 ter. Campagne modifiée avant vérification, refusée avec motif, modifiée et relancée, puis supprimée ; annulation avant vérification.
-const draft = { title: "Nuit du Sahara", category: "Événementiel", rate: 180, budget: 80000, minPayout: 360, maxPayout: 18000, emoji: "🌙", platforms: ["TikTok", "Facebook"], rules: ["Montrer le coucher du soleil"] };
+const draft = { title: "Nuit du Sahara", category: "Événementiel", rate: 180, budget: 80000, minPayout: 360, maxPayout: 18000, capScope: "platform", emoji: "🌙", platforms: ["TikTok", "Facebook"], rules: ["Montrer le coucher du soleil"] };
 assert.equal((await agency("POST", "/api/campaigns", { ...draft, category: "Autre" })).status, 400);
 r = await agency("POST", "/api/campaigns", draft); ok(r, "seconde campagne"); const nightId = r.data.id;
 const edited = { ...draft, title: "Nuits du Sahara", category: "Astronomie" };
 ok(await agency("PUT", `/api/campaigns/${nightId}`, edited), "modification avant vérification");
+assert.equal((await agency("GET", "/api/state")).data.campaigns.find((c: { id: string }) => c.id === nightId).capScope, "platform");
 st = await admin("GET", "/api/state");
 assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} a modifié la campagne « Nuits du Sahara »`)), `#/admin/campagnes/${nightId}`);
 r = await admin("PATCH", `/api/campaigns/${nightId}`, { status: "Refusée" }); assert.equal(r.status, 400); assert.match(r.data.error, /motif/);
@@ -282,12 +293,14 @@ step("campagne terminée, 92 000 DA rendus à l'agence, plus aucun clip validé"
 const yacine = client();
 ok(await yacine("POST", "/api/auth/login", { email: "yacine@clipboost.dz", password: "Clipboost2026" }), "connexion yacine");
 const derby = (await yacine("GET", "/api/state")).data.campaigns.find((c: { title: string; status: string }) => c.title === "Derby Algérois" && c.status === "Active");
-r = await yacine("POST", "/api/clips", { campaignId: derby.id, title: "Hors sujet", links: [{ platform: "TikTok", url: `https://www.tiktok.com/@yacine.clips/video/${stamp}` }] }); ok(r, "soumission yacine");
+// Autre vidéo que celle de Rayan (même identifiant refusé : une vidéo n'est acceptée qu'une fois, voir README).
+r = await yacine("POST", "/api/clips", { campaignId: derby.id, title: "Hors sujet", links: [{ platform: "TikTok", url: `https://www.tiktok.com/@yacine.clips/video/${stamp + 1}` }] }); ok(r, "soumission yacine");
 const refusedId = r.data.id;
 ok(await admin("POST", `/api/clips/${refusedId}/review`, { approve: false, reason: "Hors sujet" }), "refus");
 r = await yacine("GET", "/api/state");
 assert.equal(r.data.notifications[0].link, `#/clipper/publications/${refusedId}`);
-assert.ok(r.data.notifications.every((n: Note) => /^#\/clipper\/(decouvrir|publications|portefeuille|accueil)(\/[0-9a-z]+)?$/.test(n.link ?? "")), "notifications sans lien");
+// Données d'exemple : réponses dans la messagerie des campagnes comprises (#/clipper/messages/<campagne>).
+assert.ok(r.data.notifications.every((n: Note) => /^#\/clipper\/(decouvrir|publications|portefeuille|accueil|messages)(\/[0-9a-z]+)?$/.test(n.link ?? "")), "notifications sans lien");
 step("notifications liées : clip refusé, données d'exemple");
 
 console.log("\nParcours API complet : OK");

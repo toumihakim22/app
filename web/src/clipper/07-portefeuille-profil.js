@@ -110,9 +110,11 @@ function cProfil() {
 // Paramètres : préférences (langue, thème), moyen de retrait, règles de paiement, compte et connexion.
 function cParametres() {
   const u = me(), s = db.settings, current = u.payoutMethod || PAYOUT_METHODS[0];
+  // Retrait en cours : il garde le compte enregistré avec sa demande (le serveur ne le change pas).
+  const pendingWd = myTx().some((x) => x.type === "retrait" && x.status === "En cours");
   const rules = [
     [t("Seuil de paiement"), t("Un clip doit atteindre le seuil minimum de sa campagne pour être examiné."), t("Selon la campagne")],
-    [t("Fenêtre de gains"), t("Un clip validé continue de rapporter pendant cette durée, jusqu'au plafond par clip."), plural(s.earningDays, "jour", "jours")],
+    [t("Fenêtre de gains"), t("Un clip validé continue de rapporter pendant cette durée, jusqu'au plafond de sa campagne."), plural(s.earningDays, "jour", "jours")],
     [t("Rétention"), t("Contrôle anti-fraude : chaque gain devient retirable ensuite."), plural(s.holdDays, "jour", "jours")],
     [t("Retrait minimum"), "", money(s.minWithdraw)],
     [t("Retrait standard"), "", t("Gratuit")],
@@ -134,6 +136,7 @@ function cParametres() {
           <fieldset><legend class="mb-1.5 text-small font-medium text-fg">${t("Type de compte")}</legend>
             <div class="grid grid-cols-3 gap-2">${PAYOUT_METHODS.map((m) => `<label class="block min-w-0"><input type="radio" name="payoutMethod" value="${m}" ${current === m ? "checked" : ""} class="peer sr-only"/><span class="${SEG_CHOICE}"><span class="hidden sm:contents">${icon(CL_PAYOUT_ICON[m] || "bank")}</span><span class="truncate">${methodLabel(m)}</span></span></label>`).join("")}</div></fieldset>
           ${field(t("Numéro de compte"), `<input name="payoutAccount" required maxlength="60" value="${esc(u.payoutAccount || "")}" placeholder="${t("RIP, numéro CCP ou RIB")}" autocomplete="off" spellcheck="false" dir="ltr" class="${inputCls} font-mono"/>`, t("Vérifiez ce numéro : les virements sont envoyés tels quels."))}
+          ${pendingWd ? alertBox("info", t("Votre retrait en cours sera versé sur le compte indiqué lors de sa demande : un nouveau compte vaut pour vos prochains retraits.")) : ""}
           <div class="flex justify-end"><button class="${btn("primary")}">${t("Enregistrer")}</button></div>
         </form>`);
   const howPaid = card(`${cardHeader(t("Comment vous êtes payé"), t("Les règles appliquées à chaque clip et à chaque retrait."))}
@@ -150,10 +153,16 @@ function cParametres() {
 // agence : page hors navigation (ITEM_PAGES dans main.js), « Agences » y reste l'entrée courante.
 const CLIPPER_VIEWS = { accueil: cAccueil, decouvrir: cDecouvrir, agences: cAgences, agence: cAgence, publications: cPublications, messages: cMessages, classement: cClassement, academie: cAcademie, parrainage: cParrainage, portefeuille: cPortefeuille, profil: cProfil, parametres: cParametres };
 
+// Frais d'un retrait (instantFee du serveur) : aucun en standard ; en instantané, le pourcentage avec un minimum.
+const clWithdrawFee = (amount, speed) => {
+  const s = db.settings;
+  return speed === "instant" ? Math.max(s.instantMinFee, Math.round((amount * s.instantFeePercent) / 100)) : 0;
+};
+
 // ---------- Récapitulatifs en direct (main.js appelle LIVE[nom] à chaque saisie) ----------
 LIVE.withdraw = (d) => {
-  const a = Math.max(0, Math.round(+String(d.amount || "").replace(/\D/g, "")) || 0), s = db.settings;
-  const fee = d.speed === "instant" ? Math.max(s.instantMinFee, Math.round((a * s.instantFeePercent) / 100)) : 0;
+  const a = Math.max(0, Math.round(+String(d.amount || "").replace(/\D/g, "")) || 0);
+  const fee = clWithdrawFee(a, d.speed);
   return {
     "": summary([[t("Montant demandé"), money(a)], [t("Frais"), fee ? money(fee) : t("Aucun")], [t("Vous recevrez"), money(Math.max(0, a - fee)), true]]),
     btn: a ? t("Confirmer le retrait de {amount}", { amount: da(a) }) : t("Confirmer le retrait"),

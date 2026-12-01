@@ -1,17 +1,19 @@
 import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
-import { getDb, schema } from "../db";
+import { getDb, schema, type Db } from "../db";
 import type { User } from "../auth";
 import { getSettings } from "../settings";
 import { balances } from "./money";
 import { inferLink, type LinkContext } from "../links";
 import { configuredProviders } from "../oauth";
 import { chargilyConfigured } from "../chargily";
+import { simulationAllowed } from "../simulation";
 import { OAUTH_PROVIDERS } from "../validation";
 import { PLATFORMS } from "../gradients";
 import { documentNumbers } from "./documents";
 import { socialView } from "./social";
-import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../rules";
-import { simulatedPlatforms, TRACK_EVERY_HOURS, VIEWS_JOB } from "./tracking";
+import { isOwnershipPayable } from "./ownership";
+import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WINDOW_DAYS, utcDay } from "../rules";
+import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -160,13 +162,17 @@ export async function stateFor(user: User) {
       ...(isAdmin ? fullUser(u) : u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && (isAdmin || u.id === user.id) ? { socialAccounts: socialOf(u.id) } : {}),
     })),
-    campaigns: campaignRows.map((c) => ({ ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), clippers: clippersOf.get(c.id) ?? 0 })),
+    campaigns: campaignRows.map((c) => ({ ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0 })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux et historique : pour l'admin seulement.
+    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe avant
+    // validation ou paiement, isOwnershipPayable) : pour l'admin seulement.
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt?.toISOString() ?? null, status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p) } : {}),
+      ...(isAdmin ? {
+        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
+        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt?.toISOString() ?? null, ownershipToConfirm: !isOwnershipPayable(p.ownership),
+      } : {}),
     })),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,
@@ -174,24 +180,44 @@ export async function stateFor(user: User) {
     })),
     // Conversations (messages dans l'ordre, non lus, réponse attendue), de la plus récente à la plus ancienne.
     threads: messageThreads(msgRows.map((m) => ({ ...m, createdAt: m.createdAt.getTime(), readAt: m.readAt?.getTime() ?? null })), isClipper),
-    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt?.toISOString() ?? null,
+    // payoutAccount : compte d'un retrait, enregistré avec la demande (le titulaire et l'équipe seulement voient ces lignes).
+    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, payoutAccount: t.payoutAccount, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt?.toISOString() ?? null,
       // Paiement en ligne : passerelle (« chargily ») ; son identifiant chez Chargily pour l'équipe seulement (support).
       provider: t.provider, ...(isAdmin ? { providerRef: t.providerRef } : {}), document: docOf.get(t.id) ?? null })),
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: n.createdAt.toISOString() })),
     activity: activityRows.map((a) => ({ icon: a.icon, text: a.text, at: a.createdAt.toISOString() })),
     series,
-    // Paiement en ligne des recharges (agence, admin) : simulated, sans clé Chargily (page de paiement simulée de l'app,
-    // en développement ; en production, le paiement en ligne est alors refusé).
-    ...(isAdmin || isAgency ? { payments: { simulated: !chargilyConfigured() } } : {}),
-    // Relevé automatique des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé.
+    // Paiement en ligne des recharges (agence, admin) : simulated, sans clé Chargily en développement (page de paiement
+    // simulée de l'app) ; hors développement, sans clé, le paiement en ligne est refusé (services/payments.ts).
+    ...(isAdmin || isAgency ? { payments: { simulated: !chargilyConfigured() && simulationAllowed() } } : {}),
+    // Relevé automatique des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé (développement) et
+    // plateformes sans clés d'API hors développement (ni vérification des comptes ni relevé des vues).
     // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
     ...(isClipper || isAdmin ? { leaderboard: await leaderboardState(user, settings.weeklyPrizes) } : {}),
     // Parrainage (clipper) : son code, ses filleuls (nom, inscription, premier retrait) et les primes reçues.
     ...(isClipper ? { referral: await referralState(user) } : {}),
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
-    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms() } } : {}),
+    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms() } } : {}),
+    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    ...(isAdmin ? { accounting: await accountingState(db, campaignRows, userRows) } : {}),
   };
+}
+
+/**
+ * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * classement et de parrainage versées (les gains référencés par weekly_awards et referral_rewards), gains versés sur les
+ * campagnes de l'équipe (isTeamCampaign).
+ */
+async function accountingState(db: Db, campaigns: (typeof schema.campaigns.$inferSelect)[], users: UserRow[]) {
+  const T = schema.transactions, W = schema.weeklyAwards, R = schema.referralRewards;
+  const sums = { amount: sql<string>`coalesce(sum(${T.amount}), 0)`, count: sql<string>`count(*)` };
+  const tally = (r: { amount: string; count: string } | undefined) => ({ amount: Number(r?.amount ?? 0), count: Number(r?.count ?? 0) });
+  const [prizes] = await db.select(sums).from(T).innerJoin(W, eq(W.transactionId, T.id)).where(ne(T.status, "Refusé"));
+  const [referrals] = await db.select(sums).from(T).innerJoin(R, eq(R.transactionId, T.id)).where(ne(T.status, "Refusé"));
+  const roleOf = new Map(users.map((u) => [u.id, u.role]));
+  const rows = campaigns.map((c) => ({ team: isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null), spent: c.spent, commissionRate: c.commissionRate }));
+  return platformAccounting(rows, tally(prizes), tally(referrals));
 }
 
 /** Données publiques de la page d'accueil (aucune connexion requise). */

@@ -2,7 +2,10 @@
 // ce code (email ou Google, Apple, Discord) devient son filleul ; quand le PREMIER retrait du filleul est validé par
 // l'équipe (reviewTransaction, services/wallet.ts), le parrain reçoit la prime du réglage referralBonus, payée par
 // ClipBoost comme un gain (rétention de holdDays jours), une seule fois par filleul (table referral_rewards).
-// Pas de prime si le parrain est suspendu, ou si le filleul retire vers le même compte que lui (noté au journal).
+// Comptes d'une même personne : un code est ignoré à l'inscription si le parrain a la même boîte mail (mailboxKey :
+// « +étiquette », points de Gmail). Pas de prime, avec la raison au journal (referralDecision), si le parrain ou le filleul
+// est suspendu, s'ils ont un compte de retrait en commun (profil ou demandes de retrait) ou la même boîte mail, ou si des
+// clips validés du filleul sont à risque élevé (vues suspectes), même quand l'équipe a accepté ce risque pour le payer.
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { getDb, schema } from "../db";
@@ -11,10 +14,10 @@ import { logActivity, notify, type Tx } from "../events";
 import { notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
-import { acceptedReferrer, normalizeReferralCode, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText } from "../rules";
+import { acceptedReferrer, normalizeReferralCode, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText, withdrawalRisks } from "../rules";
 import type { Settings } from "../settings";
 
-const U = schema.users, T = schema.transactions, R = schema.referralRewards;
+const U = schema.users, T = schema.transactions, R = schema.referralRewards, P = schema.publications;
 
 /** Code de parrainage libre pour un nouveau clipper (tiré au hasard, redemandé dans le cas très rare où il existe déjà). */
 export async function newReferralCode(db: Tx) {
@@ -35,9 +38,10 @@ async function referrerByCode(db: Tx, value: unknown) {
 
 /**
  * Champs de parrainage d'un compte créé (inscription par email ou par un fournisseur) : un code pour un clipper, et son
- * parrain si le code reçu est celui d'un autre clipper actif (acceptedReferrer). Un code refusé est ignoré sans erreur.
+ * parrain si le code reçu est celui d'un autre clipper actif qui n'a pas la même boîte mail (acceptedReferrer). Un code
+ * refusé est ignoré sans erreur.
  */
-export async function referralFields(db: Tx, signup: { id: string; role: "clipper" | "agence" }, ref: unknown) {
+export async function referralFields(db: Tx, signup: { id: string; role: "clipper" | "agence"; email: string }, ref: unknown) {
   if (signup.role !== "clipper") return { referralCode: null, referredBy: null };
   const referrer = acceptedReferrer(await referrerByCode(db, ref), signup);
   return { referralCode: await newReferralCode(db), referredBy: referrer?.id ?? null };
@@ -55,8 +59,10 @@ type Transaction = typeof schema.transactions.$inferSelect;
 /**
  * Prime de parrainage, dans la transaction SQL qui valide un retrait (t : le retrait, déjà « Validé »). Rien si le
  * clipper n'a pas de parrain, si ce n'est pas son premier retrait validé, ou si la prime a déjà été traitée. Sinon :
- * parrain suspendu ou même compte de retrait → aucune prime, une ligne au journal ; prime à 0 DA → enregistrée sans
- * versement ; sinon gain du parrain (retirable après holdDays jours), notification « 🎁 » et ligne au journal.
+ * prime refusée par referralDecision (parrain ou filleul suspendu, compte de retrait en commun, même boîte mail, clips
+ * validés du filleul à risque élevé) → aucune prime, la raison au journal ; prime à 0 DA → enregistrée sans versement ;
+ * sinon gain du parrain (retirable après holdDays jours), notification « 🎁 » et ligne au journal. Un refus est
+ * définitif : seul le premier retrait validé compte.
  */
 export async function rewardReferral(tx: Tx, t: Transaction, settings: Settings) {
   if (t.type !== "retrait") return;
@@ -68,7 +74,15 @@ export async function rewardReferral(tx: Tx, t: Transaction, settings: Settings)
   const [referrer] = await tx.select().from(U).where(eq(U.id, referee.referredBy)).for("update");
   const [done] = await tx.select({ id: R.refereeId }).from(R).where(eq(R.refereeId, referee.id));
   if (!referrer || done) return;
-  const decision = referralDecision(referrer, referee);
+  const clips = await tx.select({ status: P.status, riskScore: P.riskScore }).from(P).where(and(eq(P.userId, referee.id), eq(P.status, "Validée")));
+  // Comptes de retrait connus de chacun : celui du profil et ceux de toutes ses demandes de retrait (comptes enregistrés
+  // avec elles), pour qu'un changement de compte juste avant ou après la demande ne cache pas un compte commun.
+  const accounts = async (u: { id: string; payoutAccount: string | null }) =>
+    [u.payoutAccount, ...(await tx.select({ a: T.payoutAccount }).from(T).where(and(eq(T.userId, u.id), eq(T.type, "retrait")))).map((r) => r.a)];
+  const decision = referralDecision(
+    { ...referrer, payoutAccounts: await accounts(referrer) },
+    { ...referee, payoutAccounts: await accounts(referee), riskyClips: withdrawalRisks(referee, clips).riskyClips },
+  );
   if (decision !== "pay") return logActivity(tx, "🎁", referralRefusedText(referrer.name, referee.name, decision));
   const amount = settings.referralBonus, now = Date.now();
   let transactionId: string | null = null;

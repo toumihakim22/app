@@ -34,13 +34,21 @@ function aApercu() {
 
   // 2. KPI plateforme : chaque chiffre une seule fois sur l'écran.
   const active = db.campaigns.filter((c) => c.status === "Active").length, suspended = users.filter((u) => u.status === "Suspendu").length;
-  const spent = admSum(db.campaigns, (c) => c.spent), commission = admSum(db.campaigns, (c) => Math.round((c.spent * c.commissionRate) / 100));
+  const spent = admSum(db.campaigns, (c) => c.spent), acc = db.accounting;
   const validated = db.publications.filter((p) => p.status === "Validée"), views = admSum(validated, (p) => p.views);
   const kpis = [
     kpi({ label: t("Clippers inscrits"), value: kpiValue(fmt(users.length)), sub: plural(suspended, "suspendu", "suspendus") }),
     kpi({ label: t("Campagnes actives"), value: kpiValue(fmt(active)), sub: t("sur {count}", { count: plural(db.campaigns.length, "campagne", "campagnes") }) }),
     kpi({ label: t("Budget consommé"), value: bigMoney(spent), sub: `${plural(validated.length, "clip validé", "clips validés")} · ${t("{n} vues", { n: compact(views) })}` }),
-    kpi({ label: t("Commissions {brand}"), value: admIncome(commission), sub: t("sur le budget consommé") }),
+    kpi({ label: t("Commissions {brand}"), value: admIncome(acc.commissions), sub: t("sur le budget consommé") }),
+  ];
+  // Comptabilité de la plateforme (accounting du serveur, platformAccounting) : ce qu'elle paie elle-même (primes du
+  // classement et de parrainage, gains versés sur ses propres campagnes) et ce qu'il reste de ses commissions.
+  const books = [
+    kpi({ label: t("Primes du classement"), value: bigMoney(acc.prizes.amount), sub: plural(acc.prizes.count, "prime versée", "primes versées") }),
+    kpi({ label: t("Primes de parrainage"), value: bigMoney(acc.referrals.amount), sub: plural(acc.referrals.count, "prime versée", "primes versées") }),
+    kpi({ label: t("Campagnes {brand}"), value: bigMoney(acc.internal.amount), sub: t("versés aux clippers · {campaigns}", { campaigns: plural(acc.internal.count, "campagne", "campagnes") }) }),
+    kpi({ label: t("Solde des commissions"), value: acc.balance > 0 ? admIncome(acc.balance) : bigMoney(acc.balance), sub: t("commissions moins ces coûts") }),
   ];
 
   // 3. Inscriptions (un comptage : barres entières ; barChart se lit de gauche à droite, y compris en arabe, alors que
@@ -74,11 +82,16 @@ function aApercu() {
       ${admSectionTitle(t("Plateforme"))}
       <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     </section>
+    <section class="mt-8" aria-label="${esc(t("Comptabilité {brand}"))}">
+      ${admSectionTitle(t("Comptabilité {brand}"))}
+      <p class="mt-1 text-small text-fg-muted">${t("Ce que {brand} paie lui-même depuis l'ouverture, et ce qu'il reste de ses commissions. Indicatif : hors frais de retrait, frais bancaires et charges de l'entreprise.")}</p>
+      <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${books.join("")}</div>
+    </section>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-5">
       ${card(chart, acts.length ? "" : "lg:col-span-2")}
       ${acts.length ? card(activity, "flex flex-col p-5") : ""}
     </div>
     ${sectionHeader(t("Clips en attente"), pubs.length ? "#/admin/moderation" : "")}
-    ${pubs.length ? admPubTable(publicationsTable(pubs.slice(0, 3), { showUser: true, actions: true, tag: admRiskTag }))
+    ${pubs.length ? admPubTable(publicationsTable(pubs.slice(0, 3), { showUser: true, actions: true, tag: admClipTags }))
       : emptyState("check", t("Aucun clip en attente"), t("Les nouveaux clips soumis par les clippers apparaîtront ici."))}`;
 }

@@ -4,7 +4,7 @@ import { balances } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { PLATFORMS } from "../../lib/server/gradients";
-import { dailyGains, isTeamCampaign, messageThreads, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
+import { dailyGains, isTeamCampaign, messageThreads, ownershipPayable, platformAccounting, RISK_WINDOW_DAYS, utcDay, type Tally } from "../../lib/server/rules";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -132,23 +132,26 @@ export function stateFor(db: Store, user: UserRow) {
     })),
     campaigns: campaignRows.map((c) => ({
       id: c.id, ownerId: c.ownerId, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent,
-      minPayout: c.minPayout, maxPayout: c.maxPayout, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
+      minPayout: c.minPayout, maxPayout: c.maxPayout, capScope: c.capScope, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
       emoji: c.emoji, gradient: c.gradient, platforms: c.platforms, rules: c.rules, image: c.image, reviewNote: c.reviewNote,
-      createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
+      createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), startedAt: c.startedAt === null ? null : new Date(c.startedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
     })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux et historique : pour l'admin seulement.
+    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe) : pour l'admin seulement.
     publications: pubRows.map((p) => ({
       id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
       checkedAt: p.checkedAt === null ? null : new Date(p.checkedAt).toISOString(), status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? { riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p) } : {}),
+      ...(isAdmin ? {
+        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
+        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt === null ? null : new Date(p.ownershipCheckedAt).toISOString(), ownershipToConfirm: !ownershipPayable(p.ownership, true),
+      } : {}),
     })),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,
       decidedAt: a.decidedAt === null ? null : new Date(a.decidedAt).toISOString(), createdAt: new Date(a.createdAt).toISOString(), ...(isAdmin ? { decidedBy: a.decidedBy } : {}),
     })),
     threads: messageThreads(msgRows, isClipper),
-    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt === null ? null : new Date(t.availableAt).toISOString(),
+    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, payoutAccount: t.payoutAccount, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt === null ? null : new Date(t.availableAt).toISOString(),
       provider: t.provider, ...(isAdmin ? { providerRef: t.providerRef } : {}), document: docOf.get(t.id) ?? null })),
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: new Date(n.createdAt).toISOString() })),
     activity: activityRows.map((a) => ({ icon: a.icon, text: a.text, at: new Date(a.createdAt).toISOString() })),
@@ -162,8 +165,25 @@ export function stateFor(db: Store, user: UserRow) {
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: academyState(db, user) } : {}),
     // Relevé des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé (toutes, hors ligne).
-    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun ? new Date(viewsRun.lastRunAt).toISOString() : null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms() } } : {}),
+    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun ? new Date(viewsRun.lastRunAt).toISOString() : null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: [] } } : {}),
+    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    ...(isAdmin ? { accounting: accountingState(db) } : {}),
   };
+}
+
+/**
+ * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * classement et de parrainage versées (les gains référencés par weeklyAwards et referralRewards), gains versés sur les
+ * campagnes de l'équipe (isTeamCampaign).
+ */
+function accountingState(db: Store) {
+  const tally = (ids: (string | null)[]): Tally => {
+    const paid = db.transactions.filter((t) => ids.includes(t.id) && t.status !== "Refusé");
+    return { amount: paid.reduce((s, t) => s + t.amount, 0), count: paid.length };
+  };
+  const roleOf = new Map(db.users.map((u) => [u.id, u.role]));
+  const rows = db.campaigns.map((c) => ({ team: isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null), spent: c.spent, commissionRate: c.commissionRate }));
+  return platformAccounting(rows, tally(db.weeklyAwards.map((a) => a.transactionId)), tally(db.referralRewards.map((r) => r.transactionId)));
 }
 
 /** Données publiques de la page d'accueil et des écrans de connexion (aucune connexion requise). */

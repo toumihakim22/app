@@ -83,6 +83,7 @@ Object.assign(I18N.ar, {
   "Ajoutez le lien de votre clip": "أضف رابط مقطعك",
   "Un seul lien par plateforme": "رابط واحد فقط لكل منصة",
   "Le même lien est indiqué deux fois": "أُدخل الرابط نفسه مرتين",
+  "La même vidéo est indiquée deux fois": "أُدخل الفيديو نفسه مرتين",
   "Recharge minimum : 10 000 DA": "الحد الأدنى للشحن: 10000 دج",
   // Paiement en ligne des recharges (Chargily Pay : lib/server/services/payments.ts, web/offline/payments.ts)
   "Carte Edahabia ou CIB : utilisez le paiement en ligne": "بطاقة Edahabia أو CIB: استخدم الدفع الإلكتروني",
@@ -114,6 +115,8 @@ Object.assign(I18N.ar, {
   "Indiquez la marque": "أدخل اسم العلامة التجارية",
   "Le plafond doit être supérieur au seuil minimum": "يجب أن يكون سقف الدفع أعلى من الحد الأدنى للدفع",
   "Le plafond par clip ne peut pas dépasser le budget": "لا يمكن أن يتجاوز سقف الدفع لكل مقطع الميزانية",
+  "Le plafond par plateforme ne peut pas dépasser le budget": "لا يمكن أن يتجاوز سقف الدفع لكل منصة الميزانية",
+  "Choix du plafond inconnu": "خيار سقف الدفع غير معروف",
   "Cette campagne ne peut plus être modifiée": "لم يعد بالإمكان تعديل هذه الحملة",
   "Cette campagne ne peut pas être supprimée": "لا يمكن حذف هذه الحملة",
   "Action impossible sur cette campagne": "لا يمكن تنفيذ هذا الإجراء على هذه الحملة",
@@ -126,9 +129,16 @@ Object.assign(I18N.ar, {
   // ---------- Clips ----------
   "Rejoignez la campagne avant de soumettre un clip": "انضم إلى الحملة قبل إرسال مقطع",
   "Ce lien a déjà été soumis": "سبق إرسال هذا الرابط",
+  "Cette vidéo a déjà été soumise": "سبق إرسال هذا الفيديو",
+  "Ce clip est un doublon : la même vidéo a déjà été soumise sous un autre lien. Il ne peut pas être validé.": "هذا المقطع مكرر: سبق إرسال الفيديو نفسه برابط آخر. لا يمكن قبوله.",
   "Lien invalide": "رابط غير صالح",
   "Clip introuvable": "المقطع غير موجود",
   "Le nombre de vues ne peut pas diminuer": "لا يمكن أن ينخفض عدد المشاهدات",
+  // Propriété de la vidéo d'un clip (contrôle à l'envoi, lib/server/rules.ts : ownershipDecision).
+  "Propriété de la vidéo non vérifiée par l'API : vérifiez qu'elle vient du compte vérifié du clipper et qu'elle a été publiée après la mise en ligne de la campagne, puis confirmez-le pour valider ce clip": "لم تتحقق واجهة API من ملكية الفيديو: تأكّد أنه من الحساب الموثّق لصانع المقطع وأنه نُشر بعد إطلاق الحملة، ثم أكّد ذلك لقبول هذا المقطع",
+  "La propriété de cette vidéo est déjà vérifiée": "ملكية هذا الفيديو متحقَّق منها بالفعل",
+  "Confirmez avoir vérifié la propriété de la vidéo": "أكّد أنك تحققت من ملكية الفيديو",
+  "Clip soumis avant le contrôle de propriété : propriété à vérifier par l'équipe": "مقطع أُرسل قبل التحقق من الملكية: يتحقق الفريق من الملكية",
   "Relevé planifié désactivé : définissez CRON_SECRET": "الرصد المجدول معطَّل: عرِّف CRON_SECRET",
   "Ce clip a déjà été traité": "سبقت مراجعة هذا المقطع",
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
@@ -216,17 +226,35 @@ I18N_RX.ar.push(
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)\.$/, "يجب أن يكون الرابط رابط $1 (https://…)."],
   [/^Le lien doit être un lien (.+) \(https:\/\/…\)$/, "يجب أن يكون الرابط رابط $1 (https://…)"],
   [/^Ce lien a déjà été soumis : (.+)$/, "سبق إرسال هذا الرابط: $1"],
+  [/^Cette vidéo a déjà été soumise : (.+)$/, "سبق إرسال هذا الفيديو: $1"],
+  [/^Lien (.+) incomplet : collez le lien complet de la vidéo \(pas un lien court, de partage ou de profil\)$/, "رابط $1 غير مكتمل: الصق الرابط الكامل للفيديو (لا رابطًا مختصرًا ولا رابط مشاركة ولا رابط ملف شخصي)"],
   // « @compte » isolé (U+2066…U+2069) : l'arobase reste devant l'identifiant dans une phrase en arabe.
   [/^Vérifiez d'abord votre compte (.+) \(Profil → Comptes sociaux\)$/, "وثّق أولًا حسابك على $1 (الملف الشخصي ← حسابات التواصل الاجتماعي)"],
   [/^Ce lien ne vient pas de votre compte (.+) vérifié \(@(.+)\)$/, "هذا الرابط ليس من حسابك الموثّق على $1 (⁦@$2⁩)"],
+  [/^Cette vidéo n'a pas été publiée par votre compte (.+) vérifié \(@(.+)\)$/, "لم يُنشر هذا الفيديو من حسابك الموثّق على $1 (⁦@$2⁩)"],
+  [/^Cette vidéo a été publiée le (.+), avant la mise en ligne de la campagne le (.+) \(heure d'Alger\) : seules les vidéos publiées après sont acceptées$/, "نُشر هذا الفيديو في ⁦$1⁩، قبل إطلاق الحملة في ⁦$2⁩ (بتوقيت الجزائر): تُقبل فقط الفيديوهات المنشورة بعده"],
+  // Note du contrôle de propriété d'une vidéo (fiche d'examen d'un clip, admin).
+  [/^Mode simulé \(sans clés d'API (.+)\) : propriété non vérifiée$/, "وضع المحاكاة (بدون مفاتيح API لـ $1): الملكية غير متحقَّق منها"],
+  [/^Clés d'API (.+) absentes : propriété à vérifier par l'équipe$/, "مفاتيح API لـ $1 غير موجودة: يتحقق الفريق من الملكية"],
+  [/^API (.+) indisponible à l'envoi : propriété à vérifier par l'équipe$/, "واجهة API لـ $1 غير متاحة عند الإرسال: يتحقق الفريق من الملكية"],
+  [/^Aucune API (.+) autorisée pour ce contrôle : propriété à vérifier par l'équipe$/, "لا توجد واجهة API مسموح بها من $1 لهذا التحقق: يتحقق الفريق من الملكية"],
+  [/^Vidéo introuvable par l'API (.+) : propriété à vérifier par l'équipe$/, "لم تعثر واجهة API لـ $1 على الفيديو: يتحقق الفريق من الملكية"],
+  [/^L'API (.+) ne permet pas de comparer l'auteur de la vidéo au compte @(.+) : propriété à vérifier par l'équipe$/, "لا تسمح واجهة API لـ $1 بمقارنة ناشر الفيديو بالحساب ⁦@$2⁩: يتحقق الفريق من الملكية"],
+  [/^Date de publication non communiquée par l'API (.+) : propriété à vérifier par l'équipe$/, "لم تُعطِ واجهة API لـ $1 تاريخ النشر: يتحقق الفريق من الملكية"],
+  [/^Vérifiée par l'API (.+) : vidéo du compte @(.+), publiée le (.+) \(heure d'Alger\)$/, "تحققت منها واجهة API لـ $1: فيديو من الحساب ⁦@$2⁩، نُشر في ⁦$3⁩ (بتوقيت الجزائر)"],
+  [/^Confirmée par (.+) après vérification manuelle \((.+)\)$/, "أكّدها $1 بعد تحقق يدوي ($2)"],
+  [/^Confirmée par (.+) après vérification manuelle$/, "أكّدها $1 بعد تحقق يدوي"],
   [/^Vous avez déjà un compte (.+) vérifié : retirez-le d'abord pour en changer$/, "لديك بالفعل حساب موثّق على $1: أزِله أولًا لتغييره"],
   [/^Compte (.+) @(.+) introuvable : vérifiez l'identifiant$/, "لم يُعثر على حساب $1 ⁦@$2⁩: تحقّق من اسم المستخدم"],
   [/^Code (.+) absent de la bio de @(.+) : collez-le, enregistrez, puis réessayez$/, "الرمز ⁦$1⁩ غير موجود في نبذة ⁦@$2⁩: الصقه واحفظ ثم أعد المحاولة"],
   [/^Vérification (.+) indisponible pour le moment, réessayez plus tard$/, "التوثيق عبر $1 غير متاح حاليًا، أعد المحاولة لاحقًا"],
+  [/^Vérification (.+) impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée\. Votre compte reste en attente\.$/, "لا يمكن التوثيق عبر $1 حاليًا: الربط مع هذه المنصة غير مُهيّأ بعد. يبقى حسابك قيد الانتظار."],
   [/^Cette campagne n'accepte pas (.+)$/, "هذه الحملة لا تقبل $1"],
   [/^Seuil non atteint : ([\d\s]+) vues minimum$/, "لم يُبلغ الحد الأدنى: $1 مشاهدة على الأقل"],
   [/^Le retrait minimum est de ([+-]?[\d\s]+ DA)$/, "الحد الأدنى للسحب هو $1"],
   [/^Solde disponible insuffisant \(([+-]?[\d\s]+ DA)\)$/, "الرصيد المتاح غير كافٍ ($1)"],
+  [/^(.+) a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande\.$/, "غيّر $1 حساب السحب: تبقى سحوباته قيد المعالجة تُحوَّل إلى الحساب المذكور في كل طلب."],
+  [/^Les frais du retrait instantané \(([\d\s]+ DA)\) atteignent le montant demandé \(([\d\s]+ DA)\) : demandez davantage, ou un retrait standard, sans frais$/, "رسوم السحب الفوري ($1) تبلغ المبلغ المطلوب ($2): اطلب مبلغًا أكبر، أو سحبًا عاديًا دون رسوم"],
 
   // ---------- Campagnes : notifications et journal d'activité ----------
   [/^Nouvelle campagne : (.+) \(([\d\s]+) DA \/1K\)\.$/, "حملة جديدة: $1 ($2 دج لكل 1000 مشاهدة)."],
@@ -308,6 +336,7 @@ I18N_RX.ar.push(
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "سُحبت شارة التوثيق من وكالتك: $1"],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "تم تعديل الإعدادات بواسطة $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "وثّق $1 حسابه على $2 ⁦@$3⁩."],
+  [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "أكّد $2 ملكية الفيديو « $1 » (تحقق يدوي)."],
   [/^(.+) a retiré son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "أزال $1 حسابه على $2 ⁦@$3⁩."],
 
   // ---------- Libellés des opérations (transactions[].label) ----------
@@ -380,6 +409,9 @@ I18N_RX.ar.push(
   [/^Prime de parrainage de ([\d\s]+ DA) versée à (.+) \(premier retrait de (.+)\)\.$/, "صُرفت مكافأة إحالة بقيمة $1 إلى $2 (أول سحب لـ $3)."],
   [/^Prime de parrainage non versée : (.+), parrain de (.+), est suspendu\.$/, "لم تُصرف مكافأة الإحالة: $1، صاحب دعوة $2، موقوف."],
   [/^Prime de parrainage non versée : (.+) retire vers le même compte que son parrain (.+)\.$/, "لم تُصرف مكافأة الإحالة: يسحب $1 إلى الحساب نفسه الذي يستعمله صاحب دعوته $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), est suspendu\.$/, "لم تُصرف مكافأة الإحالة: $1، المدعوّ من طرف $2، موقوف."],
+  [/^Prime de parrainage non versée : (.+) utilise la même boîte mail que son parrain (.+)\.$/, "لم تُصرف مكافأة الإحالة: يستعمل $1 صندوق البريد نفسه الذي يستعمله صاحب دعوته $2."],
+  [/^Prime de parrainage non versée : (.+), filleul de (.+), a des clips validés à risque élevé\.$/, "لم تُصرف مكافأة الإحالة: لدى $1، المدعوّ من طرف $2، مقاطع مقبولة بخطورة عالية."],
 );
 
 // Académie (lib/server/validation.ts : lessonSchema, lessonMoveSchema ; academy.ts : journal d'activité). « Leçon
@@ -424,4 +456,27 @@ I18N_RX.ar.push(
   [/^Leçon « (.+) » publiée dans l'Académie par (.+)\.$/, "نشر $2 الدرس «$1» في الأكاديمية."],
   [/^Leçon « (.+) » retirée de l'Académie \(brouillon\) par (.+)\.$/, "سحب $2 الدرس «$1» من الأكاديمية (مسودة)."],
   [/^Leçon « (.+) » supprimée par (.+)\.$/, "حذف $2 الدرس «$1»."],
+);
+
+// Confirmations de l'équipe (lib/server/rules.ts : RISK_UNCONFIRMED, riskAcceptedText, WITHDRAWAL_RISK_UNCONFIRMED,
+// withdrawalRiskAcceptedText, withdrawalRiskDetail, amountChangedText, fundingChangedText, EXPECTED_COST_MISSING ;
+// validation.ts : reviewTransactionSchema). Les noms et titres restent tels quels ; le détail d'un risque accepté ($4)
+// est traduit à son tour (motifs « compte suspendu, … » et « N clips validés à risque élevé »).
+Object.assign(I18N.ar, {
+  "Clip à risque élevé : examinez ses signaux de risque, puis confirmez-le pour valider ce clip": "مقطع بخطورة عالية: راجِع مؤشرات الخطورة، ثم أكّد مراجعتك لقبول هذا المقطع",
+  "Retrait à risque (compte suspendu ou clips à risque élevé) : examinez les alertes, puis confirmez-le pour payer ce retrait": "سحب ينطوي على خطورة (حساب موقوف أو مقاطع بخطورة عالية): راجِع التنبيهات، ثم أكّد مراجعتك لدفع هذا السحب",
+  "Les frais de ce retrait atteignent son montant, rien ne serait versé au clipper : rejetez-le pour lui rendre ce montant": "رسوم هذا السحب تبلغ مبلغه، فلن يتلقى صانع المقاطع شيئًا: ارفضه لإعادة المبلغ إلى رصيده",
+  "Aucun compte de retrait n'est enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte": "لم يُسجَّل أي حساب سحب مع هذا الطلب: ارفضه، وسيقدّم صانع المقاطع طلبًا جديدًا بحسابه",
+  "Confirmez le montant de l'opération": "أكّد مبلغ العملية",
+  "Confirmez le montant débité à l'agence": "أكّد المبلغ المخصوم من رصيد الوكالة",
+  "compte suspendu": "حساب موقوف",
+  "1 clip validé à risque élevé": "مقطع مقبول واحد بخطورة عالية",
+});
+I18N_RX.ar.push(
+  [/^Risque élevé accepté par (.+) pour le clip « (.+) » \(score (\d+)\/100\)\.$/, "قبِل $1 الخطورة العالية للمقطع «$2» (الدرجة $3/100)."],
+  [/^Alerte de risque acceptée par (.+) pour le retrait de ([+-]?[\d\s]+ DA) de (.+) : (.+)\.$/, "قبِل $1 تنبيه الخطورة لسحب $3 بقيمة $2: $4."],
+  [/^compte suspendu, (.+)$/, "حساب موقوف، $1"],
+  [/^(\d+) clips validés à risque élevé$/, "مقاطع مقبولة بخطورة عالية (عددها $1)"],
+  [/^Le montant de cette opération est de ([+-]?[\d\s]+ DA), et non ([+-]?[\d\s]+ DA) : vérifiez-la de nouveau$/, "مبلغ هذه العملية هو $1 وليس $2: تحقّق منها مجددًا"],
+  [/^Le budget de cette campagne a changé pendant votre examen : ([+-]?[\d\s]+ DA) seront débités à l'agence, et non ([+-]?[\d\s]+ DA)\. Vérifiez-la de nouveau$/, "تغيّرت ميزانية هذه الحملة أثناء مراجعتك: سيُخصم $1 من رصيد الوكالة وليس $2. تحقّق منها مجددًا"],
 );

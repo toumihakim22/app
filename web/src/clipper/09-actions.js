@@ -33,7 +33,7 @@ function handleClipperAction(action, el) {
     case "cl-chart": state.clChart = value; return render();
     case "cl-clips": state.clClips = value; return render();
     // Comptes sociaux (Profil) : code copié, vérification (« simulated » : plateforme sans identifiants sur le serveur,
-    // bio non lue), retrait (direct pour un compte en attente, après confirmation pour un compte vérifié).
+    // bio non lue, en développement seulement), retrait (direct pour un compte en attente, après confirmation pour un compte vérifié).
     case "cl-social-copy": return copy(value, t("Code {code} copié", { code: value }));
     // Académie : puce de catégorie (une puce déjà active revient à « Toutes »).
     case "cl-acad-cat": state.acad.category = state.acad.category === value ? "Toutes" : value; return render();
@@ -122,7 +122,10 @@ function handleClipperSubmit(form, data) {
   }
   if (form === "withdraw") {
     const amount = Math.floor(Number(String(data.amount || "").replace(/\D/g, ""))) || 0, min = db.settings.minWithdraw, bal = Math.floor(balance());
-    const error = amount < min ? t("Le retrait minimum est de {amount}.", { amount: da(min) }) : amount > bal ? t("Montant supérieur à votre solde disponible ({amount}).", { amount: da(bal) }) : "";
+    // Frais qui atteignent le montant (frais minimum d'un retrait instantané sur un petit montant) : rien ne serait versé.
+    const fee = clWithdrawFee(amount, data.speed);
+    const error = amount < min ? t("Le retrait minimum est de {amount}.", { amount: da(min) }) : amount > bal ? t("Montant supérieur à votre solde disponible ({amount}).", { amount: da(bal) })
+      : data.speed === "instant" && fee >= amount ? t("Les frais du retrait instantané ({fee}) atteignent ce montant : demandez davantage, ou un retrait standard, sans frais.", { fee: da(fee) }) : "";
     if (error) return clModalErrors({ amount: data.amount, speed: data.speed, error });
     return act("POST", "/api/withdrawals", { amount, instant: data.speed === "instant" }, t("Demande de retrait de {amount} envoyée", { amount: da(amount) }), () => { state.modal = null; });
   }

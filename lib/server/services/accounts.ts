@@ -71,8 +71,9 @@ export async function verifySignup(emailInput: string, code: string) {
   const db = await getDb();
   const id = newId();
   await db.transaction(async (tx) => {
-    // Clipper : son code de parrainage, et son parrain si le code du lien est valable (sinon ignoré).
-    const referral = await referralFields(tx, { id, role: p.role }, p.ref);
+    // Clipper : son code de parrainage, et son parrain si le code du lien est valable (sinon ignoré, comme le code d'un
+    // compte de la même boîte mail).
+    const referral = await referralFields(tx, { id, role: p.role, email }, p.ref);
     await tx.insert(schema.users).values({ id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, ...referral });
     await logActivity(tx, p.role === "agence" ? "🏢" : "👤", `${p.name} s'est inscrit${p.role === "agence" ? " (agence)" : ""}.`);
   });
@@ -124,7 +125,7 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
     const name = (identity.name.trim() || email.split("@")[0]).slice(0, 80);
     const id = newId();
     user = await db.transaction(async (tx) => {
-      const referral = await referralFields(tx, { id, role }, ref);
+      const referral = await referralFields(tx, { id, role, email }, ref);
       const [created] = await tx.insert(schema.users).values({ id, role, email, passwordHash: "", name, country: "Algérie", ...referral }).returning();
       await tx.insert(A).values({ provider: identity.provider, subject: identity.subject, userId: id, email });
       await logActivity(tx, role === "agence" ? "🏢" : "👤", `${name} s'est inscrit${role === "agence" ? " (agence)" : ""}.`);
