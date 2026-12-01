@@ -35,7 +35,7 @@ export default function Hero() {
             <a href="/espace#/inscription" className={`${BTN} ${LG} ${PRIMARY}`}>
               Devenir clipper
             </a>
-            <a href="#marques" className={`${BTN} ${LG} ${SECONDARY}`}>
+            <a href="/espace#/inscription-agence" className={`${BTN} ${LG} ${SECONDARY}`}>
               Lancer une campagne
             </a>
           </div>
