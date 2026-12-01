@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { inflateSync } from "node:zlib";
 import { PdfPage, pdfDocument, textWidth, winAnsi } from "../lib/server/pdf";
+import { visualLine } from "../lib/server/pdf-arabic";
+import { ARABIC_FONT, ARABIC_GLYPHS, ARABIC_WIDTHS } from "../lib/server/pdf-arabic-font";
 import { companyFrom, csvCategory, csvFilename, documentLocale, documentNumber, documentSeq, gainSource, invoicePdf, numberDocuments, receiptPdf, transactionsCsv } from "../lib/server/documents";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
 
@@ -23,8 +26,8 @@ function assertValidPdf(bytes: Uint8Array) {
     assert.ok(s.startsWith(`${i} 0 obj\n`, Number(entry.slice(0, 10))), `position de l'objet ${i}`);
   }
   assert.match(s, new RegExp(`trailer\\n<< /Size ${count} /Root 1 0 R`));
-  // Longueur déclarée de chaque flux de contenu.
-  for (const m of s.matchAll(/<< \/Length (\d+) >>\nstream\n/g)) {
+  // Longueur déclarée de chaque flux (contenu des pages, police arabe et sa table ToUnicode).
+  for (const m of s.matchAll(/<< \/Length (\d+)(?: \/[^\n]*)? >>\nstream\n/g)) {
     const start = m.index! + m[0].length;
     assert.ok(s.startsWith("\nendstream", start + Number(m[1])), "longueur du flux");
   }
@@ -48,7 +51,7 @@ test("PDF : structure valide (en-tête, %%EOF, positions de la table des renvois
 test("PDF : texte en WinAnsi (accents, euro, espaces fines), largeurs Helvetica", () => {
   assert.deepEqual(winAnsi("Été"), [0xc9, 0x74, 0xe9]);
   assert.deepEqual(winAnsi("2 000 € — ok"), [0x32, 0x20, 0x30, 0x30, 0x30, 0x20, 0x80, 0x20, 0x97, 0x20, 0x6f, 0x6b]);
-  // Sans équivalent : l'accent disparaît (ő → o), sinon « ? » (arabe).
+  // Sans équivalent : l'accent disparaît (ő → o), sinon « ? » (l'arabe est dessiné par la police embarquée, plus bas).
   assert.deepEqual(winAnsi("ő"), [0x6f]);
   assert.deepEqual(winAnsi("سلام"), [0x3f, 0x3f, 0x3f, 0x3f]);
   assert.equal(textWidth("ClipBoost", 10), 42.79);
@@ -71,6 +74,54 @@ test("factures et reçus : contenu, langue du compte (l'arabe en français), men
   for (const s of ["WITHDRAWAL RECEIPT", "No. REC-2026-00007", "4,000 DA", "-100 DA", "3,900 DA", "Instant withdrawal fee", "PAID OUT"]) assert.ok(en.includes(s), s);
   assert.ok(!en.includes("Tax ID"), "mentions vides omises");
   assert.equal(documentLocale("ar"), "fr");
+});
+
+test("PDF : texte arabe dessiné par la police embarquée, ajoutée seulement quand une page en contient", () => {
+  // Sans arabe : les deux polices standard, rien d'autre (fichiers inchangés).
+  const plain = latin1(pdfDocument([new PdfPage().text(40, 800, "Facture n° 12")]));
+  assert.ok(!plain.includes("/F3") && !plain.includes("/Type0"));
+
+  const page = new PdfPage().text(40, 800, "Client : سلام", { size: 12 }).text(40, 780, "محمد", { size: 12, font: "bold" });
+  const bytes = pdfDocument([page, new PdfPage().text(40, 800, "Page 2")]);
+  assertValidPdf(bytes);
+  const s = latin1(bytes);
+  // Police composite (codes de 2 octets = numéros de glyphes) sur la seule page qui s'en sert.
+  assert.equal([...s.matchAll(/\/F3 \d+ 0 R/g)].length, 1);
+  for (const part of ["/Subtype /Type0", "/Encoding /Identity-H", "/Subtype /CIDFontType2", "/CIDToGIDMap /Identity", `/FontName /ARABIC+${ARABIC_FONT.name}`, "/FontFile2", "/ToUnicode"]) {
+    assert.ok(s.includes(part), part);
+  }
+  // Ligne mixte : Helvetica pour « Client : », puis les glyphes de سلام dans l'ordre d'affichage.
+  const glyphs = (text: string) => Array.from(visualLine(text), (c) => ARABIC_GLYPHS[c.codePointAt(0)!].toString(16).padStart(4, "0")).join("");
+  assert.ok(s.includes(`/F1 12 Tf <436c69656e74203a20> Tj /F3 12 Tf <${glyphs("سلام")}> Tj`));
+  // Gras : la police arabe n'a qu'une graisse, ses glyphes sont aussi tracés en contour (mode 2), dans un état sauvegardé.
+  assert.match(s, new RegExp(`q [\\d. ]+ RG [\\d.]+ w BT .*/F3 12 Tf 2 Tr <${glyphs("محمد")}> Tj 0 Tr ET Q`));
+  // Fichier de la police : TrueType compressé (FlateDecode), de la longueur annoncée.
+  const font = /<< \/Length (\d+) \/Length1 (\d+) \/Filter \/FlateDecode >>\nstream\n/.exec(s)!;
+  const ttf = inflateSync(bytes.subarray(font.index + font[0].length, font.index + font[0].length + Number(font[1])));
+  assert.equal(ttf.length, Number(font[2]));
+  assert.equal(ttf.length, ARABIC_FONT.length);
+  assert.equal(ttf.readUInt32BE(0), 0x00010000);
+  // ToUnicode : forme de présentation → lettre ; ligature lam-alif écrite à l'envers (les lecteurs retournent l'arabe).
+  const gid = (cp: number) => ARABIC_GLYPHS[cp].toString(16).padStart(4, "0");
+  assert.ok(s.includes(`<${gid(0xfeb3)}> <0633>`), "sin initial → س");
+  assert.ok(s.includes(`<${gid(0xfefc)}> <06270644>`), "lam-alif → ا ل");
+  // Largeur : avances des glyphes de la police arabe.
+  const units = Array.from(visualLine("سلام"), (c) => ARABIC_WIDTHS[ARABIC_GLYPHS[c.codePointAt(0)!]]).reduce((a, b) => a + b, 0);
+  assert.equal(textWidth("سلام", 10), (units * 10) / 1000);
+  assert.ok(textWidth("Client : سلام", 10) > textWidth("Client : ", 10));
+});
+
+test("factures et reçus : nom, contact et adresse en arabe dessinés (plus de « ???? »), document en français", () => {
+  const arabic = { ...data, locale: "ar", company: companyFrom({ COMPANY_NAME: "شركة كليب", COMPANY_ADDRESS: "12 شارع الحرية\\nحي النصر" }), customer: { name: "وكالة النور (Nova)", email: "nour@example.com", contact: "يوسف بن علي" } };
+  const shown = (text: string) => `<${winAnsi(text).map((b) => b.toString(16).padStart(2, "0")).join("")}> Tj`;
+  const receipt = receiptPdf({ ...arabic, number: "REC-2026-00002", transaction: { ...data.transaction, amount: -4000, fee: 0, method: "CCP" } });
+  for (const [bytes, title] of [[invoicePdf(arabic), "FACTURE"], [receipt, "REÇU DE RETRAIT"]] as const) {
+    assertValidPdf(bytes);
+    const s = latin1(bytes);
+    assert.ok(s.includes("/F3"), "police arabe");
+    assert.ok(!s.includes("3f3f3f"), "aucun « ??? »");
+    assert.ok(s.includes(shown(title)), `titre en français : ${title}`);
+  }
 });
 
 test("numéros des documents : une suite par type et par année", () => {
