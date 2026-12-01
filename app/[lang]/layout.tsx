@@ -38,6 +38,9 @@ export default async function RootLayout({ children, params }: { children: React
       <head>
         <meta name="theme-color" content="#f5f6f8" />
         <meta name="color-scheme" content="light dark" />
+        {/* Polices latines du texte et des titres (app/theme.css) : demandées dès l'en-tête, avant la feuille de style. */}
+        <link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <script dangerouslySetInnerHTML={{ __html: langMemoryScript(lang) }} />
       </head>

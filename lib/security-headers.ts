@@ -2,8 +2,9 @@
 // aussi lu par les tests (tests/security-headers.test.ts).
 //
 // Politique de contenu (Content-Security-Policy) des pages : ressources du site seulement (images aussi en data: et
-// blob: pour une photo choisie avant son envoi, polices de /espace en data:), aucune requête vers un autre site, aucun
-// plugin, aucune balise <base>, formulaires envoyés au site seulement, page jamais affichée dans un cadre d'un autre site.
+// blob: pour une photo choisie avant son envoi ; polices servies par le site, à /fonts), aucune requête vers un autre
+// site, aucun plugin, aucune balise <base>, formulaires envoyés au site seulement, page jamais affichée dans un cadre
+// d'un autre site.
 // Les scripts en ligne y sont permis parce que Next.js écrit les données de ses pages (accueil, 404) dans des scripts en
 // ligne qui changent à chaque build ; ces pages statiques n'affichent aucun contenu venu des utilisateurs.
 // L'application /espace, qui affiche les contenus des utilisateurs (clips, campagnes, messages), ajoute sa propre
@@ -20,7 +21,7 @@ export function pageContentSecurityPolicy(dev = false) {
     "script-src": ["'self'", "'unsafe-inline'", ...(dev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
-    "font-src": ["'self'", "data:"],
+    "font-src": ["'self'"],
     "connect-src": ["'self'", ...(dev ? ["ws:", "wss:"] : [])],
     "object-src": ["'none'"],
     "base-uri": ["'none'"],

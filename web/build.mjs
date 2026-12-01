@@ -22,11 +22,29 @@ const out = resolve(outArg ?? (offline ? join(dir, "dist", "clipboost-site.html"
 
 const cssPath = join(dir, "styles.css");
 const { css: compiled } = await postcss([tailwind({ base: dir, optimize: true })]).process(readFileSync(cssPath, "utf8"), { from: cssPath });
-// Polices : les url() Fontsource de app/theme.css deviennent des data: base64 (fichier autonome, aucune requête).
+// Polices : les fichiers /fonts/*.woff2 de app/theme.css viennent de node_modules/@fontsource-variable/<police>/files.
+// Ils sont copiés dans public/fonts/, servis à l'accueil (Next.js) comme à /espace ; la version autonome (un seul fichier,
+// sans serveur) les intègre en data: base64.
+const FONT_URL = /url\((["']?)\/fonts\/([^)"'/]+\.woff2)\1\)/g;
 const fontDir = join(dir, "..", "node_modules", "@fontsource-variable");
-const css = compiled.replace(/url\((["']?)[^)"']*@fontsource-variable\/([^/]+)\/files\/([^)"']+\.woff2)\1\)/g,
-  (_, _q, pkg, file) => `url(data:font/woff2;base64,${readFileSync(join(fontDir, pkg, "files", file)).toString("base64")})`);
-if ((css.match(/data:font\/woff2/g) || []).length !== 4) throw new Error("Polices non inlinées : lancez npm install.");
+const fontFiles = [...new Set([...compiled.matchAll(FONT_URL)].map((m) => m[2]))];
+const fontSource = (file) => (existsSync(fontDir) ? readdirSync(fontDir).map((pkg) => join(fontDir, pkg, "files", file)).find((p) => existsSync(p)) : undefined);
+const fontPaths = new Map(fontFiles.map((file) => [file, fontSource(file)]));
+if (fontFiles.length !== 4 || [...fontPaths.values()].some((p) => !p)) throw new Error("Polices introuvables : lancez npm install.");
+const publicFonts = join(dir, "..", "public", "fonts");
+mkdirSync(publicFonts, { recursive: true });
+for (const [file, source] of fontPaths) {
+  const target = join(publicFonts, file), data = readFileSync(source);
+  if (!existsSync(target) || !readFileSync(target).equals(data)) writeFileSync(target, data);
+}
+const css = offline ? compiled.replace(FONT_URL, (_, _q, file) => `url(data:font/woff2;base64,${readFileSync(fontPaths.get(file)).toString("base64")})`) : compiled;
+// Préchargements de /espace : les deux polices latines (texte et titres), puis les données de la session (/api/state, lues
+// au démarrage par refresh() de web/src/data.js), demandées dès l'en-tête de la page, pendant que le navigateur
+// télécharge et analyse le script de l'application. Même requête que fetch() (mode cors, cookies du site) : réutilisée.
+const preloads = [
+  ...fontFiles.filter((f) => f.endsWith("-latin-wght-normal.woff2")).map((f) => `<link rel="preload" href="/fonts/${f}" as="font" type="font/woff2" crossorigin="anonymous" />`),
+  '<link rel="preload" href="/api/state" as="fetch" crossorigin="anonymous" />',
+];
 
 // Langues : le moteur (i18n.js), puis les dictionnaires web/src/i18n/<langue>/<zone>.js (ordre alphabétique).
 const i18nDir = join(dir, "src", "i18n");
@@ -59,7 +77,7 @@ const template = readFileSync(join(dir, "index.html"), "utf8").replaceAll("%BRAN
 const html = offline
   ? await (await import("./offline/build.mjs")).buildOffline({ template, css, js })
   : withScriptPolicy(template
-    .replace("<!--STYLES-->", () => `<style>${css}</style>`)
+    .replace("<!--STYLES-->", () => `${preloads.join("\n  ")}\n  <style>${css}</style>`)
     .replace("<!--SCRIPT-->", () => `<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`));
 
 mkdirSync(dirname(out), { recursive: true });
