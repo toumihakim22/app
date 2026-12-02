@@ -148,6 +148,13 @@
       "when": 1796136640056,
       "tag": "0020_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796152924546,
+      "tag": "0021_view_snapshots_last_reading",
+      "breakpoints": true
     }
   ]
 }

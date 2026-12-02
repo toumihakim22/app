@@ -1,7 +1,7 @@
 // Règles métier pures (sans base de données), partagées par l'API et les tests.
 import { PLATFORM_HOSTS } from "./gradients";
 import { BRAND_NAME } from "../brand";
-import type { CapScope, Ownership } from "./db/schema";
+import type { CapScope, Handles, Ownership } from "./db/schema";
 
 export type PayoutCampaign = { rate: number; minPayout: number; maxPayout: number };
 
@@ -129,6 +129,15 @@ export function validateCampaignNumbers(n: { rate: number; budget: number; minPa
  */
 export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+// ---------- Mots de passe (services/accounts.ts et version autonome) ----------
+
+/** Au moins 8 caractères, avec une lettre (a à z, majuscule ou minuscule) et un chiffre. */
+export const strongEnough = (password: string) => password.length >= 8 && /[a-zA-Z]/.test(password) && /\d/.test(password);
+/** Inscription et nouveau mot de passe après un oubli. */
+export const WEAK_PASSWORD = "Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre";
+/** Changement du mot de passe depuis le profil. */
+export const WEAK_NEW_PASSWORD = "Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre";
+
 // ---------- Comptes sociaux des clippers (code « CB-XXXX » dans la bio) ----------
 
 /** Alphabet des codes : sans signes ambigus (0/O, 1/I/L). 32 signes : un octet aléatoire modulo 32 reste uniforme. */
@@ -199,6 +208,37 @@ export function socialLinkError(platform: string, url: string, handle: string | 
   const named = handleInUrl(platform, url);
   return named && named !== handle ? `Ce lien ne vient pas de votre compte ${platform} vérifié (@${handle})` : null;
 }
+
+/** Clé de users.handles d'une plateforme (« TikTok » → « tiktok »). */
+export const handleKey = (platform: string) => platform.toLowerCase() as keyof Handles;
+
+// Ajout, vérification et retrait d'un compte (services/social.ts et version autonome) : mêmes messages, même profil.
+export const HANDLE_INVALID = "Identifiant invalide : lettres, chiffres, points, tirets ou tirets bas (60 signes au plus)";
+export const SOCIAL_NOT_FOUND = "Compte introuvable";
+export const SOCIAL_ALREADY_VERIFIED = "Ce compte est déjà vérifié";
+/** Le compte (plateforme et identifiant) est déjà vérifié par un autre clipper. */
+export const SOCIAL_TAKEN = "Ce compte est déjà vérifié par un autre clipper";
+/** Un compte par plateforme : un compte vérifié est retiré avant d'en ajouter un autre (un compte en attente change d'identifiant). */
+export const socialVerifiedExistsText = (platform: string) => `Vous avez déjà un compte ${platform} vérifié : retirez-le d'abord pour en changer`;
+
+/** Profil (users.handles) après la vérification d'un compte : il devient le « @compte » de sa plateforme. */
+export const handlesAfterVerify = (handles: Handles, platform: string, handle: string): Handles => ({ ...handles, [handleKey(platform)]: `@${handle}` });
+
+/**
+ * Profil après le retrait d'un compte vérifié : son « @compte » disparaît s'il est encore celui du profil.
+ * null quand le profil ne change pas (il montre un autre compte : donnée ancienne).
+ */
+export function handlesAfterRemove(handles: Handles, platform: string, handle: string): Handles | null {
+  const key = handleKey(platform);
+  if (handles[key] !== `@${handle}`) return null;
+  const next = { ...handles };
+  delete next[key];
+  return next;
+}
+
+/** Lignes d'activité de l'équipe (icônes 🛡️ et 🗑️). */
+export const socialVerifiedText = (name: string, platform: string, handle: string) => `${name} a vérifié son compte ${platform} @${handle}.`;
+export const socialRemovedText = (name: string, platform: string, handle: string) => `${name} a retiré son compte ${platform} @${handle}.`;
 
 // ---------- Identifiant de la vidéo d'un clip : doublons et relevé des vues ----------
 

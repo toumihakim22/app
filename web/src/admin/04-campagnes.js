@@ -66,6 +66,6 @@ function aCampagnes() {
     ${admToolbar(searchInput("adm-camp-q", f.campQ, t("Titre, marque, catégorie ou agence"), t("Rechercher une campagne"), "w-full xl:max-w-xs"),
       chips("adm-camp-status", f.campStatus, options, t("Statut")))}
     ${admCountLine(list.length, db.campaigns.length, "campagne", "campagnes")}
-    <div class="mt-3">${list.length ? admCampTable(list)
+    <div class="mt-3">${list.length ? admPaged(list, `adm-camps:${f.campStatus}:${q}`, admCampTable)
       : emptyState("search", t("Aucune campagne ne correspond"), t("Essayez un autre statut ou effacez la recherche."), `<button type="button" data-action="adm-camp-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)}</div>`;
 }

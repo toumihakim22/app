@@ -32,9 +32,6 @@ export async function verifyPassword(password: string, stored: string) {
   return b64(await sha256(salted(fromB64(salt), password))) === hash;
 }
 
-/** Au moins 8 caractères, avec une lettre et un chiffre (même règle que lib/server/password.ts). */
-export const strongEnough = (password: string) => password.length >= 8 && /[a-zA-Z]/.test(password) && /\d/.test(password);
-
 // SHA-256 (FIPS 180-4) pour les contextes sans crypto.subtle.
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,

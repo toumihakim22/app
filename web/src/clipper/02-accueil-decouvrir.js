@@ -141,6 +141,7 @@ function cDecouvrir() {
     (category === "Toutes" || clCat(c) === category) &&
     (!q || clNorm(`${c.title} ${c.brand} ${clOrgName(c)} ${c.category} ${t(c.category)}`).includes(q)))
     .sort((a, b) => (b.status === "Active") - (a.status === "Active") || sorter(a, b));
+  const pg = paged(list, `cl-camps:${scope}:${category}:${sorters[f.sort] ? f.sort : "recent"}:${q}`);
   const categoryOptions = [["Toutes", t("Toutes")], ...CATEGORIES.map((c) => [c, t(c)])];
   const layoutBtn = (v, ic, label) => `<button type="button" data-action="layout" data-value="${v}" aria-label="${label}" aria-pressed="${layout === v}" class="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors duration-150 hover:text-fg aria-pressed:bg-surface-raised aria-pressed:text-fg aria-pressed:shadow-control [&_svg]:size-4 ${FOCUS}">${icon(ic)}</button>`;
   // Puces Rejointes / Favoris (mobile) : un second appui revient à « Toutes ».
@@ -177,9 +178,9 @@ function cDecouvrir() {
         // 6 colonnes (environ 870 px) : le tableau à partir de xl, la liste en dessous (jamais de colonne rognée).
         ? `<div class="${TBL.wrap}"><table class="${TBL.table.replace("md:table", "xl:table")}">
             <thead><tr class="${TBL.headRow}"><th scope="col" class="${TBL.th}">${t("Campagne")}</th><th scope="col" class="${TBL.th}">${t("Plateformes")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Tarif / 1 000 vues")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Plafond")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}">${t("Clippers")}</th><th scope="col" class="${TBL.th} ${TBL.thNum}"><span class="sr-only">${t("Actions")}</span></th></tr></thead>
-            <tbody>${list.map(campaignRow).join("")}</tbody></table>
-            <ul class="${TBL.list.replace("md:hidden", "xl:hidden")}">${list.map(clCampaignItem).join("")}</ul></div>`
-        : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">${list.map((c) => campaignCard(c)).join("")}</div>`;
+            <tbody>${pg.items.map(campaignRow).join("")}</tbody></table>
+            <ul class="${TBL.list.replace("md:hidden", "xl:hidden")}">${pg.items.map(clCampaignItem).join("")}</ul></div>${pg.pager}`
+        : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">${pg.items.map((c) => campaignCard(c)).join("")}</div>${pg.pager}`;
 
   return `${pageHeader(t("Découvrir"), t("{campaigns} · tarif pour 1 000 vues validées", { campaigns: plural(activeCampaigns().length, "campagne active", "campagnes actives") }))}
     ${clDiscoverTabs("decouvrir")}

@@ -393,3 +393,16 @@ Object.assign(I18N.ar, {
   "Formats": "الأشكال",
   "{n} min": "{n} د",
 });
+
+// Pagination des longues listes (paged, web/src/ui.js) : barre de pages sous une liste de plus de 50 éléments.
+Object.assign(I18N.ar, {
+  "Pages de la liste": "صفحات القائمة",
+  "{first} à {last} sur {total}": "{first} إلى {last} من {total}",
+  "Précédents": "السابقة",
+  "Suivants": "التالية",
+});
+
+// Changement de langue impossible (dictionnaire de la langue non chargé : réseau), web/src/i18n.js.
+Object.assign(I18N.ar, {
+  "Langue indisponible pour le moment. Vérifiez votre connexion puis réessayez.": "اللغة غير متاحة حاليًا. تحقّق من اتصالك ثم أعد المحاولة.",
+});

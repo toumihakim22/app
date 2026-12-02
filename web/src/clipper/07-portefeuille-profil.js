@@ -4,9 +4,9 @@
 function cPortefeuille() {
   const u = me(), all = myTx();
   const list = all.filter((x) => state.tx.type === "tous" || x.type === state.tx.type);
-  // Historique regroupé par mois (la liste arrive triée du plus récent au plus ancien).
-  const groups = [];
-  for (const x of list) {
+  // Historique regroupé par mois (la liste arrive triée du plus récent au plus ancien), page par page.
+  const pg = paged(list, `cl-tx:${state.tx.type}`), groups = [];
+  for (const x of pg.items) {
     const key = x.date.slice(0, 7), last = groups[groups.length - 1];
     if (last && last.key === key) last.items.push(x); else groups.push({ key, items: [x] });
   }
@@ -26,7 +26,7 @@ function cPortefeuille() {
       const month = clMonthLabel(g.key);
       return `<section aria-label="${esc(month)}"><h3 class="font-sans text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle rtl:tracking-normal">${esc(month)}</h3>
         <ul class="mt-1 divide-y divide-line">${g.items.map((x) => txRow(x)).join("")}</ul></section>`;
-    }).join("")}</div>`
+    }).join("")}</div>${pg.pager}`
       : emptyState("wallet", all.length ? t("Aucune opération de ce type") : t("Aucune opération pour le moment"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
   return `${pageHeader(t("Portefeuille"), t("Vos gains, versements et retraits."))}
     <div class="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5">

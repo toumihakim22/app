@@ -52,8 +52,9 @@ function gCampagnes() {
   // est déjà posé).
   const statuses = [["Toutes", t("Toutes"), all.length], ["Active", t("Actives"), n("Active")], ["En attente", t("En attente"), n("En attente")], ["En pause", t("En pause"), n("En pause")], ["Terminée", t("Terminées"), n("Terminée")],
     ...(n("Refusée") || state.ag.status === "Refusée" ? [["Refusée", t("Refusées"), n("Refusée")]] : [])];
+  const pg = paged(list, `ag-camps:${state.ag.status}:${q}`);
   const body = list.length
-    ? `<div class="grid gap-4 sm:grid-cols-2 lg:gap-5 xl:grid-cols-3">${list.map(agCampaignCard).join("")}</div>`
+    ? `<div class="grid gap-4 sm:grid-cols-2 lg:gap-5 xl:grid-cols-3">${pg.items.map(agCampaignCard).join("")}</div>${pg.pager}`
     : all.length
       ? emptyState("search", t("Aucune campagne ne correspond"), t("Essayez un autre statut ou effacez la recherche."), `<button type="button" data-action="ag-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)
       : emptyState("megaphone", t("Aucune campagne"), t("Créez votre première campagne : elle sera publiée après vérification par l'équipe {brand}."), agNewBtn());
@@ -75,7 +76,8 @@ function gClips() {
   const n = (s) => all.filter((p) => p.status === s).length;
   const statuses = [["Toutes", t("Tous"), all.length], ["Validée", t("Validés"), n("Validée")], ["En attente", t("En attente"), n("En attente")], ["Refusée", t("Refusés"), n("Refusée")]];
   const none = { "Validée": t("Aucun clip validé"), "En attente": t("Aucun clip en attente"), "Refusée": t("Aucun clip refusé") }[state.ag.clipStatus];
-  const body = list.length ? publicationsTable(list, { showUser: true, amountLabel: "Coût" })
+  const pg = paged(list, `ag-clips:${state.ag.clipStatus}`);
+  const body = list.length ? `${publicationsTable(pg.items, { showUser: true, amountLabel: "Coût" })}${pg.pager}`
     : all.length ? emptyState("film", none, t("Les autres clips restent visibles dans « Tous »."), `<button type="button" data-action="ag-clip-status" data-value="Toutes" class="${btn("secondary")}">${t("Voir tous les clips")}</button>`)
     : emptyState("film", t("Aucun clip reçu"), t("Dès qu'un clipper publie sur l'une de vos campagnes, son clip apparaît ici avec ses vues et son coût."));
   return `${pageHeader(t("Clips reçus"), t("Les clips publiés par les clippers sur vos campagnes. Modération assurée par l'équipe {brand}."))}

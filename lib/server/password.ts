@@ -21,6 +21,3 @@ export async function verifyPassword(password: string, stored: string) {
   const key = await derive(password, Buffer.from(salt, "base64"));
   return key.length === expected.length && timingSafeEqual(key, expected);
 }
-
-/** Au moins 8 caractères, avec une lettre et un chiffre. */
-export const strongEnough = (password: string) => password.length >= 8 && /[a-zA-Z]/.test(password) && /\d/.test(password);

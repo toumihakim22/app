@@ -438,6 +438,38 @@ function progress(spent, budget, { label = true, aria = t("Budget utilisé") } =
       <div class="h-full rounded-full ${fill} transition-[width] duration-300 ease-standard" style="width:${p > 0 ? `max(3px, ${Math.min(100, p).toFixed(1)}%)` : "0"}"></div></div></div>`;
 }
 
+// ---------- Pagination des longues listes ----------
+// Une liste de plus de PAGE_ROWS éléments s'affiche par pages : la page ne dessine que PAGE_ROWS lignes, quel que soit le
+// volume (des milliers de clips, d'utilisateurs ou d'opérations). paged(liste, clé) renvoie les éléments de la page et sa
+// barre de pages, à poser juste après la liste (vide jusqu'à PAGE_ROWS éléments). Clé « nom:filtres » : la page de la
+// liste « nom » est gardée dans state.pages[nom] avec ses filtres (statut, tri, recherche, compte affiché…) ; elle repart
+// de la première quand ils changent, y compris en revenant aux filtres d'avant. Les nombres et totaux affichés autour de
+// la liste restent ceux de la liste entière.
+// pageTarget : ligne visée par l'adresse (lien d'une notification, onRoute de web/src/main.js), le temps d'un rendu ; la
+// liste qui la contient s'ouvre à sa page, pour que la ligne soit affichée et mise en évidence.
+const PAGE_ROWS = 50;
+let pageTarget = "";
+const pageKey = (key) => { const i = key.indexOf(":"); return i < 0 ? [key, ""] : [key.slice(0, i), key.slice(i + 1)]; };
+function pageSet(key, page) {
+  const [name, filters] = pageKey(key);
+  state.pages[name] = { filters, page: Math.max(0, Math.floor(Number(page)) || 0) };
+}
+function paged(list, key) {
+  const at = pageTarget ? list.findIndex((x) => x && x.id === pageTarget) : -1;
+  if (at >= 0) pageSet(key, Math.floor(at / PAGE_ROWS));
+  const [name, filters] = pageKey(key);
+  if (!state.pages[name] || state.pages[name].filters !== filters) state.pages[name] = { filters, page: 0 };
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_ROWS));
+  const page = Math.min(state.pages[name].page, pages - 1);
+  const items = list.slice(page * PAGE_ROWS, (page + 1) * PAGE_ROWS);
+  if (list.length <= PAGE_ROWS) return { items, pager: "" };
+  const go = (dir, to, label, off) => `<button type="button" data-action="list-page" data-key="${esc(key)}" data-value="${to}" data-dir="${dir}" class="${btn("secondary", "sm")}"${off ? " disabled" : ""}>${label}</button>`;
+  const pager = `<nav data-pager="${esc(key)}" class="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="${esc(t("Pages de la liste"))}">
+      <p class="text-small tabular-nums text-fg-subtle" role="status">${t("{first} à {last} sur {total}", { first: fmt(page * PAGE_ROWS + 1), last: fmt(page * PAGE_ROWS + items.length), total: fmt(list.length) })}</p>
+      <div class="flex gap-2">${go("prev", page - 1, `${icon("chevronRight", "size-4 rotate-180 rtl:rotate-0")}${t("Précédents")}`, page <= 0)}${go("next", page + 1, `${t("Suivants")}${icon("chevronRight", "size-4 rtl:-scale-x-100")}`, page >= pages - 1)}</div></nav>`;
+  return { items, pager };
+}
+
 // ---------- Couvertures de campagne (catégorie → teinte, voir .cover dans app/theme.css) ----------
 const coverAttr = (c) => `data-cat="${CATEGORIES.includes(c.category) ? c.category : "Autre"}"`;
 const THUMB = { xs: "size-5 rounded-[4px] text-[11px]", sm: "size-10 rounded-tile text-lg", md: "size-12 rounded-tile text-2xl", lg: "size-14 rounded-tile text-2xl" };

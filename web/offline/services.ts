@@ -5,10 +5,11 @@ import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { fundingMove, gainMoves, rechargeMove, refundMove, withdrawalMoves } from "../../lib/server/ledger";
 import { link } from "../../lib/server/links";
 import {
-  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, hasWithdrawalRisk, instantFee, instantFeeTooHighText, isHighRisk, isTeamCampaign,
-  keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable, payoutChangedText, payoutDelta, RISK_UNCONFIRMED,
-  RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, topUpCost, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH,
-  WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
+  amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, HANDLE_INVALID, handlesAfterRemove, handlesAfterVerify, hasWithdrawalRisk,
+  instantFee, instantFeeTooHighText, isHighRisk, isTeamCampaign, keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable,
+  payoutChangedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, SOCIAL_ALREADY_VERIFIED, SOCIAL_NOT_FOUND, SOCIAL_TAKEN, socialLinkError, socialRemovedText,
+  socialVerifiedExistsText, socialVerifiedText, strongEnough, topUpCost, utcDay, validateCampaignNumbers, videoKeyOf, viewsFor, WEAK_NEW_PASSWORD, WEAK_PASSWORD, WITHDRAWAL_ACCOUNT_MISSING,
+  WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED, withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../../lib/server/rules";
 import { IMAGE_DATA_URL, type OAuthProvider } from "../../lib/server/validation";
 import {
@@ -16,7 +17,7 @@ import {
   newId, newRef, newSocialCode, notFound, notify, notifyRole, randomInt, recordMoves, type CampaignRow, type PubRow, type Store, type TxRow, type UserRow,
 } from "./db";
 import { issueDocument } from "./documents";
-import { hashPassword, sha256Hex, strongEnough, verifyPassword } from "./password";
+import { hashPassword, sha256Hex, verifyPassword } from "./password";
 import { referrerFor, rewardReferral } from "./referrals";
 import { BRAND_NAME } from "../../lib/brand";
 
@@ -124,7 +125,7 @@ export async function requestSignup({ db }: Ctx, input: { role: "clipper" | "age
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");
   const email = normalizeEmail(input.email);
   if (emailTaken(db, email)) throw badRequest("Un compte existe déjà avec cet email");
-  if (!strongEnough(input.password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(input.password)) throw badRequest(WEAK_PASSWORD);
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
   const devCode = await issueCode(db, email, "signup", payload);
   return { email, devCode };
@@ -168,7 +169,7 @@ export async function requestPasswordReset({ db }: Ctx, emailInput: string) {
 export async function resetPassword(ctx: Ctx, emailInput: string, code: string, password: string) {
   const { db } = ctx;
   const email = normalizeEmail(emailInput);
-  if (!strongEnough(password)) throw badRequest("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(password)) throw badRequest(WEAK_PASSWORD);
   await consumeCode(ctx, email, "reset", code);
   const user = db.users.find((u) => u.email === email)!;
   user.passwordHash = await hashPassword(password);
@@ -180,7 +181,7 @@ export async function changePassword({ db }: Ctx, userId: string, current: strin
   const user = userOf(db, userId);
   // Un compte créé avec Google, Apple ou Discord n'a pas encore de mot de passe : il en définit un sans « current ».
   if (user.passwordHash && !(await verifyPassword(current, user.passwordHash))) throw badRequest("Mot de passe actuel incorrect");
-  if (!strongEnough(next)) throw badRequest("Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre");
+  if (!strongEnough(next)) throw badRequest(WEAK_NEW_PASSWORD);
   user.passwordHash = await hashPassword(next);
 }
 
@@ -795,10 +796,7 @@ export function reviewVerification({ db }: Ctx, admin: UserRow, id: string, inpu
 
 // ---------- Comptes sociaux des clippers (social.ts) ----------
 // Hors ligne, la vérification est toujours simulée (aucun appel aux plateformes) : elle réussit, avec les mêmes
-// contrôles que le serveur (compte d'un autre clipper, compte déjà vérifié…).
-
-const handleKey = (platform: string) => platform.toLowerCase() as keyof Handles;
-const SOCIAL_TAKEN = "Ce compte est déjà vérifié par un autre clipper";
+// contrôles que le serveur (compte d'un autre clipper, compte déjà vérifié…). Messages et profil : lib/server/rules.ts.
 
 function assertFree(db: Store, platform: string, handle: string, userId: string) {
   if (db.social.some((a) => a.platform === platform && a.handle === handle && a.status === "verified" && a.userId !== userId)) throw badRequest(SOCIAL_TAKEN);
@@ -807,10 +805,10 @@ function assertFree(db: Store, platform: string, handle: string, userId: string)
 /** Ajout d'un compte (ou nouvel identifiant d'un compte en attente, qui garde son code) : renvoie son code « CB-XXXX ». */
 export function addSocialAccount({ db }: Ctx, user: UserRow, input: { platform: string; handle: string }) {
   const handle = normalizeHandle(input.platform, input.handle);
-  if (!handle) throw badRequest("Identifiant invalide : lettres, chiffres, points, tirets ou tirets bas (60 signes au plus)");
+  if (!handle) throw badRequest(HANDLE_INVALID);
   assertFree(db, input.platform, handle, user.id);
   const mine = db.social.find((a) => a.userId === user.id && a.platform === input.platform);
-  if (mine?.status === "verified") throw badRequest(`Vous avez déjà un compte ${input.platform} vérifié : retirez-le d'abord pour en changer`);
+  if (mine?.status === "verified") throw badRequest(socialVerifiedExistsText(input.platform));
   if (mine) {
     Object.assign(mine, { handle, checkedAt: null, externalId: null });
     return { id: mine.id, code: mine.code };
@@ -823,29 +821,25 @@ export function addSocialAccount({ db }: Ctx, user: UserRow, input: { platform: 
 /** Vérification simulée : le compte devient vérifié et son « @compte » s'affiche dans le profil (handles). */
 export function verifySocialAccount({ db }: Ctx, user: UserRow, id: string) {
   const a = db.social.find((x) => x.id === id && x.userId === user.id);
-  if (!a) throw notFound("Compte introuvable");
-  if (a.status === "verified") throw badRequest("Ce compte est déjà vérifié");
+  if (!a) throw notFound(SOCIAL_NOT_FOUND);
+  if (a.status === "verified") throw badRequest(SOCIAL_ALREADY_VERIFIED);
   assertFree(db, a.platform, a.handle, user.id);
   const now = Date.now(), me = userOf(db, user.id);
   Object.assign(a, { status: "verified", verifiedAt: now, checkedAt: now });
-  me.handles = { ...me.handles, [handleKey(a.platform)]: `@${a.handle}` };
-  logActivity(db, "🛡️", `${me.name} a vérifié son compte ${a.platform} @${a.handle}.`);
+  me.handles = handlesAfterVerify(me.handles, a.platform, a.handle);
+  logActivity(db, "🛡️", socialVerifiedText(me.name, a.platform, a.handle));
   return { simulated: true };
 }
 
 /** Retrait d'un compte ; un compte vérifié disparaît aussi du profil (handles). */
 export function removeSocialAccount({ db }: Ctx, user: UserRow, id: string) {
   const a = db.social.find((x) => x.id === id && x.userId === user.id);
-  if (!a) throw notFound("Compte introuvable");
+  if (!a) throw notFound(SOCIAL_NOT_FOUND);
   db.social.splice(db.social.indexOf(a), 1);
   if (a.status !== "verified") return;
-  const me = userOf(db, user.id), key = handleKey(a.platform);
-  if (me.handles[key] === `@${a.handle}`) {
-    const handles = { ...me.handles };
-    delete handles[key];
-    me.handles = handles;
-  }
-  logActivity(db, "🗑️", `${me.name} a retiré son compte ${a.platform} @${a.handle}.`);
+  const me = userOf(db, user.id), handles = handlesAfterRemove(me.handles, a.platform, a.handle);
+  if (handles) me.handles = handles;
+  logActivity(db, "🗑️", socialRemovedText(me.name, a.platform, a.handle));
 }
 
 export function markNotificationsRead({ db }: Ctx, userId: string, ids?: string[]) {

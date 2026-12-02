@@ -29,11 +29,12 @@ function cAgences() {
   const all = clOrganisers(), q = clNorm(state.camp.aq || "");
   const list = q ? all.filter((o) => clNorm(o.name).includes(q)) : all;
   const active = activeCampaigns().length, withActive = all.filter((o) => o.active.length).length;
+  const pg = paged(list, `cl-orgs:${q}`);
   const results = !all.length
     ? emptyState("building", t("Aucune agence pour le moment"), t("Les agences apparaîtront ici dès leur première campagne en ligne."))
     : !list.length
       ? emptyState("search", t("Aucune agence ne correspond"), t("Vérifiez l'orthographe ou effacez la recherche."), `<button type="button" data-action="reset-agencies" class="${btn("secondary")}">${t("Effacer la recherche")}</button>`)
-      : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">${list.map(clAgencyCard).join("")}</div>`;
+      : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">${pg.items.map(clAgencyCard).join("")}</div>${pg.pager}`;
   return `${pageHeader(t("Découvrir"), t("{agencies} des clippers sur {campaigns}. Ouvrez une agence pour voir ses projets.", { agencies: plural(withActive, "agence recrute", "agences recrutent"), campaigns: plural(active, "campagne active", "campagnes actives") }))}
     ${clDiscoverTabs("agences")}
     <div class="mt-6 flex items-center gap-2 md:gap-3">${searchInput("camp-aq", state.camp.aq || "", t("Rechercher une agence"), t("Rechercher une agence par son nom"), "min-w-0 flex-1 md:max-w-sm")}</div>
@@ -83,10 +84,11 @@ function cAgence() {
 function cPublications() {
   const pubs = myPubs(), list = pubs.filter((p) => state.pub.status === "Toutes" || p.status === state.pub.status);
   const count = (s) => pubs.filter((p) => p.status === s).length;
+  const pg = paged(list, `cl-pubs:${state.pub.status}`);
   const empty = { Validée: t("Aucun clip validé"), "En attente": t("Aucun clip en attente"), Refusée: t("Aucun clip refusé") }[state.pub.status];
   return `${pageHeader(t("Mes clips"), t("Suivez la validation et les gains de chacun de vos clips."), `<button type="button" data-action="submit-clip" class="${btn("primary")}">${icon("plus")}${t("Soumettre un clip")}</button>`)}
     ${pubs.length ? `<div class="mt-6">${segmented("pub-status", state.pub.status, [["Toutes", t("Toutes"), pubs.length], ["Validée", t("Validées"), count("Validée")], ["En attente", t("En attente"), count("En attente")], ["Refusée", t("Refusées"), count("Refusée")]], t("Statut"), { scroll: true })}</div>
-    <div class="mt-4">${list.length ? publicationsTable(list)
+    <div class="mt-4">${list.length ? `${publicationsTable(pg.items)}${pg.pager}`
       : emptyState("film", empty, t("Les clips de ce statut apparaîtront ici."), `<button type="button" data-action="pub-status" data-value="Toutes" class="${btn("secondary")}">${t("Voir tous les clips")}</button>`)}</div>`
     : `<div class="mt-6">${emptyState("film", t("Aucun clip soumis"), t("Rejoignez une campagne, publiez votre clip puis soumettez son lien pour validation."), `<a href="#/clipper/decouvrir" class="${btn("primary")}">${icon("compass")}${t("Découvrir les campagnes")}</a>`)}</div>`}`;
 }
