@@ -48,17 +48,15 @@ export async function requestWithdrawal(user: User, amount: number, instant: boo
   });
 }
 
-export type CardInfo = { brand: "Visa" | "Mastercard"; last4: string };
-
 /**
- * Une agence annonce une recharge de son crédit (virement ou carte Visa / Mastercard ; Edahabia et CIB se paient en ligne,
- * services/payments.ts). Le crédit est ajouté quand l'équipe confirme la réception.
- * Carte Visa / Mastercard : seules la marque et les 4 derniers chiffres sont connus, ajoutés au libellé (« … · Visa •••• 4242 »).
+ * Une agence annonce une recharge de son crédit par virement (Edahabia et CIB se paient en ligne, services/payments.ts).
+ * Le crédit est ajouté quand l'équipe confirme la réception. Les anciennes recharges par carte Visa / Mastercard (moyen
+ * retiré) gardent leur libellé « … · Visa •••• 4242 ».
  */
-export async function requestCredit(user: User, amount: number, method: string, card?: CardInfo) {
+export async function requestCredit(user: User, amount: number, method: string) {
   const db = await getDb();
   const id = newId(), ref = newRef();
-  const label = `Recharge par ${method}${card && method === "carte Visa / Mastercard" ? ` · ${card.brand} •••• ${card.last4}` : ""}`;
+  const label = `Recharge par ${method}`;
   await db.transaction(async (tx) => {
     await tx.insert(schema.transactions).values({ id, ref, userId: user.id, type: "recharge", amount, status: "En cours", method, label });
     await notifyRole(tx, "admin", "🏦", `${user.name} annonce une recharge de ${fmt(amount)} par ${method} (réf. ${ref}).`, link.adminPayment(id));
@@ -87,7 +85,7 @@ export type TransactionDecision = { approve: true; expectedAmount: number; confi
 
 /**
  * L'équipe traite un retrait (validé : reçu créé, et prime de parrainage au premier retrait d'un filleul) ou confirme une
- * recharge annoncée (virement, carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
+ * recharge annoncée (virement ; ancienne recharge par carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
  * la confirme (webhook), ce qui évite de créditer deux fois le même paiement.
  * Validation contrôlée par le serveur, au moment de la décision : le montant confirmé (`expectedAmount`) doit être celui
  * de l'opération, et un retrait à risque (withdrawalRisks : clipper suspendu, clips validés à risque élevé) n'est payé

@@ -252,15 +252,6 @@ Object.assign(I18N.ar, {
   "Règles": "القواعد",
   "Une règle par ligne, affichée aux clippers.": "قاعدة واحدة في كل سطر، تظهر لصنّاع المقاطع.",
 
-  // Carte Visa / Mastercard
-  "Indiquez le nom du titulaire, tel qu'il est inscrit sur la carte.": "أدخل اسم حامل البطاقة كما هو مكتوب عليها.",
-  "Indiquez le numéro de la carte.": "أدخل رقم البطاقة.",
-  "Seules les cartes Visa et Mastercard sont acceptées.": "لا تُقبل إلا بطاقات Visa وMastercard.",
-  "Numéro de carte invalide : vérifiez-le.": "رقم البطاقة غير صالح: تحقّق منه.",
-  "Date d'expiration invalide (MM/AA).": "تاريخ انتهاء الصلاحية غير صالح (MM/YY).",
-  "Cette carte a expiré.": "انتهت صلاحية هذه البطاقة.",
-  "Le code de sécurité compte 3 chiffres (au dos de la carte).": "يتكوّن رمز الأمان من 3 أرقام (على ظهر البطاقة).",
-
   // Ajout de budget et recharge
   "Ajouter {amount} au budget": "إضافة {amount} إلى الميزانية",
   "Ajouter au budget": "إضافة إلى الميزانية",
@@ -329,15 +320,6 @@ Object.assign(I18N.ar, {
   "Commission {brand} de {rate} % en plus, prélevée sur votre crédit.": "تُضاف عمولة {brand} بنسبة {rate}% وتُخصم من رصيدك.",
   "La campagne n'est pas encore approuvée : rien n'est prélevé pour l'instant. Le budget et la commission seront débités à l'approbation.": "لم تتم الموافقة على الحملة بعد، فلا يُخصم أي مبلغ حاليًا. ستُخصم الميزانية والعمولة عند الموافقة.",
   "Moyen de paiement": "وسيلة الدفع",
-  "Carte bancaire": "البطاقة البنكية",
-  "Titulaire de la carte": "حامل البطاقة",
-  "Nom inscrit sur la carte": "الاسم المكتوب على البطاقة",
-  "Numéro de carte": "رقم البطاقة",
-  "Expiration": "تاريخ الانتهاء",
-  "MM/AA": "MM/YY",
-  "Code de sécurité": "رمز الأمان",
-  "3 chiffres, au dos de la carte.": "3 أرقام على ظهر البطاقة.",
-  "Le numéro complet de votre carte ne quitte jamais votre navigateur : seuls la marque et les 4 derniers chiffres sont transmis. Comme pour les autres moyens, le crédit est ajouté après confirmation du paiement par l'équipe {brand}.": "لا يغادر رقم بطاقتك الكامل متصفحك أبدًا: لا يُرسل إلا نوع البطاقة وآخر 4 أرقام. وكما في الوسائل الأخرى، يُضاف الرصيد بعد أن يؤكد فريق {brand} الدفع.",
   "Votre agence est déjà vérifiée : le badge bleu s'affiche à côté de son nom.": "وكالتك موثّقة بالفعل: تظهر الشارة الزرقاء بجانب اسمها.",
   "Votre demande est déjà en cours d'examen par l'équipe {brand}.": "طلبك قيد المراجعة بالفعل لدى فريق {brand}.",
   "Le badge s'affiche à côté du nom de l'agence : sur sa page, sur ses campagnes et dans la liste des agences.": "تظهر الشارة بجانب اسم الوكالة: في صفحتها وعلى حملاتها وفي قائمة الوكالات.",
@@ -371,7 +353,6 @@ Object.assign(I18N.ar, {
   "Indiquez le montant à ajouter.": "أدخل المبلغ المراد إضافته.",
   "{amount} ajoutés au budget": "أُضيف {amount} إلى الميزانية",
   "Recharge minimum : {amount}.": "الحد الأدنى للشحن: {amount}.",
-  "Demande envoyée · {brand} •••• {last4} · référence {ref}": "أُرسل الطلب · {brand} •••• {last4} · المرجع {ref}",
   "Demande envoyée · référence {ref} à indiquer dans votre paiement": "أُرسل الطلب · اذكر المرجع {ref} في دفعتك",
   "Demande de badge envoyée à l'équipe {brand}": "أُرسل طلب الشارة إلى فريق {brand}",
   "Indiquez le nom de l'agence.": "أدخل اسم الوكالة.",
@@ -385,7 +366,6 @@ Object.assign(I18N.ar, {
   "Indiquez la référence reçue dans le libellé du virement.": "اذكر المرجع الذي تتلقاه في بيان التحويل.",
   "Carte Algérie Poste, paiement en ligne.": "بطاقة بريد الجزائر، دفع إلكتروني.",
   "Carte bancaire interbancaire, paiement en ligne.": "بطاقة بنكية ما بين البنوك، دفع إلكتروني.",
-  "Carte bancaire internationale.": "بطاقة بنكية دولية.",
 
   // Pluriels : plural(n, "singulier", "pluriel")
   "campagnes ont été refusées par l'équipe {brand}.": { zero: "حملة رفضها فريق {brand}.", one: "حملة رفضها فريق {brand}.", two: "حملتان رفضهما فريق {brand}.", few: "حملات رفضها فريق {brand}.", many: "حملة رفضها فريق {brand}.", other: "حملة رفضها فريق {brand}." },
@@ -397,14 +377,14 @@ Object.assign(I18N.ar, {
   "jours actifs": { zero: "يوم نشط", one: "يوم نشط", two: "يومان نشطان", few: "أيام نشطة", many: "يومًا نشطًا", other: "يوم نشط" },
 
   // Paiement en ligne (Edahabia, CIB) : fenêtre de recharge, Budget, page de paiement simulée
-  "Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement ou carte Visa / Mastercard : crédit ajouté à la confirmation de l'équipe {brand}.": "بطاقة Edahabia أو CIB: دفع إلكتروني ويُضاف الرصيد فورًا. التحويل البنكي أو بطاقة Visa / Mastercard: يُضاف الرصيد بعد تأكيد فريق {brand}.",
+  "Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement bancaire : crédit ajouté à la confirmation de l'équipe {brand}.": "بطاقة Edahabia أو CIB: دفع إلكتروني ويُضاف الرصيد فورًا. التحويل البنكي: يُضاف الرصيد بعد تأكيد فريق {brand}.",
   "Crédit après paiement": "الرصيد بعد الدفع",
   "Payer {amount} en ligne": "ادفع {amount} إلكترونيًا",
   "Payer en ligne": "ادفع إلكترونيًا",
   "Vous saisissez votre carte sur la page de paiement sécurisée de Chargily Pay ; le crédit est ajouté dès que le paiement est confirmé.": "تُدخل بيانات بطاقتك في صفحة الدفع الآمنة لـ Chargily Pay، ويُضاف الرصيد فور تأكيد الدفع.",
   "Mode simulé": "وضع المحاكاة",
   "Aucune carte n'est débitée : vous choisissez l'issue du paiement sur la page suivante.": "لا تُخصم أي بطاقة: تختار نتيجة الدفع في الصفحة التالية.",
-  "Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement ou carte Visa / Mastercard : dès que l'équipe {brand} confirme la réception de votre paiement.": "بطاقة Edahabia أو CIB: يُضاف الرصيد فور تأكيد الدفع الإلكتروني. التحويل البنكي أو بطاقة Visa / Mastercard: بمجرد أن يؤكد فريق {brand} استلام دفعتك.",
+  "Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement bancaire : dès que l'équipe {brand} confirme la réception de votre paiement.": "بطاقة Edahabia أو CIB: يُضاف الرصيد فور تأكيد الدفع الإلكتروني. التحويل البنكي: بمجرد أن يؤكد فريق {brand} استلام دفعتك.",
   "{amount} par {method} · référence {ref}": "{amount} عبر {method} · المرجع {ref}",
   "Le crédit est ajouté dès que Chargily Pay confirme le paiement.": "يُضاف الرصيد بمجرد أن تؤكد Chargily Pay الدفع.",
   "Reprendre le paiement": "استئناف الدفع",
