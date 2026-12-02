@@ -22,15 +22,15 @@ function cPortefeuille() {
       <a href="#/clipper/parametres" class="${btn("link", "", "shrink-0 text-small")}">${method ? t("Modifier") : t("Ajouter")}</a>
     </div>`, "p-5");
   const history = card(`${cardHeader(t("Historique"), "", typeSeg)}
-    ${list.length ? `<div class="mt-4 grid gap-5">${groups.map((g) => {
+    ${list.length ? `<div class="mt-4 grid grid-cols-1 gap-5">${groups.map((g) => {
       const month = clMonthLabel(g.key);
       return `<section aria-label="${esc(month)}"><h3 class="font-sans text-micro font-medium uppercase tracking-[0.08em] text-fg-subtle rtl:tracking-normal">${esc(month)}</h3>
-        <ul class="mt-1 divide-y divide-line">${g.items.map(txRow).join("")}</ul></section>`;
+        <ul class="mt-1 divide-y divide-line">${g.items.map((x) => txRow(x)).join("")}</ul></section>`;
     }).join("")}</div>`
       : emptyState("wallet", all.length ? t("Aucune opération de ce type") : t("Aucune opération pour le moment"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
   return `${pageHeader(t("Portefeuille"), t("Vos gains, versements et retraits."))}
-    <div class="mt-6 grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5">
-      <div class="grid content-start gap-4 lg:gap-5">${clWalletCard()}${payoutCard}</div>
+    <div class="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5">
+      <div class="grid grid-cols-1 content-start gap-4 lg:gap-5">${clWalletCard()}${payoutCard}</div>
       ${history}
     </div>`;
 }
@@ -94,10 +94,10 @@ function cProfil() {
       <div class="mt-6 flex justify-end"><button class="${btn("primary")}">${t("Enregistrer")}</button></div>
     </form>`);
   const identity = card(`<div class="flex flex-col items-center text-center">${avatar(u, "xl")}
-      <p class="mt-4 break-words font-display text-section text-fg">${esc(u.name)}</p>
+      <p class="mt-4 break-words font-display text-section text-fg">${bidi(u.name)}</p>
       <p class="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-small text-fg-muted">${u.handle ? `<span dir="ltr">${esc(u.handle)}</span> · ` : ""}${esc(t(u.country))}${u.country === "Algérie" ? flagDz() : ""}</p>
       ${u.level ? `<div class="mt-3">${badge(esc(t(u.level)), "brand", { ic: "medal" })}</div>` : ""}
-      ${u.bio ? `<p class="mt-4 text-sm text-fg-muted">${esc(u.bio)}</p>` : ""}
+      ${u.bio ? `<p class="mt-4 break-words text-sm text-fg-muted" dir="auto">${esc(u.bio)}</p>` : ""}
       <p class="mt-4 text-xs text-fg-subtle">${t("Membre depuis le {date}", { date: date(u.joined) })}</p>
       <div class="mt-4 border-t border-line pt-4 self-stretch">${clLink("#/clipper/parametres", t("Compte, langue et thème"))}</div></div>`);
   return `${pageHeader(t("Profil"), t("Vos informations publiques, votre photo et vos comptes sociaux."))}
@@ -150,7 +150,7 @@ function cParametres() {
     </div>`;
 }
 
-// agence : page hors navigation (ITEM_PAGES dans main.js), « Agences » y reste l'entrée courante.
+// agence : page hors navigation (ITEM_PAGES dans main.js), « Découvrir » y reste l'entrée courante.
 const CLIPPER_VIEWS = { accueil: cAccueil, decouvrir: cDecouvrir, agences: cAgences, agence: cAgence, publications: cPublications, messages: cMessages, classement: cClassement, academie: cAcademie, parrainage: cParrainage, portefeuille: cPortefeuille, profil: cProfil, parametres: cParametres };
 
 // Frais d'un retrait (instantFee du serveur) : aucun en standard ; en instantané, le pourcentage avec un minimum.

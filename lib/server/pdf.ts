@@ -2,7 +2,12 @@
 // version autonome (web/offline/). Polices standard du lecteur PDF (Helvetica, Helvetica-Bold : rien à embarquer),
 // encodage WinAnsi (cp1252), format A4, en points (1/72 de pouce), origine en bas à gauche. Texte, traits et rectangles
 // pleins : de quoi composer une facture ou un reçu (lib/server/documents.ts).
+// Texte arabe (un nom, une adresse) : Helvetica n'a pas ces lettres. Une ligne qui en contient est mise en forme et en
+// ordre d'affichage (pdf-arabic.ts) ; ses lettres arabes viennent d'une police embarquée (DejaVu Sans réduite,
+// pdf-arabic-font.ts, environ 20 Ko), ajoutée au fichier seulement quand une page s'en sert.
 import { BRAND_NAME } from "../brand";
+import { needsLayout, visualLine } from "./pdf-arabic";
+import { ARABIC_FONT, ARABIC_GLYPHS, ARABIC_WIDTHS } from "./pdf-arabic-font";
 
 export const A4 = { width: 595.28, height: 841.89 };
 
@@ -44,10 +49,32 @@ export function winAnsi(text: string): number[] {
   return out;
 }
 
+// Largeurs en millièmes du corps : texte WinAnsi (Helvetica) et glyphes de la police arabe.
+const latinUnits = (text: string, font: FontName) => {
+  const w = font === "bold" ? W_BOLD : W_REGULAR;
+  return winAnsi(text).reduce((s, b) => s + (w[b - 32] ?? 556), 0);
+};
+const arabicGlyph = (ch: string) => ARABIC_GLYPHS[ch.codePointAt(0)!];
+const arabicUnits = (text: string) => Array.from(text).reduce((s, ch) => s + ARABIC_WIDTHS[arabicGlyph(ch)], 0);
+
+type Run = { arabic: boolean; text: string };
+/** Ligne en ordre d'affichage, découpée par police : glyphes de la police arabe, ou texte WinAnsi (Helvetica). */
+function runs(text: string): Run[] {
+  const out: Run[] = [];
+  for (const ch of visualLine(text)) {
+    const arabic = arabicGlyph(ch) !== undefined, last = out[out.length - 1];
+    if (last && last.arabic === arabic) last.text += ch;
+    else out.push({ arabic, text: ch });
+  }
+  return out;
+}
+
 /** Largeur d'un texte en points (police et taille données). */
 export function textWidth(text: string, size: number, font: FontName = "regular") {
-  const w = font === "bold" ? W_BOLD : W_REGULAR;
-  return (winAnsi(text).reduce((s, b) => s + (w[b - 32] ?? 556), 0) * size) / 1000;
+  const units = needsLayout(text)
+    ? runs(text).reduce((s, r) => s + (r.arabic ? arabicUnits(r.text) : latinUnits(r.text, font)), 0)
+    : latinUnits(text, font);
+  return (units * size) / 1000;
 }
 
 /** Texte coupé en lignes d'au plus `max` points (aux espaces ; un mot trop long reste entier). */
@@ -71,11 +98,19 @@ const num = (n: number) => (Math.round(n * 100) / 100).toString();
 const color = ([r, g, b]: Rgb) => `${num(r)} ${num(g)} ${num(b)}`;
 const hexString = (bytes: number[]) => `<${bytes.map((b) => b.toString(16).padStart(2, "0")).join("")}>`;
 
+/**
+ * Glyphes arabes d'un passage (ordre d'affichage), numéros de glyphes sur 2 octets. Un signe (voyelle brève, chadda),
+ * d'avance nulle, précède sa lettre après le retournement : la police le dessine au-dessus (ou au-dessous) d'elle.
+ */
+const arabicHex = (text: string) => `<${Array.from(text, (ch) => arabicGlyph(ch).toString(16).padStart(4, "0")).join("")}>`;
+
 export type TextOptions = { size?: number; font?: FontName; color?: Rgb; align?: "left" | "right" | "center" };
 
 /** Une page : ses instructions de dessin (flux de contenu PDF), en coordonnées du bas à gauche. */
 export class PdfPage {
   readonly ops: string[] = [];
+  /** La page dessine des lettres arabes : la police arabe (F3) est ajoutée à ses ressources. */
+  arabic = false;
   constructor(readonly width = A4.width, readonly height = A4.height) {}
 
   /** Texte d'une ligne ; `x` est le bord gauche, le bord droit (align « right ») ou le centre, `y` la ligne de base. */
@@ -83,7 +118,22 @@ export class PdfPage {
     if (!text) return this;
     const w = align === "left" ? 0 : textWidth(text, size, font);
     const left = align === "right" ? x - w : align === "center" ? x - w / 2 : x;
-    this.ops.push(`BT /${font === "bold" ? "F2" : "F1"} ${num(size)} Tf ${color(c)} rg ${num(left)} ${num(y)} Td ${hexString(winAnsi(text))} Tj ET`);
+    const latin = font === "bold" ? "F2" : "F1";
+    if (!needsLayout(text)) {
+      this.ops.push(`BT /${latin} ${num(size)} Tf ${color(c)} rg ${num(left)} ${num(y)} Td ${hexString(winAnsi(text))} Tj ET`);
+      return this;
+    }
+    // Passages successifs dans un même bloc de texte : chaque Tj avance la position de la largeur de ses glyphes.
+    // La police arabe n'a pas de version grasse : en gras, ses glyphes sont aussi tracés en contour (mode 2), un peu épais.
+    const parts = runs(text), bold = font === "bold" && parts.some((r) => r.arabic);
+    if (parts.some((r) => r.arabic)) this.arabic = true;
+    const shown = parts.map((r) =>
+      r.arabic
+        ? `/F3 ${num(size)} Tf${bold ? " 2 Tr" : ""} ${arabicHex(r.text)} Tj${bold ? " 0 Tr" : ""}`
+        : `/${latin} ${num(size)} Tf ${hexString(winAnsi(r.text))} Tj`,
+    );
+    const textOps = `BT ${color(c)} rg ${num(left)} ${num(y)} Td ${shown.join(" ")} ET`;
+    this.ops.push(bold ? `q ${color(c)} RG ${num(size * 0.03)} w ${textOps} Q` : textOps);
     return this;
   }
 
@@ -112,9 +162,68 @@ function infoString(text: string) {
 
 const pdfDate = (d: Date) => `D:${d.toISOString().replace(/[-:T]/g, "").slice(0, 14)}Z`;
 
+// Corps d'un objet : texte, ou morceaux de texte et d'octets (le fichier de police, binaire).
+type PdfObject = string | (string | Uint8Array)[];
+
+let arabicFontFile: Uint8Array | undefined;
+/** Fichier de la police arabe, compressé (zlib), décodé du base64 au premier document qui en a besoin. */
+const arabicFontBytes = () => (arabicFontFile ??= Uint8Array.from(atob(ARABIC_FONT.data), (c) => c.charCodeAt(0)));
+
+/** Texte en UTF-16BE, en hexadécimal (table ToUnicode). */
+const utf16Hex = (text: string) => Array.from({ length: text.length }, (_, i) => text.charCodeAt(i).toString(16).padStart(4, "0")).join("");
+
 /**
- * Assemble le fichier PDF 1.4 : catalogue, arbre des pages, les deux polices, informations, pages et leurs flux ;
- * table des renvois (xref) aux positions exactes des objets, en octets.
+ * Table ToUnicode de la police arabe : chaque glyphe → ses lettres (forme de présentation ramenée à la lettre), pour
+ * copier le texte ou le rechercher dans le lecteur PDF. Les lecteurs retournent le texte de droite à gauche, caractère
+ * par caractère, pour retrouver l'ordre de lecture : les lettres d'une ligature (lam-alif) sont donc écrites à l'envers.
+ */
+function arabicToUnicode() {
+  const text = new Map<number, string>();
+  for (const [cp, gid] of Object.entries(ARABIC_GLYPHS)) {
+    // Un glyphe partagé par une lettre et une de ses formes : la lettre l'emporte (codes croissants).
+    const s = String.fromCodePoint(Number(cp)).normalize("NFKC");
+    if (!text.has(gid)) text.set(gid, /^[\u0600-\u06ff]{2,}$/.test(s) ? Array.from(s).reverse().join("") : s);
+  }
+  const entries = [...text].sort((a, b) => a[0] - b[0]).map(([gid, s]) => `<${gid.toString(16).padStart(4, "0")}> <${utf16Hex(s)}>`);
+  const blocks: string[] = [];
+  for (let i = 0; i < entries.length; i += 100) {
+    const chunk = entries.slice(i, i + 100);
+    blocks.push(`${chunk.length} beginbfchar\n${chunk.join("\n")}\nendbfchar`);
+  }
+  return [
+    "/CIDInit /ProcSet findresource begin",
+    "12 dict begin",
+    "begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /Adobe-Identity-UCS def",
+    "/CMapType 2 def",
+    "1 begincodespacerange\n<0000> <ffff>\nendcodespacerange",
+    ...blocks,
+    "endcmap",
+    "CMapName currentdict /CMap defineresource pop",
+    "end",
+    "end",
+  ].join("\n");
+}
+
+/**
+ * Police arabe, objets `id` à `id + 4` : police composite (Type0, codes de 2 octets = numéros de glyphes), police
+ * descendante TrueType avec les avances, descripteur, fichier de la police (FontFile2) et table ToUnicode.
+ */
+function arabicFontObjects(id: number, enc: TextEncoder): PdfObject[] {
+  const F = ARABIC_FONT, name = `ARABIC+${F.name}`, file = arabicFontBytes(), cmap = arabicToUnicode();
+  return [
+    `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${id + 1} 0 R] /ToUnicode ${id + 4} 0 R >>`,
+    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${id + 2} 0 R /CIDToGIDMap /Identity /DW 1000 /W [0 [${ARABIC_WIDTHS.join(" ")}]] >>`,
+    `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [${F.bbox.join(" ")}] /ItalicAngle 0 /Ascent ${F.ascent} /Descent ${F.descent} /CapHeight ${F.capHeight} /StemV 80 /FontFile2 ${id + 3} 0 R >>`,
+    [`<< /Length ${file.length} /Length1 ${F.length} /Filter /FlateDecode >>\nstream\n`, file, "\nendstream"],
+    `<< /Length ${enc.encode(cmap).length} >>\nstream\n${cmap}\nendstream`,
+  ];
+}
+
+/**
+ * Assemble le fichier PDF 1.4 : catalogue, arbre des pages, les deux polices, informations, pages et leurs flux, puis la
+ * police arabe si une page en a besoin ; table des renvois (xref) aux positions exactes des objets, en octets.
  */
 export function pdfDocument(pages: PdfPage[], info: { title?: string; author?: string; createdAt?: Date } = {}): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder();
@@ -126,9 +235,11 @@ export function pdfDocument(pages: PdfPage[], info: { title?: string; author?: s
     chunks.push(bytes);
     size += bytes.length;
   };
-  // Objets : 1 catalogue, 2 pages, 3 et 4 polices, 5 informations, puis pour chaque page son objet et son contenu.
+  // Objets : 1 catalogue, 2 pages, 3 et 4 polices, 5 informations, puis pour chaque page son objet et son contenu, puis
+  // les 5 objets de la police arabe (F3).
   const pageId = (i: number) => 6 + i * 2;
-  const objects: string[] = [
+  const arabicId = pageId(pages.length);
+  const objects: PdfObject[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageId(i)} 0 R`).join(" ")}] /Count ${pages.length} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
@@ -137,17 +248,24 @@ export function pdfDocument(pages: PdfPage[], info: { title?: string; author?: s
   ];
   for (const [i, p] of pages.entries()) {
     const content = p.ops.join("\n");
+    const fonts = `/F1 3 0 R /F2 4 0 R${p.arabic ? ` /F3 ${arabicId} 0 R` : ""}`;
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(p.width)} ${num(p.height)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageId(i) + 1} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(p.width)} ${num(p.height)}] /Resources << /Font << ${fonts} >> >> /Contents ${pageId(i) + 1} 0 R >>`,
       `<< /Length ${enc.encode(content).length} >>\nstream\n${content}\nendstream`,
     );
   }
+  if (pages.some((p) => p.arabic)) objects.push(...arabicFontObjects(arabicId, enc));
   // En-tête, puis une ligne de commentaire en octets > 127 : le fichier est reconnu comme binaire.
   push("%PDF-1.4\n");
   push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
   for (const [i, body] of objects.entries()) {
     offsets.push(size);
-    push(`${i + 1} 0 obj\n${body}\nendobj\n`);
+    if (typeof body === "string") push(`${i + 1} 0 obj\n${body}\nendobj\n`);
+    else {
+      push(`${i + 1} 0 obj\n`);
+      for (const part of body) push(part);
+      push("\nendobj\n");
+    }
   }
   const xref = size;
   // Chaque entrée fait exactement 20 octets (fin de ligne « espace + \n »).

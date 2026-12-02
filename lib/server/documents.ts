@@ -1,7 +1,9 @@
 // Factures (recharges validées des agences), reçus (retraits validés des clippers) et export CSV des transactions.
 // Module pur, partagé par le serveur (lib/server/services/documents.ts) et la version autonome (web/offline/documents.ts) :
 // mêmes numéros, même mise en page, mêmes colonnes. Les PDF sont en français ou en anglais selon la langue du compte ;
-// un compte en arabe reçoit la version française (les polices standard des PDF n'ont pas de glyphes arabes).
+// un compte en arabe reçoit la version française : des libellés arabes de facture demandent une validation juridique et
+// comptable, et une mise en page de droite à gauche. Un nom, un contact ou une adresse en arabe s'affiche bien, lui
+// (police arabe embarquée par lib/server/pdf.ts).
 import { A4, hex, PdfPage, pdfDocument, textWidth, wrapText, type Rgb } from "./pdf";
 import { BRAND_NAME, BRAND_SLUG } from "../brand";
 
@@ -104,7 +106,7 @@ const LABELS = {
 };
 type Labels = (typeof LABELS)["fr"];
 
-/** Langue d'un document : celle du compte pour le français et l'anglais, le français pour l'arabe. */
+/** Langue d'un document : celle du compte pour le français et l'anglais, le français pour l'arabe (voir en tête). */
 export const documentLocale = (locale: string): DocumentLocale => (locale === "en" ? "en" : "fr");
 
 const amountText = (n: number, L: Labels) => `${n < 0 ? "-" : ""}${String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, L.group)} DA`;

@@ -75,7 +75,7 @@ Object.assign(I18N.ar, {
   "Catégorie manquante": "الفئة مفقودة",
   "Précisez la catégorie": "حدّد الفئة",
   "Catégorie trop longue (30 caractères maximum)": "الفئة طويلة جدًا (30 حرفًا كحد أقصى)",
-  "Tarif minimum : 20 DA pour 1 000 vues": "الحد الأدنى للسعر: 20 دج لكل 1000 مشاهدة",
+  "Tarif minimum : 20 DA pour 1 000 vues": "الحد الأدنى للسعر: 20 دج لكل 1 000 مشاهدة",
   "Choisissez au moins une plateforme": "اختر منصة واحدة على الأقل",
   "Plateforme en double": "منصة مكررة",
   "Plateforme inconnue": "منصة غير معروفة",
@@ -86,7 +86,7 @@ Object.assign(I18N.ar, {
   "Un seul lien par plateforme": "رابط واحد فقط لكل منصة",
   "Le même lien est indiqué deux fois": "أُدخل الرابط نفسه مرتين",
   "La même vidéo est indiquée deux fois": "أُدخل الفيديو نفسه مرتين",
-  "Recharge minimum : 10 000 DA": "الحد الأدنى للشحن: 10000 دج",
+  "Recharge minimum : 10 000 DA": "الحد الأدنى للشحن: 10 000 دج",
   // Paiement en ligne des recharges (Chargily Pay : lib/server/services/payments.ts, web/offline/payments.ts)
   "Carte Edahabia ou CIB : utilisez le paiement en ligne": "بطاقة Edahabia أو CIB: استخدم الدفع الإلكتروني",
   "Paiement en ligne : carte Edahabia ou CIB": "الدفع الإلكتروني: بطاقة Edahabia أو CIB",
@@ -147,7 +147,7 @@ Object.assign(I18N.ar, {
   // Recours (lib/server/services/appeals.ts, validation.ts : appealSchema, reviewAppealSchema)
   "Message manquant": "الرسالة مفقودة",
   "Expliquez votre contestation en 20 caractères au moins": "اشرح اعتراضك في 20 حرفًا على الأقل",
-  "Message trop long (1 000 caractères maximum)": "الرسالة طويلة جدًا (1000 حرف كحد أقصى)",
+  "Message trop long (1 000 caractères maximum)": "الرسالة طويلة جدًا (1 000 حرف كحد أقصى)",
   "Ajoutez une capture d'écran comme preuve": "أضف لقطة شاشة كإثبات",
   "Indiquez votre décision": "حدّد قرارك",
   "Indiquez le motif de votre décision (3 caractères minimum)": "اذكر سبب قرارك (3 أحرف على الأقل)",
@@ -385,7 +385,7 @@ Object.assign(I18N.ar, {
   "Semaine invalide": "أسبوع غير صالح",
   "Cette semaine n'est pas encore terminée": "لم ينتهِ هذا الأسبوع بعد",
   "Prime du classement invalide": "مكافأة ترتيب غير صالحة",
-  "Prime du classement trop élevée (1 000 000 DA maximum)": "مكافأة الترتيب مرتفعة جدًا (الحد الأقصى 1000000 دج)",
+  "Prime du classement trop élevée (1 000 000 DA maximum)": "مكافأة الترتيب مرتفعة جدًا (الحد الأقصى 1 000 000 دج)",
   "Primes du classement invalides": "مكافآت الترتيب غير صالحة",
   "Indiquez les 10 primes du classement": "أدخل مكافآت الترتيب العشر",
 });
@@ -404,7 +404,7 @@ I18N_RX.ar.push(
 Object.assign(I18N.ar, {
   "Code de parrainage inconnu": "رمز الإحالة غير معروف",
   "Prime de parrainage invalide": "مكافأة الإحالة غير صالحة",
-  "Prime de parrainage trop élevée (1 000 000 DA maximum)": "مكافأة الإحالة مرتفعة جدًا (الحد الأقصى 1000000 دج)",
+  "Prime de parrainage trop élevée (1 000 000 DA maximum)": "مكافأة الإحالة مرتفعة جدًا (الحد الأقصى 1 000 000 دج)",
 });
 I18N_RX.ar.push(
   [/^Parrainage · premier retrait de (.+)$/, "إحالة · أول سحب لـ $1"],
@@ -435,9 +435,9 @@ Object.assign(I18N.ar, {
   "Contenu manquant": "المحتوى مفقود",
   "Contenu en français manquant": "المحتوى بالفرنسية مفقود",
   "Contenu en français obligatoire": "المحتوى بالفرنسية مطلوب",
-  "Contenu en français trop long (8000 caractères maximum)": "المحتوى بالفرنسية طويل جدًا (الحد الأقصى 8000 حرف)",
-  "Contenu en anglais trop long (8000 caractères maximum)": "المحتوى بالإنجليزية طويل جدًا (الحد الأقصى 8000 حرف)",
-  "Contenu en arabe trop long (8000 caractères maximum)": "المحتوى بالعربية طويل جدًا (الحد الأقصى 8000 حرف)",
+  "Contenu en français trop long (8000 caractères maximum)": "المحتوى بالفرنسية طويل جدًا (الحد الأقصى 8 000 حرف)",
+  "Contenu en anglais trop long (8000 caractères maximum)": "المحتوى بالإنجليزية طويل جدًا (الحد الأقصى 8 000 حرف)",
+  "Contenu en arabe trop long (8000 caractères maximum)": "المحتوى بالعربية طويل جدًا (الحد الأقصى 8 000 حرف)",
   "Lien de la vidéo invalide": "رابط الفيديو غير صالح",
   "Lien de la vidéo trop long": "رابط الفيديو طويل جدًا",
   "Le lien de la vidéo doit être une adresse https://": "يجب أن يكون رابط الفيديو عنوانًا يبدأ بـ https://",

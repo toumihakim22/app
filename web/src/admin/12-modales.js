@@ -41,7 +41,7 @@ const ADM_REASON_CHIP = `inline-flex h-10 shrink-0 items-center rounded-full bor
 // Champ de motif avec compteur (refus d'une campagne, refus ou retrait d'un badge). Textes déjà traduits.
 const admReasonField = (id, label, max, required, placeholder, hint) => `<div class="grid gap-1.5" data-field>
     <div class="flex items-baseline justify-between gap-3"><label for="${id}" class="text-small font-medium text-fg">${label}</label><span data-live-out="count" dir="ltr" class="text-xs tabular-nums text-fg-subtle">0${NB}/${NB}${max}</span></div>
-    <textarea id="${id}" name="reason" rows="4" maxlength="${max}" ${required ? "required " : ""}autofocus dir="auto" placeholder="${esc(placeholder)}" aria-describedby="${id}-hint" class="${textareaCls}"></textarea>
+    <textarea id="${id}" name="reason" rows="4" maxlength="${max}" ${required ? "required " : ""}autofocus placeholder="${esc(placeholder)}" aria-describedby="${id}-hint" class="${textareaCls}"></textarea>
     <span id="${id}-hint" class="text-xs text-fg-subtle">${hint}</span>
   </div>`;
 
@@ -97,7 +97,7 @@ function admValidateModal(m, cancel) {
     blocked ? ["warning", esc(blocked)] : null,
   ];
   return modalShell({
-    title: t("Valider le clip"), description: `${admQuoted(p.title)} · ${esc(u.name)}`, form: "adm-validate",
+    title: t("Valider le clip"), description: `${admQuoted(p.title)} · ${bidi(u.name)}`, form: "adm-validate",
     body: `${admRecap([...admRecapHead(t("Valider le clip et créditer son gain"), t("Bénéficiaire"), u),
         [t("Crédité sur"), t("Solde {brand} du clipper")],
         [t("Vidéo"), admClipAccount(p)],
@@ -127,17 +127,17 @@ function admTxModal(m, cancel) {
     const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
     const first = !db.transactions.some((x) => x.userId === u.id && x.type === "retrait" && x.status === "Validé");
-    const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${esc(p.title)}</button></li>`).join("");
+    const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${bidi(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,
       risk.clips.length ? ["danger", `<p>${t("{clips} à risque élevé, dont les gains sont dans ce solde :", { clips: plural(risk.clips.length, "clip validé", "clips validés") })}</p><ul class="mt-1 grid gap-0.5">${clipLinks}</ul>`] : null,
       acc ? null : ["danger", t("Aucun compte de retrait enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte.")],
       changed ? ["warning", t("Compte de retrait changé depuis cette demande (compte actuel du profil : {account}). Virez sur le compte de la demande, ci-dessus, ou rejetez ce retrait : le clipper en demandera un nouveau.", { account: current ? `<span class="font-mono" dir="ltr">${admAccount(current)}</span>` : t("Aucun compte enregistré") })] : null,
       approve && referrer && first && db.settings.referralBonus > 0
-        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: esc(referrer.name), amount: da(db.settings.referralBonus) })] : null,
+        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];
     return modalShell({
-      title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${esc(u.name)}`, form: "adm-tx",
+      title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx",
       body: `${admRecap([...admRecapHead(approve ? t("Payer le retrait (virement effectué)") : t("Rejeter le retrait"), t("Bénéficiaire"), u),
           [t("Moyen de retrait"), tx.method ? admMethod(tx.method) : admDash],
           [t("Compte"), acc ? `<span class="inline-flex min-w-0 items-center gap-0.5"><span class="truncate font-mono text-small text-fg" dir="ltr">${admAccount(acc)}</span>${admCopyBtn(acc, t("Copier le numéro"), t("Numéro copié"))}</span>` : `<span class="text-danger-fg">${t("Aucun compte enregistré")}</span>`],
@@ -156,7 +156,7 @@ function admTxModal(m, cancel) {
     u.status === "Suspendu" ? ["warning", t("Compte de l'agence suspendu.")] : null,
   ];
   return modalShell({
-    title: approve ? t("Confirmer la recharge") : t("Rejeter la recharge"), description: `${t("Recharge de {amount}", { amount: da(tx.amount) })} · ${esc(u.name)}`, form: "adm-tx",
+    title: approve ? t("Confirmer la recharge") : t("Rejeter la recharge"), description: `${t("Recharge de {amount}", { amount: da(tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx",
     body: `${admRecap([...admRecapHead(approve ? t("Créditer l'agence (paiement reçu)") : t("Rejeter la recharge"), t("Agence"), u),
         [t("Moyen de paiement"), card_ ? `<span dir="ltr">${esc(card_.brand)} •••• ${esc(card_.last4)}</span>` : tx.method ? admMethod(tx.method) : admDash],
         [t("Référence"), ref],
@@ -182,7 +182,7 @@ function admApproveModal(m, cancel) {
     edit ? ["info", edit.relaunch ? t("Relancée par l'agence le {date} après un refus : vérifiez ses corrections.", { date: date(edit.at) }) : t("Modifiée par l'agence le {date}.", { date: date(edit.at) })] : null,
   ];
   return modalShell({
-    title: t("Approuver la campagne"), description: `${admQuoted(c.title)}${o ? ` · ${esc(o.name)}` : ""}`, form: "adm-camp-approve",
+    title: t("Approuver la campagne"), description: `${admQuoted(c.title)}${o ? ` · ${bidi(o.name)}` : ""}`, form: "adm-camp-approve",
     body: `${admRecap([...(o ? admRecapHead(t("Mettre en ligne et débiter l'agence"), t("Agence débitée"), o) : [[t("Action"), `<span class="font-medium">${t("Mettre en ligne la campagne")}</span>`]]),
         o ? [t("Débité sur"), t("Crédit {brand} de l'agence")] : null,
         [t("Budget de la campagne"), money(c.budget)],
@@ -227,7 +227,7 @@ function adminModal() {
     const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
     if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
     return modalShell({
-      title: t("Confirmer la propriété de la vidéo"), description: `${admQuoted(p.title)} · ${esc(admUser(p.userId).name)}`, form: "adm-ownership",
+      title: t("Confirmer la propriété de la vidéo"), description: `${admQuoted(p.title)} · ${bidi(admUser(p.userId).name)}`, form: "adm-ownership",
       body: admOwnershipCheck(p, c),
       footer: `${cancel()}<button type="submit" class="${btn("primary")}">${icon("check")}${t("Confirmer la propriété")}</button>`,
     });
@@ -238,7 +238,7 @@ function adminModal() {
     const a = admAppeals().find((x) => x.id === m.id), p = a && db.publications.find((x) => x.id === a.publicationId);
     if (!a || !a.proof) return admGone(t("Recours introuvable"), t("Ce recours n'existe plus."));
     return modalShell({
-      title: t("Preuve du recours"), description: `${p ? `${admQuoted(p.title)} · ` : ""}${esc(admUser(a.userId).name)}`, size: "xl",
+      title: t("Preuve du recours"), description: `${p ? `${admQuoted(p.title)} · ` : ""}${bidi(admUser(a.userId).name)}`, size: "xl",
       body: `<div class="grid place-items-center rounded-tile bg-muted"><img src="${esc(a.proof)}" alt="${esc(t("Capture d'écran jointe au recours"))}" class="max-h-[70dvh] w-auto max-w-full object-contain"/></div>`,
       footer: `<button type="button" data-action="close-modal" class="${btn("secondary")}">${t("Fermer")}</button>`,
     });
@@ -253,7 +253,7 @@ function adminModal() {
     const ownership = approve && !blocked && p.ownershipToConfirm, risky = approve && !blocked && admIsHighRisk(p.riskScore);
     const alerts = [admClipRiskAlert(p), ownership ? admOwnershipAlert(p) : null, approve && blocked ? ["warning", esc(blocked)] : null];
     return modalShell({
-      title: approve ? t("Accepter le recours") : t("Refuser le recours"), description: `${admQuoted(p.title)} · ${esc(u.name)}`, form: "adm-appeal-decide", live: "admReason",
+      title: approve ? t("Accepter le recours") : t("Refuser le recours"), description: `${admQuoted(p.title)} · ${bidi(u.name)}`, form: "adm-appeal-decide", live: "admReason",
       body: `${admRecap([...admRecapHead(approve ? t("Accepter le recours et valider le clip") : t("Refuser le recours"), approve ? t("Bénéficiaire") : t("Clipper"), u),
           [t("Vidéo"), admClipAccount(p)],
           [t("Vues relevées"), fmt(p.views)],
@@ -274,7 +274,7 @@ function adminModal() {
     if (!c) return admGone(t("Campagne introuvable"), t("Cette campagne a été annulée ou supprimée par son agence."));
     const o = c.ownerId ? userById(c.ownerId) : null;
     return modalShell({
-      title: t("Refuser la campagne"), description: `${admQuoted(c.title)}${o ? ` · ${esc(o.name)}` : ""}`, form: "adm-refuse", live: "admReason",
+      title: t("Refuser la campagne"), description: `${admQuoted(c.title)}${o ? ` · ${bidi(o.name)}` : ""}`, form: "adm-refuse", live: "admReason",
       body: `${admReasonField("adm-refuse-reason", t("Motif du refus"), 300, true, t("Ex. Le plafond par clip est trop élevé pour ce budget."), t("Entre 3 et 300 caractères. L'agence le lit dans sa notification et sur sa campagne."))}
         <div class="mt-4"><p class="text-xs text-fg-subtle">${t("Motifs fréquents")}</p>
           <div class="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="${esc(t("Motifs fréquents"))}">${ADM_CAMP_REASONS.map(([l], i) => `<button type="button" data-action="adm-reason" data-value="${i}" class="${ADM_REASON_CHIP}">${esc(t(l))}</button>`).join("")}</div></div>
@@ -290,7 +290,7 @@ function adminModal() {
     const o = c.ownerId ? userById(c.ownerId) : null, refund = o && c.reserved > 0 ? admEndRefund(c) : 0, unspent = Math.min(refund, Math.max(0, c.budget - c.spent));
     const waiting = db.publications.filter((p) => p.campaign === c.id && p.status === "En attente").length;
     return modalShell({
-      title: t("Terminer la campagne ?"), description: `${admQuoted(c.title)}${o ? ` · ${esc(o.name)}` : ""}`,
+      title: t("Terminer la campagne ?"), description: `${admQuoted(c.title)}${o ? ` · ${bidi(o.name)}` : ""}`,
       body: `<p class="text-sm text-fg-muted">${t("La campagne disparaît de Découvrir et n'accepte plus de nouveaux clips. Les gains déjà crédités aux clippers restent acquis. Cette action est définitive.")}</p>
         <div class="mt-5">${admRecap([...(o ? admRecapHead(t("Terminer la campagne et rembourser l'agence"), t("Agence"), o) : [[t("Action"), `<span class="font-medium">${t("Terminer la campagne")}</span>`]]),
           ...(refund ? [[t("Budget non consommé"), money(unspent)], [t("Commission correspondante ({rate} %)", { rate: c.commissionRate }), money(refund - unspent)]] : []),
@@ -305,7 +305,7 @@ function adminModal() {
     if (!u) return admGone(t("Compte introuvable"), t("Ce compte n'existe plus."));
     const reject = m.decision !== "revoke";
     return modalShell({
-      title: reject ? t("Refuser la demande de badge") : t("Retirer le badge de vérification"), description: esc(u.name), form: "adm-verify", live: "admReason",
+      title: reject ? t("Refuser la demande de badge") : t("Retirer le badge de vérification"), description: bidi(u.name), form: "adm-verify", live: "admReason",
       body: `${reject ? `<div class="mb-4 rounded-tile bg-muted p-3"><p class="text-xs font-medium text-fg-subtle">${t("Message de l'agence")}</p><p class="mt-1 break-words text-small ${u.verificationNote ? "text-fg" : "text-fg-subtle"}" dir="auto">${u.verificationNote ? esc(u.verificationNote) : t("Aucun message joint à la demande.")}</p></div>` : ""}
         ${reject
           ? admReasonField("adm-verify-reason", t("Motif du refus"), 200, true, t("Ex. Impossible de vérifier le registre du commerce de l'agence."), t("Entre 3 et 200 caractères. L'agence pourra faire une nouvelle demande."))
@@ -317,8 +317,8 @@ function adminModal() {
     const u = userById(m.id);
     if (!u) return "";
     return modalShell({
-      title: t("Suspendre ce compte ?"), description: `${esc(u.name)} · <span dir="ltr">${esc(u.email)}</span>`,
-      body: `<p class="text-sm text-fg-muted">${t("{name} sera déconnecté immédiatement et ne pourra plus se connecter. Vous pourrez réactiver le compte à tout moment depuis sa fiche ou la liste des utilisateurs.", { name: esc(u.name) })}</p>`,
+      title: t("Suspendre ce compte ?"), description: `${bidi(u.name)} · <span dir="ltr">${esc(u.email)}</span>`,
+      body: `<p class="text-sm text-fg-muted">${t("{name} sera déconnecté immédiatement et ne pourra plus se connecter. Vous pourrez réactiver le compte à tout moment depuis sa fiche ou la liste des utilisateurs.", { name: bidi(u.name) })}</p>`,
       footer: `${cancel()}<button type="button" data-action="adm-user-toggle" data-id="${u.id}" data-confirm="true" class="${btn("danger")}">${t("Suspendre le compte")}</button>`,
     });
   }
@@ -329,7 +329,7 @@ function adminModal() {
     if (p.status !== "En attente") return admGone(t("Clip déjà traité"), t("Ce clip a déjà été validé ou refusé."));
     const u = admUser(p.userId), { est, under } = admClipCheck(p, c);
     return modalShell({
-      title: t("Refuser le clip"), description: t("« {title} » de {name}. Le clipper sera notifié du motif.", { title: esc(p.title), name: esc(u.name) }), form: "adm-reject",
+      title: t("Refuser le clip"), description: t("« {title} » de {name}. Le clipper sera notifié du motif.", { title: bidi(p.title), name: bidi(u.name) }), form: "adm-reject",
       body: `${admRecap([...admRecapHead(t("Refuser le clip"), t("Clipper"), u), [t("Vidéo"), admClipAccount(p)], [t("Vues relevées"), fmt(p.views)],
           [t("Gain non crédité"), admClipGain(under ? 0 : est, under ? t("— sous le seuil") : t("Aucun : plafond ou budget atteint")), true]])}
         ${admAlerts([admClipRiskAlert(p)])}
@@ -344,7 +344,7 @@ function adminModal() {
     if (!p) return "";
     const c = campaignById(p.campaign);
     return modalShell({
-      title: t("Relever les vues"), description: `${admQuoted(p.title)} · ${esc(admUser(p.userId).name)}`, form: "adm-views", live: "admViews",
+      title: t("Relever les vues"), description: `${admQuoted(p.title)} · ${bidi(admUser(p.userId).name)}`, form: "adm-views", live: "admViews",
       body: `${field(t("Nombre de vues affiché sur la plateforme"),
           unitInput(`name="views" type="text" value="${fmt(p.views)}" required autofocus autocomplete="off"`, tPlural(p.views, "vue", "vues"), { lg: true }),
           t("Seuil {min} · plafond {max}. Le nombre ne peut pas diminuer.", { min: plural(viewsFor(c, c.minPayout), "vue", "vues"), max: plural(viewsFor(c, c.maxPayout), "vue", "vues") }))}

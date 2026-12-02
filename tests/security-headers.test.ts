@@ -32,6 +32,7 @@ test("en-têtes : HSTS hors développement, politique de contenu des pages stric
   assert.deepEqual(page.get("script-src"), ["'self'", "'unsafe-inline'"]);
   assert.deepEqual(page.get("connect-src"), ["'self'"]);
   assert.deepEqual(page.get("img-src"), ["'self'", "data:", "blob:"]);
+  assert.deepEqual(page.get("font-src"), ["'self'"], "polices servies par le site (/fonts), plus en data:");
   for (const name of ["object-src", "base-uri", "frame-ancestors"]) assert.deepEqual(page.get(name), ["'none'"], name);
   assert.deepEqual(page.get("form-action"), ["'self'"]);
   const dev = directives(pageContentSecurityPolicy(true));

@@ -164,7 +164,7 @@ Object.assign(I18N.ar, {
   "Terminer": "إنهاء",
   "Pause": "إيقاف مؤقت",
   "Examiner la campagne": "مراجعة الحملة",
-  "/ 1 000 vues": "/ 1000 مشاهدة",
+  "/ 1 000 vues": "/ 1 000 مشاهدة",
   "Examinez, approuvez, mettez en pause ou créez des campagnes. Seules les campagnes actives sont visibles par les clippers.": "راجع الحملات ووافق عليها أو أوقفها مؤقتًا، أو أنشئ حملات جديدة. لا يرى صنّاع المقاطع إلا الحملات النشطة.",
   "Titre, marque, catégorie ou agence": "العنوان أو العلامة التجارية أو الفئة أو الوكالة",
 
@@ -332,7 +332,7 @@ Object.assign(I18N.ar, {
   "« Autre », précisée par l'agence": "«أخرى»، حدّدتها الوكالة",
   "Créée le": "تاريخ الإنشاء",
   "Dernière mise à jour": "آخر تحديث",
-  "pour 1 000 vues · 100 000 vues = {amount}": "لكل 1000 مشاهدة · 100 ألف مشاهدة = {amount}",
+  "pour 1 000 vues · 100 000 vues = {amount}": "لكل 1 000 مشاهدة · 100 ألف مشاهدة = {amount}",
   "payé dès {views}": "يُدفع ابتداءً من {views}",
   "Voir dans Paiements": "عرض في المدفوعات",
   "Crédit de l'agence insuffisant.": "رصيد الوكالة غير كافٍ.",
@@ -669,7 +669,7 @@ Object.assign(I18N.ar, {
   "Primes du classement hebdomadaire": "مكافآت الترتيب الأسبوعي",
   "Versées chaque lundi aux 10 clippers qui ont le plus de vues validées la semaine écoulée. {brand} les paie : aucune campagne n'est débitée. 0 DA : pas de prime pour ce rang.": "تُصرف كل يوم اثنين لصانعي المقاطع العشرة أصحاب أكبر عدد من المشاهدات المقبولة في الأسبوع المنقضي. تدفعها {brand}: لا تُخصم من أي حملة. 0 دج: لا مكافأة لهذا المركز.",
   "Annonce, montants, délais et primes s'appliquent à tout le site dès l'enregistrement.": "يُطبَّق الإعلان والمبالغ والمهل والمكافآت على الموقع كله فور الحفظ.",
-  "Prime du {rank} : indiquez un nombre entier entre 0 et 1 000 000.": "مكافأة المركز {rank}: أدخل عددًا صحيحًا بين 0 و1000000.",
+  "Prime du {rank} : indiquez un nombre entier entre 0 et 1 000 000.": "مكافأة المركز {rank}: أدخل عددًا صحيحًا بين 0 و1 000 000.",
 });
 
 // Parrainage : fiche d'un clipper, réglage de la prime.

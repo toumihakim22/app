@@ -33,13 +33,32 @@ function agRefusedAlert(list) {
   if (refused.length === 1) {
     const c = refused[0];
     const what = c.reviewNote
-      ? t("« {title} » a été refusée : {reason}", { title: esc(c.title), reason: esc(agSentence(c.reviewNote)) })
-      : t("« {title} » a été refusée par l'équipe {brand}.", { title: esc(c.title) });
+      ? t("« {title} » a été refusée : {reason}", { title: bidi(c.title), reason: esc(agSentence(c.reviewNote)) })
+      : t("« {title} » a été refusée par l'équipe {brand}.", { title: bidi(c.title) });
     return alertBox("danger", `<p><span class="font-medium">${what}</span> ${t("Modifiez-la pour la relancer, ou supprimez-la.")}</p>
       <p class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button type="button" data-action="ag-edit" data-id="${c.id}" class="${btn("link")}">${t("Modifier et relancer")}</button><button type="button" data-action="ag-open" data-id="${c.id}" class="${btn("link")}">${t("Voir la campagne")}</button></p>`);
   }
   return alertBox("danger", `<p><span class="font-medium">${plural(refused.length, "campagne a été refusée par l'équipe {brand}.", "campagnes ont été refusées par l'équipe {brand}.")}</span> ${t("Modifiez-les pour les relancer, ou supprimez-les.")}</p>
     <p class="mt-2"><button type="button" data-action="ag-show-refused" class="${btn("link")}">${t("Voir les campagnes refusées")}</button></p>`);
+}
+
+// Campagnes en vérification que le crédit disponible ne couvre pas (agShortfall) : sans recharge, l'équipe ne peut pas
+// les approuver. Affichée sur l'Accueil et dans « Mes campagnes », dès l'envoi d'une campagne trop chère.
+function agShortfallAlert(list) {
+  const { waiting, cost, missing } = agShortfall(list);
+  if (!missing) return "";
+  const strong = (n) => `<strong class="font-semibold tabular-nums">${da(n)}</strong>`;
+  const one = waiting.length === 1, pending = agPendingCredit();
+  const what = one
+    ? t("Crédit insuffisant pour approuver « {title} » : l'approbation débite {cost}, il manque {missing}.", { title: esc(waiting[0].title), cost: da(cost), missing: strong(missing) })
+    : t("Crédit insuffisant pour approuver toutes vos campagnes en vérification : leur approbation débite {cost}, il manque {missing}.", { cost: da(cost), missing: strong(missing) });
+  const note = pending ? ` ${t("Recharge de {amount} en attente de confirmation.", { amount: da(pending) })}` : "";
+  const more = one
+    ? `<button type="button" data-action="ag-open" data-id="${waiting[0].id}" class="${btn("link")}">${t("Voir la campagne")}</button>`
+    : state.route.view === "campagnes" && state.ag.status === "En attente" ? ""
+    : `<button type="button" data-action="ag-show-pending" class="${btn("link")}">${t("Voir les campagnes en attente")}</button>`;
+  return alertBox("warning", `<p>${what}${note}</p>
+    <p class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button type="button" data-action="ag-credit" class="${btn("link")}">${t("Recharger le crédit")}</button>${more}</p>`);
 }
 
 // Ligne compacte « Vos campagnes » : toute la ligne ouvre le détail (bouton étiré sur le titre).
@@ -52,7 +71,7 @@ function agCampaignRow(c) {
     ${coverThumb(c, "sm")}
     <div class="min-w-0 flex-1">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" data-action="ag-open" data-id="${c.id}" class="min-w-0 truncate text-start text-sm font-medium text-fg after:absolute after:inset-0 after:rounded-tile focus-visible:outline-hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-focus">${esc(c.title)}</button>
+        <button type="button" data-action="ag-open" data-id="${c.id}" class="min-w-0 text-start text-sm font-medium text-fg after:absolute after:inset-0 after:rounded-tile focus-visible:outline-hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-focus"><span class="line-clamp-2 [overflow-wrap:anywhere]">${bidi(c.title)}</span></button>
         <span class="shrink-0">${statusBadge(c.status)}</span>
       </div>
       ${sub}
@@ -62,8 +81,8 @@ function agCampaignRow(c) {
 function gApercu() {
   const u = me(), list = myCampaigns(), clips = clipsOf(list.map((c) => c.id)), pending = agPendingCredit();
   const hello = t("Bonjour {name}", { name: esc((u.contact || u.name).split(" ")[0]) });
-  const intro = t("{name} · activité au {date}", { name: esc(u.name), date: date(agToday()) });
-  if (!list.length) return `${pageHeader(hello, t("{name} · bienvenue sur {brand}", { name: esc(u.name) }))}<div class="mt-6">${agOnboarding(u, pending)}</div>`;
+  const intro = t("{name} · activité au {date}", { name: bidi(u.name), date: date(agToday()) });
+  if (!list.length) return `${pageHeader(hello, t("{name} · bienvenue sur {brand}", { name: bidi(u.name) }))}<div class="mt-6">${agOnboarding(u, pending)}</div>`;
 
   const { spent, engaged, left } = agTotals(list);
   const views = list.reduce((s, c) => s + campaignViews(c), 0), inReview = clips.filter((p) => p.status === "En attente").length;
@@ -89,9 +108,9 @@ function gApercu() {
       ? barChart(series, { tone: "brand", caption: t("Budget consommé par jour, {days}", { days: plural(period, "dernier jour", "derniers jours") }) })
       : emptyState("chart", t("Aucune dépense sur la période"), t("Le budget est consommé dès que les clips validés de vos campagnes génèrent des vues."), "", { inCard: true })}</div>`;
 
-  const attention = agRefusedAlert(list);
+  const attention = [agRefusedAlert(list), agShortfallAlert(list)].filter(Boolean);
   return `${pageHeader(hello, intro, `<span class="lg:hidden">${agNewBtn()}</span>`)}
-    ${attention ? `<div class="mt-6">${attention}</div>` : ""}
+    ${attention.length ? `<div class="mt-6 grid gap-3">${attention.join("")}</div>` : ""}
     <div class="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-5">
       ${card(chart)}

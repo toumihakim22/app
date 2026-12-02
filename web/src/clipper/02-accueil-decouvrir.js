@@ -25,22 +25,38 @@ function cAccueil() {
     .map((p) => ({ p, c: campaignById(p.campaign), left: clThresholdViews(campaignById(p.campaign)) - p.views }))
     .sort((a, b) => a.left - b.left)[0];
 
-  const onboarding = !u.joinedCampaigns.size
+  // Premiers pas, jusqu'au premier clip soumis : vérifier un compte social (obligatoire : seuls les clips publiés depuis un
+  // compte vérifié sont acceptés), rejoindre une campagne, publier, soumettre le lien. Les étapes faites sont cochées et
+  // le bouton mène à la prochaine.
+  const hasVerified = clVerifiedMap().size > 0, joined = u.joinedCampaigns.size > 0;
+  const steps = [
+    { label: t("Vérifiez un compte social"), done: hasVerified, required: true },
+    { label: t("Rejoignez une campagne"), done: joined },
+    { label: t("Publiez votre clip"), done: false },
+    { label: t("Soumettez le lien pour validation"), done: false },
+  ];
+  const nextStep = !hasVerified ? `<a href="${CL_SOCIAL_HREF}" class="${btn("primary")}">${icon("shield")}${t("Vérifier mon compte")}</a>`
+    : !joined ? `<a href="#/clipper/decouvrir" class="${btn("primary")}">${icon("compass")}${t("Découvrir les campagnes")}</a>`
+    : submitBtn;
+  const onboarding = !pubs.length
     ? `<section class="mt-6 rounded-card border border-brand-line bg-brand-soft p-5 sm:p-6">
         <div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div class="min-w-0"><h2 class="text-section text-fg">${t("Prêt pour votre premier clip ?")}</h2>
-            <ol class="mt-3 grid gap-3 sm:grid-cols-3 sm:gap-6">${[t("Rejoignez une campagne"), t("Publiez votre clip"), t("Soumettez le lien pour validation")].map((s, i) =>
-              `<li class="flex items-center gap-2.5 text-small text-fg-muted"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-brand">${i + 1}</span>${s}</li>`).join("")}</ol></div>
-          <a href="#/clipper/decouvrir" class="${btn("primary")}">${icon("compass")}${t("Découvrir les campagnes")}</a></div></section>`
+            <ol class="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-x-6 xl:grid-cols-4">${steps.map((s, i) =>
+              `<li class="flex items-start gap-2.5 text-small ${s.done ? "text-fg-subtle" : "text-fg-muted"}">${s.done
+                ? `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-income-soft text-income">${icon("check", "size-3.5")}</span>`
+                : `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-brand">${i + 1}</span>`}
+                <span class="min-w-0 pt-0.5">${s.label}${s.done ? `<span class="sr-only"> ${t("(fait)")}</span>` : ""}${s.required && !s.done ? `<span class="block text-xs font-medium text-brand-fg">${t("Obligatoire")}</span>` : ""}</span></li>`).join("")}</ol></div>
+          <div class="shrink-0">${nextStep}</div></div></section>`
     : "";
 
-  // Aucun compte social vérifié : une alerte discrète, les clips n'étant acceptés que depuis un compte vérifié.
-  const socialAlert = clVerifiedMap().size ? ""
+  // Clips déjà soumis mais plus aucun compte vérifié : une alerte discrète (les premiers pas en font l'étape 1).
+  const socialAlert = !pubs.length || hasVerified ? ""
     : `<div class="mt-6">${alertBox("info", `${t("Vérifiez au moins un compte social : seuls les clips publiés depuis un compte vérifié sont acceptés.")} ${clSocialLink(t("Vérifier mes comptes"))}`)}</div>`;
 
   const ops = myTx().slice(0, 4);
   const opsCard = card(`${cardHeader(t("Dernières opérations"), "", ops.length ? clLink("#/clipper/portefeuille", t("Tout voir")) : "")}
-    ${ops.length ? `<ul class="mt-1 divide-y divide-line">${ops.map(txRow).join("")}</ul>`
+    ${ops.length ? `<ul class="mt-1 divide-y divide-line">${ops.map((x) => txRow(x, { compact: true })).join("")}</ul>`
       : emptyState("wallet", t("Aucune opération"), t("Vos gains validés et vos retraits apparaîtront ici."), "", { inCard: true })}`, "p-5");
 
   // Statistiques (après le premier clip) : la période choisie règle les chiffres clés et le graphique.
@@ -70,7 +86,7 @@ function cAccueil() {
       return { label: platformTag(pl), value: v, display: fmt(v) };
     });
     const byCampaign = db.campaigns.map((c) => ({ c, earn: clSum(pubs.filter((p) => p.campaign === c.id).map(earningsOf)) })).filter((x) => x.earn > 0)
-      .map((x) => ({ label: `${coverThumb(x.c, "xs")}<span class="truncate">${esc(x.c.title)}</span>`, value: x.earn, display: money(x.earn) }));
+      .map((x) => ({ label: `${coverThumb(x.c, "xs")}<span class="truncate">${bidi(x.c.title)}</span>`, value: x.earn, display: money(x.earn) }));
     stats = `${clSection(t("Statistiques"), clPeriodSeg())}
       <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">${kpis.join("")}</div>
       <div class="mt-4 lg:mt-5">${chart}</div>
@@ -94,13 +110,18 @@ function cAccueil() {
   return `${pageHeader(t("Bonjour {name}", { name: clFirst(u) }), t("Voici votre activité au {date}", { date: date(clToday()) }), submitBtn)}
     ${onboarding}
     ${socialAlert}
-    <div class="mt-6 grid gap-4 lg:grid-cols-[1.35fr_1fr] lg:gap-5">${clWalletCard({ curve: true })}${opsCard}</div>
-    ${near ? `<div class="mt-4">${alertBox("info", t("Plus que {views} sur « {title} » pour être payé.", { views: `<strong class="font-semibold">${plural(near.left, "vue", "vues")}</strong>`, title: esc(near.c.title) }))}</div>` : ""}
+    <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-5">${clWalletCard({ curve: true })}${opsCard}</div>
+    ${near ? `<div class="mt-4">${alertBox("info", t("Plus que {views} sur « {title} » pour être payé.", { views: `<strong class="font-semibold">${plural(near.left, "vue", "vues")}</strong>`, title: bidi(near.c.title) }))}</div>` : ""}
     ${stats}
     ${clips}
     ${discover.length ? `${sectionHeader(t("À découvrir"), "#/clipper/decouvrir", t("Tout voir"))}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">${discover.map((c) => campaignCard(c)).join("")}</div>` : ""}`;
 }
+
+// Onglets de Découvrir : les campagnes (#/clipper/decouvrir) et les agences qui les publient (#/clipper/agences).
+const CL_TAB = `-mb-px inline-flex h-10 items-center gap-2 border-b-2 border-transparent text-sm font-medium text-fg-muted transition-colors hover:text-fg aria-[current=page]:border-brand aria-[current=page]:text-fg ${FOCUS}`;
+const clDiscoverTabs = (on) => `<nav class="mt-5 ${TABLIST}" aria-label="${esc(t("Découvrir"))}">${[["decouvrir", t("Campagnes")], ["agences", t("Agences")]]
+  .map(([v, l]) => `<a href="#/clipper/${v}" ${on === v ? 'aria-current="page"' : ""} class="${CL_TAB}">${l}</a>`).join("")}</nav>`;
 
 // Découvrir : toutes les campagnes. Recherche (titre, marque, agence, catégorie dans les deux langues ; accents ignorés),
 // catégorie (les catégories précisées par une agence sont rangées sous « Autre »), Toutes / Rejointes / Favoris, tri,
@@ -161,6 +182,7 @@ function cDecouvrir() {
         : `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">${list.map((c) => campaignCard(c)).join("")}</div>`;
 
   return `${pageHeader(t("Découvrir"), t("{campaigns} · tarif pour 1 000 vues validées", { campaigns: plural(activeCampaigns().length, "campagne active", "campagnes actives") }))}
+    ${clDiscoverTabs("decouvrir")}
     ${toolbar}
     ${results}`;
 }

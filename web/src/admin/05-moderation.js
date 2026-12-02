@@ -193,7 +193,7 @@ function admAppealTable(list) {
     const p = pubOf(a), c = p && campaignById(p.campaign), u = admUser(a.userId), pending = a.status === "En attente";
     const title = p ? p.title : t("Clip supprimé");
     const open = (cls = "") => `<button type="button" data-action="adm-appeal" data-id="${a.id}" class="${ADM_ROW_LINK} ${cls}" title="${esc(t("Examiner le recours"))}"><span class="block truncate">${esc(title)}</span></button>`;
-    const sub = `<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${c ? `<span class="min-w-0 truncate">${esc(c.title)}</span><span class="shrink-0" aria-hidden="true">·</span>` : ""}<span class="shrink-0 whitespace-nowrap">${t("Envoyé le {date}", { date: date(a.createdAt) })}</span></p>`;
+    const sub = `<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${c ? `<span class="min-w-0 truncate">${bidi(c.title)}</span><span class="shrink-0" aria-hidden="true">·</span>` : ""}<span class="shrink-0 whitespace-nowrap">${t("Envoyé le {date}", { date: date(a.createdAt) })}</span></p>`;
     const msg = `<p class="mt-0.5 truncate text-xs text-fg-muted" dir="auto">${esc(a.message)}</p>`;
     const action = (size) => `<button type="button" data-action="adm-appeal" data-id="${a.id}" class="${btn(pending ? "primary" : "ghost", size)}">${pending ? t("Examiner") : t("Voir")}</button>`;
     const thumb = c ? `<span class="shrink-0">${coverThumb(c, "sm")}</span>` : "";

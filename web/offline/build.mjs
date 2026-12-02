@@ -29,10 +29,14 @@ function replaceOnce(html, search, value, what) {
   return html.replace(search, () => value);
 }
 
-/** Page d'accueil : HTML statique de Next.js sans ses scripts React, et sa feuille de style. */
-function landingPage() {
-  const file = join(root, ".next", "server", "app", "index.html");
-  if (!existsSync(file)) throw new Error("Page d'accueil introuvable (.next/server/app/index.html) : lancez d'abord `npx next build`.");
+// Langues de l'accueil (app/[lang] de Next.js) : le français s'affiche d'abord, les autres attendent dans un <template>.
+const LANDING_LANGS = ["fr", "en", "ar"];
+const attr = (s) => s.replace(/"/g, "&quot;");
+
+/** Page d'accueil dans une langue : HTML statique de Next.js sans ses scripts React, et sa feuille de style. */
+function landingPage(lang) {
+  const file = join(root, ".next", "server", "app", `${lang}.html`);
+  if (!existsSync(file)) throw new Error(`Page d'accueil introuvable (.next/server/app/${lang}.html) : lancez d'abord \`npx next build\`.`);
   const html = readFileSync(file, "utf8");
   const head = html.match(/<head>([\s\S]*?)<\/head>/)[1];
   const body = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1]
@@ -42,12 +46,13 @@ function landingPage() {
     // Liens vers l'application et vers l'accueil : ancres de ce même fichier.
     .replace(/href="\/espace#\//g, 'href="#/')
     .replace(/href="\/espace"/g, 'href="#/connexion"')
-    .replace(/href="\/"/g, 'href="#"')
+    // Accueil (logo) et sélecteur de langue : ce même fichier ; la langue change par data-lang-set (setLang de l'app).
+    .replace(/href="\/(?:en|ar)?"/g, 'href="#"')
     .replace(/src="(\/[^"]+)"/g, (_, path) => `src="${dataUri(localFile(path))}"`);
   const leftover = body.match(/href="\/[^"]*"/g);
   if (leftover) throw new Error(`Liens non convertis dans l'accueil : ${[...new Set(leftover)].join(", ")}`);
   const sheets = [...head.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(([, href]) => readFileSync(localFile(href), "utf8"));
-  if (!sheets.length) throw new Error("Feuille de style de l'accueil introuvable dans .next/server/app/index.html");
+  if (!sheets.length) throw new Error(`Feuille de style de l'accueil introuvable dans .next/server/app/${lang}.html`);
   return {
     body,
     css: inlineUrls(sheets.join("\n")),
@@ -89,11 +94,15 @@ const VIEW_INIT = `(function(){var h=location.hash,v=h.indexOf("#/")===0&&h!=="#
  * et de son JavaScript, déjà construits par web/build.mjs.
  */
 export async function buildOffline({ template, css, js }) {
-  const landing = landingPage();
+  const pages = Object.fromEntries(LANDING_LANGS.map((l) => [l, landingPage(l)]));
+  const landing = pages.fr;
+  // Une seule feuille de style pour les trois langues (même build) : vérifié plutôt que supposé.
+  for (const l of LANDING_LANGS) if (pages[l].css !== landing.css) throw new Error(`Feuille de style de l'accueil différente en ${l}`);
   const api = await apiBundle();
   const landingJs = readFileSync(join(dir, "landing.js"), "utf8");
-  // « Retour au site » : l'accueil de ce fichier, et non la racine du disque.
-  const appJs = js.replace(/href="\/"/g, 'href="#"');
+  // Les liens de l'application vers l'accueil (siteHref : /, /en, /ar, avec une ancre éventuelle) sont calculés à
+  // l'affichage : web/offline/landing.js les ramène à l'accueil de ce fichier au clic, jamais à la racine du disque.
+  const appJs = js;
   const styles = [
     `<style id="css-landing">${landing.css}</style>`,
     `<style id="css-app">${inlineUrls(css)}</style>`,
@@ -104,7 +113,9 @@ export async function buildOffline({ template, css, js }) {
   html = replaceOnce(html, /<title>[^<]*<\/title>/, `<title>${landing.title}</title>\n  <meta name="description" content="${landing.description}" />`, "<title>");
   html = replaceOnce(html, 'href="/favicon.svg"', `href="${dataUri(join(root, "public", "favicon.svg"))}"`, "favicon");
   html = replaceOnce(html, "<!--STYLES-->", styles, "<!--STYLES-->");
-  html = replaceOnce(html, '<div id="app">', `<div id="landing">${landing.body}</div>\n  <div id="app">`, '<div id="app">');
+  const others = LANDING_LANGS.filter((l) => l !== "fr")
+    .map((l) => `<template id="landing-${l}" data-title="${attr(pages[l].title)}">${pages[l].body}</template>`).join("\n  ");
+  html = replaceOnce(html, '<div id="app">', `<div id="landing" data-lang="fr" data-title="${attr(landing.title)}">${landing.body}</div>\n  ${others}\n  <div id="app">`, '<div id="app">');
   html = replaceOnce(html, "<!--SCRIPT-->", [api, landingJs, appJs].map(script).join("\n  "), "<!--SCRIPT-->");
   return html;
 }

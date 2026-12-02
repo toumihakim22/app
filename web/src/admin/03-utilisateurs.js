@@ -31,7 +31,7 @@ function admBadgeRequests(list) {
           <p class="flex min-w-0 text-sm font-medium text-fg">${admUserLink(u)}</p>
           <p class="mt-0.5 truncate text-xs text-fg-subtle"><span dir="ltr">${esc(u.email)}</span> · ${plural(n, "campagne", "campagnes")} · ${t("inscrite le {date}", { date: date(u.joined) })}</p>
           ${u.verificationNote
-            ? `<p class="mt-2 break-words border-s-2 border-line-strong ps-3 text-small text-fg-muted">${esc(u.verificationNote)}</p>`
+            ? `<p class="mt-2 break-words border-s-2 border-line-strong ps-3 text-small text-fg-muted"><bdi>${esc(u.verificationNote)}</bdi></p>`
             : `<p class="mt-2 text-small text-fg-subtle">${t("Aucun message joint à la demande.")}</p>`}
         </div></div>
       <div class="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
@@ -54,7 +54,7 @@ function aUtilisateurs() {
   const roles = Object.keys(ADM_ROLES).map((r) => [r, t(r === "Tous les rôles" ? "Tous" : r), byRole(r).length]);
   const statuses = [["Tous", t("Tous les statuts")], ["Actif", t("Actifs")], ["Suspendu", t("Suspendus")]];
   const requests = admPendingBadges();
-  const nameLine = (u, cls) => `<div class="flex min-w-0 items-center gap-1.5">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}</div>`;
+  const nameLine = (u, cls) => `<div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}</div>`;
 
   const rows = list.map((u) => {
     const money_ = u.role === "admin" ? admDash : `${money(admBalance(u))}<span class="${TBL.tdSub} font-normal">${admBalanceLabel(u)}</span>`;
@@ -112,15 +112,15 @@ function admVerifCard(u) {
   const body = {
     pending: () => `<div class="mt-4 rounded-tile bg-subtle p-3.5">
         <p class="text-xs font-medium text-fg-subtle">${t("Message de l'agence")}</p>
-        <p class="mt-1 break-words text-sm ${note ? "text-fg" : "text-fg-subtle"}">${note || t("Aucun message joint à la demande.")}</p></div>
+        <p class="mt-1 break-words text-sm ${note ? "text-fg" : "text-fg-subtle"}"${note ? ' dir="auto"' : ""}>${note || t("Aucun message joint à la demande.")}</p></div>
       <p class="mt-3 text-small text-fg-muted">${t("Vérifiez l'identité de l'agence (registre du commerce, site officiel, comptes de la marque) avant d'accorder le badge.")}</p>
       <div class="mt-4 grid grid-cols-2 gap-2 sm:flex sm:justify-end">${act_("adm-verify", "dangerSoft", t("Refuser"), "", "reject")}${act_("adm-verify-approve", "primary", t("Accorder le badge"), "shield")}</div>`,
     verified: () => `<p class="mt-4 flex items-start gap-2.5 text-sm text-fg">${verifiedBadge("mt-0.5 size-5")}<span>${t("Le badge bleu s'affiche à côté du nom de l'agence, sur ses campagnes et sur sa page.")}</span></p>
       <div class="mt-4 flex sm:justify-end">${act_("adm-verify", "dangerSoft", t("Retirer le badge"), "", "revoke")}</div>`,
-    rejected: () => `${note ? `<div class="mt-4">${alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words">${note}</p>`)}</div>` : ""}
+    rejected: () => `${note ? `<div class="mt-4">${alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words" dir="auto">${note}</p>`)}</div>` : ""}
       <p class="mt-3 text-small text-fg-muted">${t("L'agence peut envoyer une nouvelle demande depuis son profil. Vous pouvez aussi lui accorder le badge directement.")}</p>
       <div class="mt-4 flex sm:justify-end">${act_("adm-verify-approve", "secondary", t("Accorder le badge"), "shield")}</div>`,
-    none: () => `${note ? `<p class="mt-4 text-small text-fg-muted">${t("Badge retiré : {note}", { note })}</p>` : `<p class="mt-4 text-small text-fg-muted">${t("Aucune demande en cours. L'agence peut demander le badge depuis son profil, ou vous pouvez le lui accorder directement.")}</p>`}
+    none: () => `${note ? `<p class="mt-4 text-small text-fg-muted">${t("Badge retiré : {note}", { note: `<bdi>${note}</bdi>` })}</p>` : `<p class="mt-4 text-small text-fg-muted">${t("Aucune demande en cours. L'agence peut demander le badge depuis son profil, ou vous pouvez le lui accorder directement.")}</p>`}
       <div class="mt-4 flex sm:justify-end">${act_("adm-verify-approve", "secondary", t("Accorder le badge"), "shield")}</div>`,
   }[v]();
   return card(`${cardHeader(t("Badge de vérification"), t("Le badge bleu certifie l'identité de l'agence."), ADM_VERIF_TAG[v]())}${body}`);
@@ -149,7 +149,7 @@ function aUtilisateur() {
   const crumb = (name) => `<nav aria-label="${esc(t("Fil d'Ariane"))}"><ol class="flex min-w-0 items-center gap-1.5 text-small">
       <li class="shrink-0"><a href="#/admin/utilisateurs" class="${HIT} inline-flex items-center gap-1 rounded-sm font-medium text-fg-muted transition-colors duration-150 hover:text-fg ${FOCUS}">${icon("arrowLeft", "size-4 sm:hidden rtl:-scale-x-100")}${t("Utilisateurs")}</a></li>
       <li class="hidden shrink-0 text-fg-subtle sm:block" aria-hidden="true">${icon("chevronRight", "size-3.5 rtl:-scale-x-100")}</li>
-      <li class="hidden min-w-0 truncate text-fg-subtle sm:block" aria-current="page">${esc(name)}</li></ol></nav>`;
+      <li class="hidden min-w-0 truncate text-fg-subtle sm:block" aria-current="page">${bidi(name)}</li></ol></nav>`;
   if (!u) {
     return `${crumb(t("Compte introuvable"))}
       <h1 class="sr-only">${t("Compte introuvable")}</h1>

@@ -86,12 +86,17 @@ function cParrainage() {
     kpi({ label: t("Primes reçues"), value: bigMoney(st.bonus), sub: t("versées dans votre portefeuille"), ic: "gift" }),
   ];
 
-  const row = (x) => `<li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+  // Sur téléphone, le badge passe sous le nom : à côté, il réduisait le nom et recouvrait la date.
+  const row = (x) => {
+    const state = x.firstWithdrawal ? badge(t("Premier retrait effectué"), "success", { ic: "check" }) : badge(t("Inscrit"), "idle", { dot: true });
+    return `<li class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
       ${avatar({ id: x.name + x.joined, name: x.name }, "md")}
-      <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${esc(x.name)}</p>
-        <p class="truncate text-xs tabular-nums text-fg-subtle">${t("Inscrit le {date}", { date: date(x.joined) })}${x.bonus ? ` · ${t("prime de {amount}", { amount: da(x.bonus) })}` : ""}</p></div>
-      ${x.firstWithdrawal ? badge(t("Premier retrait effectué"), "success", { ic: "check" }) : badge(t("Inscrit"), "idle", { dot: true })}
+      <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${bidi(x.name)}</p>
+        <p class="flex flex-wrap gap-x-1 text-xs tabular-nums text-fg-subtle"><span>${t("Inscrit le {date}", { date: date(x.joined) })}</span>${x.bonus ? `<span>· ${t("prime de {amount}", { amount: da(x.bonus) })}</span>` : ""}</p>
+        <div class="mt-1.5 sm:hidden">${state}</div></div>
+      <div class="hidden shrink-0 sm:block">${state}</div>
     </li>`;
+  };
   const list = card(`${cardHeader(t("Vos filleuls"), r.referees.length ? t("Du plus récent au plus ancien.") : "")}
     ${r.referees.length ? `<ul class="mt-4 divide-y divide-line">${r.referees.map(row).join("")}</ul>`
       : emptyState("users", t("Aucun filleul pour l'instant"), t("Les clippers inscrits avec votre lien apparaîtront ici."), "", { inCard: true })}`, "p-5");

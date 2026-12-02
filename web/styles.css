@@ -15,16 +15,17 @@
   @media (min-width: 64rem) { html { scroll-padding-bottom: 1rem; } }
   /* Croix native des champs de recherche masquée : l'app pose son propre bouton « Effacer » (searchInput). */
   input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-  /* Arabe : Geist et Plus Jakarta Sans n'ont pas l'alphabet arabe ; les lettres latines et les chiffres gardent
-     Geist, l'arabe passe à une police arabe du système (Noto Sans Arabic, Segoe UI, Tahoma, Geeza Pro). */
-  html:lang(ar) {
-    --font-sans: "Geist Variable", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
-    --font-display: "Plus Jakarta Sans Variable", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
-  }
-  /* L'arabe est une écriture liée : l'interlettrage des titres (resserré) et des petites capitales (espacé) casserait les
-     liaisons entre les lettres. Il est neutralisé en arabe, sauf dans les îlots de gauche à droite (codes, références,
-     emails, graphiques), qui gardent leur rendu. !important : l'emporte sur les utilitaires tracking-* et text-*. */
-  html:lang(ar) body :not(.font-mono, [dir="ltr"], [dir="ltr"] *) { letter-spacing: normal !important; }
+  /* Champs de texte libre (nom, titre, présentation, message) : chaque paragraphe prend le sens de son contenu (un titre
+     français dans l'interface arabe, et l'inverse), et un champ vide garde celui de la page (texte indicatif arabe à
+     droite). dir="auto" ne convient pas : un champ vide y passe de gauche à droite. Les champs email et lien restent
+     de gauche à droite (dir="ltr"). */
+  textarea, input:is([type="text"], [type="search"], :not([type])) { unicode-bidi: plaintext; }
+  /* Grille sans colonnes déclarées (« grid gap-4 », l'empilement des cartes sur téléphone) : sa colonne implicite (auto)
+     ne descend jamais sous la largeur minimale de son contenu, si bien qu'un nom, un montant ou un libellé insécable
+     élargit la carte au-delà de l'écran. Une colonne minmax(0, 1fr) suit la largeur disponible ; les utilitaires
+     grid-cols-* l'emportent toujours (couche utilities). Les grilles de centrage (place-*), d'alignement (justify-*)
+     et en flux de colonnes (grid-flow-col) gardent leur comportement. */
+  .grid:not([class*="grid-flow-col"], [class*="justify-"], [class*="place-"]) { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Tiroir mobile en arabe : il est posé à droite (start-0) et entre donc par la droite. */

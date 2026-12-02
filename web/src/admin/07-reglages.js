@@ -49,7 +49,7 @@ function aParametres() {
         ${card(`${cardHeader(t("Annonce"), t("Bandeau affiché en haut du site et des espaces."))}
           <div class="mt-4 grid gap-1.5">
             <div class="flex items-baseline justify-between gap-3"><label for="set-announcement" class="text-small font-medium text-fg">${t("Texte de l'annonce")}</label><span data-live-out="count" dir="ltr" class="text-xs tabular-nums text-fg-subtle">${live.count}</span></div>
-            <textarea id="set-announcement" name="announcement" rows="3" maxlength="140" dir="auto" placeholder="${esc(t("Ex. Nouvelle campagne Ramadan disponible"))}" aria-describedby="set-announcement-desc" class="${textareaCls}">${esc(s.announcement)}</textarea>
+            <textarea id="set-announcement" name="announcement" rows="3" maxlength="140" placeholder="${esc(t("Ex. Nouvelle campagne Ramadan disponible"))}" aria-describedby="set-announcement-desc" class="${textareaCls}">${esc(s.announcement)}</textarea>
             <span id="set-announcement-desc" class="text-xs text-fg-subtle">${t("Laisser vide pour masquer le bandeau.")}</span>
           </div>
           <div class="mt-4 grid gap-1.5"><span class="text-small font-medium text-fg">${t("Aperçu")}</span><div data-live-out="preview">${live.preview}</div></div>`)}

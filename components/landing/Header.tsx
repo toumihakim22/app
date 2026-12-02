@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { LandingText } from "@/data/landing";
 import Logo from "./Logo";
 import ThemeToggle from "./ThemeToggle";
 
@@ -12,14 +13,23 @@ const MD = "h-10 rounded-control px-4 text-sm [&_svg]:size-4";
 const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle";
 const GHOST = "text-fg-muted hover:bg-muted hover:text-fg";
 
-const links = [
-  { href: "#comment-ca-marche", label: "Comment ça marche" },
-  { href: "#marques", label: "Pour qui" },
-  { href: "#faq", label: "FAQ" },
-];
+type Props = {
+  home: string;
+  nav: LandingText["nav"];
+  theme: LandingText["theme"];
+  logo: string;
+  // Sélecteurs de langue rendus par la page (composant serveur) : compact en haut, noms complets dans le menu mobile.
+  langSwitch: ReactNode;
+  langSwitchMobile: ReactNode;
+};
 
-export default function Header() {
+export default function Header({ home, nav, theme, logo, langSwitch, langSwitchMobile }: Props) {
   const [open, setOpen] = useState(false);
+  const links = [
+    { href: "#comment-ca-marche", label: nav.how },
+    { href: "#marques", label: nav.who },
+    { href: "#faq", label: nav.faq },
+  ];
 
   // Échap referme le menu mobile.
   useEffect(() => {
@@ -32,9 +42,9 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-surface/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Logo />
+        <Logo href={home} label={logo} />
 
-        <nav className="hidden items-center gap-8 lg:flex" aria-label="Navigation principale">
+        <nav className="hidden items-center gap-8 lg:flex" aria-label={nav.main}>
           {links.map((l) => (
             <a key={l.href} href={l.href} className={`rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg ${FOCUS}`}>
               {l.label}
@@ -43,21 +53,24 @@ export default function Header() {
         </nav>
 
         <div className="hidden items-center gap-2 lg:flex">
-          <ThemeToggle />
+          {langSwitch}
+          <ThemeToggle label={theme.label} title={theme.title} />
           <a href="/espace#/connexion" className={`${BTN} ${MD} ${GHOST}`}>
-            Se connecter
+            {nav.login}
           </a>
         </div>
 
         <div className="flex items-center gap-1 lg:hidden">
-          <ThemeToggle />
-          {/* Un seul <path> : la version hors ligne réécrit son attribut d (menu / croix). */}
+          <ThemeToggle label={theme.label} title={theme.title} />
+          {/* Un seul <path> : la version hors ligne réécrit son attribut d (menu / croix) et l'aria-label (data-label-*). */}
           <button
             type="button"
             className={`inline-grid size-10 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-muted hover:text-fg ${FOCUS}`}
             aria-expanded={open}
             aria-controls="menu-mobile"
-            aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
+            aria-label={open ? nav.close : nav.open}
+            data-label-open={nav.open}
+            data-label-close={nav.close}
             onClick={() => setOpen((v) => !v)}
           >
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -68,7 +81,7 @@ export default function Header() {
       </div>
 
       <div id="menu-mobile" className={`${open ? "" : "hidden "}border-t border-line bg-surface px-4 pb-5 pt-2 lg:hidden`}>
-        <nav className="flex flex-col" aria-label="Navigation mobile">
+        <nav className="flex flex-col" aria-label={nav.mobile}>
           {links.map((l) => (
             <a
               key={l.href}
@@ -80,9 +93,10 @@ export default function Header() {
             </a>
           ))}
         </nav>
-        <div className="mt-3 grid border-t border-line pt-4">
+        <div className="mt-3 grid gap-3 border-t border-line pt-4">
+          {langSwitchMobile}
           <a href="/espace#/connexion" onClick={() => setOpen(false)} className={`${BTN} ${LG} ${SECONDARY}`}>
-            Se connecter
+            {nav.login}
           </a>
         </div>
       </div>

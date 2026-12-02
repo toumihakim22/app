@@ -7,6 +7,8 @@ out
 next-env.d.ts
 web/dist/
 public/espace.html
+# Polices copiées depuis node_modules par web/build.mjs (app/theme.css).
+public/fonts/
 *.tsbuildinfo
 .data/
 # Sauvegardes de la base (npm run db:backup) : jamais dans le dépôt, même chiffrées.

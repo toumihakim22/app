@@ -9,6 +9,7 @@ function handleAgencyAction(action, el) {
     case "ag-clip-status": state.ag.clipStatus = el.dataset.value; return render();
     case "ag-clear": state.ag.q = ""; state.ag.status = "Toutes"; return render();
     case "ag-show-refused": state.ag.q = ""; state.ag.status = "Refusée"; return navigate("#/agence/campagnes");
+    case "ag-show-pending": state.ag.q = ""; state.ag.status = "En attente"; return navigate("#/agence/campagnes");
     case "ag-period": state.period = +el.dataset.value; return render();
     // Formulaires de campagne : toujours vierges à l'ouverture (draft: {}), le brouillon d'une autre ouverture n'est pas repris.
     case "ag-new": state.modal = { type: "ag-new", draft: {} }; state.drawer = false; return render();

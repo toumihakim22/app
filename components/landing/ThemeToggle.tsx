@@ -18,15 +18,16 @@ export function toggleTheme() {
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-export default function ThemeToggle() {
+// Libellés dans la langue de la page (data/landing.ts, theme).
+export default function ThemeToggle({ label, title }: { label: string; title: string }) {
   return (
     <button
       type="button"
       data-theme-toggle
       onClick={toggleTheme}
       className={`inline-grid size-10 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-muted hover:text-fg ${FOCUS} [&_svg]:size-5`}
-      aria-label="Changer de thème (clair ou sombre)"
-      title="Mode clair / sombre"
+      aria-label={label}
+      title={title}
     >
       {/* Lune en clair, soleil en sombre : seule exception autorisée aux variantes sombres (§1.2). */}
       <svg viewBox="0 0 24 24" className="dark:hidden" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

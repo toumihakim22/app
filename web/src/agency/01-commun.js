@@ -73,6 +73,15 @@ function agTotals(list) {
   const awaiting = kept.filter((c) => c.status === "En attente").reduce((s, c) => s + c.budget, 0);
   return { spent, left, engaged: spent + left, awaiting, count: kept.length };
 }
+// Campagnes en vérification que le crédit ne couvre pas. L'équipe les approuve une par une et chaque approbation débite
+// budget + commission du même crédit (services/campaigns.ts) : le manque se calcule sur leur total, pas campagne par
+// campagne (deux campagnes couvertes chacune peuvent ne pas l'être ensemble). Les recharges annoncées mais pas encore
+// confirmées ne comptent pas : elles ne sont pas encore du crédit.
+function agShortfall(list) {
+  const waiting = list.filter((c) => c.status === "En attente");
+  const cost = waiting.reduce((s, c) => s + withCommission(c.budget, c.commissionRate), 0);
+  return { waiting, cost, missing: Math.max(0, cost - me().credit) };
+}
 // Filtre de statut de « Mes campagnes » qui ne montre plus rien (campagne relancée, annulée ou supprimée) : « Toutes ».
 function agFixFilter() {
   if (state.ag.status !== "Toutes" && !myCampaigns().some((c) => c.status === state.ag.status)) state.ag.status = "Toutes";
@@ -105,7 +114,7 @@ const agPlatformIcons = (list) => {
 };
 // Motif du refus d'une campagne (carte) : encadré danger, tronqué à 3 lignes (la fiche le montre en entier).
 const agReasonBox = (c) => (c.reviewNote
-  ? `<div class="rounded-tile border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 line-clamp-3 break-words">${esc(c.reviewNote)}</p></div>`
+  ? `<div class="rounded-tile border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 line-clamp-3 break-words" dir="auto">${esc(c.reviewNote)}</p></div>`
   : "");
 // Montant d'une recharge : vert une fois le crédit reçu, neutre en attente, barré si refusée.
 const agRechargeAmount = (x) =>

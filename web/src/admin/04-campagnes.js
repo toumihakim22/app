@@ -15,7 +15,7 @@ function admCampSub(c, withOwner = true) {
   const who = !withOwner ? ""
     : o ? `${admUserLink(o, "font-medium text-fg-muted hover:text-fg")}${sep}`
     : `<span class="shrink-0">${c.ownerId ? t("Agence supprimée") : esc(BRAND)}</span>${sep}`;
-  const brand = !o || c.brand !== o.name ? `${esc(c.brand)} · ` : "";
+  const brand = !o || c.brand !== o.name ? `${bidi(c.brand)} · ` : "";
   return `${who}<span class="min-w-0 truncate">${brand}${esc(t(c.category))}</span>`;
 }
 
@@ -34,7 +34,8 @@ function admCampActions(c, size) {
 // Tableau des campagnes (page Campagnes, fiche d'une agence) : la vignette et le titre ouvrent la fiche d'examen.
 function admCampTable(list, { owner = true } = {}) {
   const thumb = (c) => `<button type="button" data-action="adm-camp" data-id="${c.id}" tabindex="-1" aria-hidden="true" class="shrink-0 rounded-tile">${coverThumb(c, "sm")}</button>`;
-  const title = (c, cls = "") => `<p class="flex min-w-0 items-center gap-1.5"><button type="button" data-action="adm-camp" data-id="${c.id}" class="${ADM_ROW_LINK} ${cls}" title="${esc(t("Examiner la campagne"))}"><span class="block truncate">${esc(c.title)}</span></button>${c.top ? admTopTag() : ""}</p>`;
+  // Tableau : titre sur une ligne ; liste (téléphone, tablette) : sur deux lignes.
+  const title = (c, cls = "", clamp = false) => `<p class="flex min-w-0 items-center gap-1.5"><button type="button" data-action="adm-camp" data-id="${c.id}" class="${ADM_ROW_LINK} ${cls}" title="${esc(t("Examiner la campagne"))}"><span class="${clamp ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate"}">${bidi(c.title)}</span></button>${c.top ? admTopTag() : ""}</p>`;
   const trs = list.map((c) => `<tr data-row="${c.id}" class="${TBL.tr}">
       <td class="${ADM_TD_MAIN}"><div class="flex min-w-0 items-center gap-3">${thumb(c)}<div class="min-w-0">${title(c)}<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${admCampSub(c, owner)}</p></div></div></td>
       <td class="${TBL.td}">${statusBadge(c.status)}</td>
@@ -45,7 +46,7 @@ function admCampTable(list, { owner = true } = {}) {
     </tr>`).join("");
   // Sous xl : une ligne par campagne (identité | budget), actions en boutons md dessous, alignées en bout de ligne dès sm.
   const lis = list.map((c) => `<li data-row="${c.id}" class="grid gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)] sm:items-center sm:gap-x-8 sm:px-5">
-      <div class="flex min-w-0 items-start gap-3">${thumb(c)}<div class="min-w-0 flex-1">${title(c, "text-sm")}<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${admCampSub(c, owner)}</p>
+      <div class="flex min-w-0 items-start gap-3">${thumb(c)}<div class="min-w-0 flex-1">${title(c, "text-sm", true)}<p class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-subtle">${admCampSub(c, owner)}</p>
         <p class="mt-1 text-xs tabular-nums text-fg-subtle">${rateShort(c.rate)} · ${plural(c.clippers, "clipper", "clippers")}</p></div>${statusBadge(c.status)}</div>
       <div class="min-w-0">${progress(c.spent, c.budget)}</div>
       <div class="grid grid-cols-2 gap-2 sm:col-span-2 sm:flex sm:justify-end [&>:only-child]:col-span-2">${admCampActions(c, "md")}</div>

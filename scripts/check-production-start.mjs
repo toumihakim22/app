@@ -61,7 +61,8 @@ const fail = (message, output) => {
   // 3. En-têtes de sécurité servis : toutes les réponses ; politique de contenu sur les pages seulement (pas sur /api).
   const problems = [];
   const expect = (label, ok) => ok || problems.push(label);
-  const pages = { "/": 200, "/espace": 200, "/page-introuvable": 404, "/api/health": 503 };
+  // Accueil en trois langues (/, /en, /ar) : chaque version porte les mêmes en-têtes.
+  const pages = { "/": 200, "/en": 200, "/ar": 200, "/espace": 200, "/page-introuvable": 404, "/api/health": 503 };
   const bodies = {};
   for (const [path, code] of Object.entries(pages)) {
     const res = await fetch(`http://127.0.0.1:${PORT}${path}`);
