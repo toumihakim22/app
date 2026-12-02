@@ -86,8 +86,6 @@ Object.assign(I18N.en, {
   "La même vidéo est indiquée deux fois": "The same video is entered twice",
   "Recharge minimum : 10 000 DA": "Minimum top-up: 10,000 DA",
   "Moyen de paiement inconnu": "Unknown payment method",
-  "Carte invalide": "Invalid card",
-  "Indiquez votre carte Visa ou Mastercard": "Enter your Visa or Mastercard card",
   // Paiement en ligne des recharges (Chargily Pay : lib/server/services/payments.ts, web/offline/payments.ts)
   "Carte Edahabia ou CIB : utilisez le paiement en ligne": "Edahabia or CIB card: use online payment",
   "Paiement en ligne : carte Edahabia ou CIB": "Online payment: Edahabia or CIB card",
