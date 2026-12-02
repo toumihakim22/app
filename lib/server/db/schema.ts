@@ -101,6 +101,18 @@ export const sessions = pgTable("sessions", {
   createdAt: createdAt(),
 }, (t) => [index("sessions_user_idx").on(t.userId)]);
 
+/**
+ * Appareils connus : navigateurs qui se sont déjà connectés à ce compte (cookie cb_device, lib/server/auth.ts). Empreinte
+ * SHA-256 du jeton, jamais le jeton. Un appareil connu n'est pas bloqué par les essais d'un tiers sur le même compte
+ * (limite loginEmail) ; il a sa propre limite (loginDevice).
+ */
+export const knownDevices = pgTable("known_devices", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [index("known_devices_user_idx").on(t.userId)]);
+
 /** ref : code de parrainage reçu avec l'inscription (vérifié à la création du compte, ignoré s'il n'est pas valable). */
 export type SignupPayload = { role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null };
 

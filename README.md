@@ -280,11 +280,12 @@ Le code des règles est dans `lib/server/rules.ts` et `lib/server/services/`.
 
 ## Limites de requêtes
 
-Les limites de requêtes sont gardées en base (table `rate_limits`, `lib/server/rate-limit.ts`) : elles valent pour toutes les instances du serveur et survivent à un redémarrage. Chaque requête de la fenêtre est comptée, réussie ou non ; au-delà du maximum, la route répond 429 « Trop de tentatives, réessayez dans quelques minutes » avec l'en-tête `Retry-After` (en secondes) jusqu'à la fin de la fenêtre. Le comptage est atomique (deux instances ne laissent jamais passer plus que le maximum). Adresses IP, emails et comptes n'y figurent qu'en empreinte SHA-256, et les fenêtres écoulées sont supprimées au fil de l'eau.
+Les limites de requêtes sont gardées en base (table `rate_limits`, `lib/server/rate-limit.ts`) : elles valent pour toutes les instances du serveur et survivent à un redémarrage. Chaque requête de la fenêtre est comptée, réussie ou non, sauf pour la connexion, où seuls les échecs comptent (un essai est compté avant la vérification du mot de passe, puis rendu s'il réussit) ; au-delà du maximum, la route répond 429 « Trop de tentatives, réessayez dans quelques minutes » avec l'en-tête `Retry-After` (en secondes) jusqu'à la fin de la fenêtre. Le comptage est atomique (deux instances ne laissent jamais passer plus que le maximum). Adresses IP, emails et comptes n'y figurent qu'en empreinte SHA-256, et les fenêtres écoulées sont supprimées au fil de l'eau.
 
 | Limite | Sujet | Maximum |
 |---|---|---|
 | Connexion | adresse IP et email ; email ; adresse IP | 10 par quart d'heure ; 30 par heure ; 100 par quart d'heure |
+| Connexion depuis un appareil déjà connecté à ce compte (cookie `cb_device`, gardé un an ; les autres appareils sont oubliés quand le mot de passe change ou est réinitialisé) : à la place de la limite par email, qu'un tiers peut épuiser depuis beaucoup d'adresses IP sans bloquer le titulaire | appareil | 10 par quart d'heure |
 | Codes email (inscription, mot de passe oublié) | boîte mail (« +étiquette » et points Gmail ignorés), que le compte existe ou non | 5 par heure |
 | Inscription ; code d'inscription ; mot de passe oublié ; nouveau mot de passe | adresse IP | 10 ; 20 ; 5 ; 10 par quart d'heure |
 | Connexion avec Google, Apple ou Discord | adresse IP | 30 par quart d'heure |
