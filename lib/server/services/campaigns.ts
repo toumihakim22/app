@@ -7,9 +7,11 @@ import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
 import { deleteMedia, storeImage } from "../media";
+import { fundingMove, refundMove } from "../ledger";
 import { endRefund, EXPECTED_COST_MISSING, fundingChangedText, fundingCost, sentence, topUpCost, validateCampaignNumbers } from "../rules";
 import { getSettings } from "../settings";
 import { GRADIENTS } from "../gradients";
+import { recordMoves } from "./ledger";
 
 export type CampaignInput = {
   title: string; brand?: string; category: string; rate: number; budget: number; minPayout: number; maxPayout: number;
@@ -174,6 +176,7 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
         const [owner] = await tx.select().from(schema.users).where(eq(schema.users.id, c.ownerId)).for("update");
         if (owner.credit < cost) throw badRequest(`Crédit de l'agence insuffisant : ${fmt(cost)} nécessaires (budget + ${c.commissionRate} % de commission), ${fmt(owner.credit)} disponibles`);
         await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, owner.id));
+        await recordMoves(tx, [fundingMove("financement", { id: c.id, ownerId: owner.id }, cost, user.id)]);
         patch.reserved = cost;
       }
     }
@@ -181,6 +184,7 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
       const refund = endRefund(c);
       if (refund > 0) {
         await tx.update(schema.users).set({ credit: sql`${schema.users.credit} + ${refund}` }).where(eq(schema.users.id, c.ownerId));
+        await recordMoves(tx, [refundMove({ id: c.id, ownerId: c.ownerId }, refund, user.id)]);
         patch.reserved = c.reserved - refund;
         await notify(tx, c.ownerId, "💰", `${fmt(refund)} non consommés sur « ${c.title} » ont été rendus à votre crédit.`, link.agencyBudget(c.id));
       }
@@ -217,6 +221,7 @@ export async function addBudget(user: User, id: string, amount: number) {
     if (owner.credit < cost) throw badRequest(`Crédit insuffisant : ${fmt(cost)} nécessaires (commission incluse)`);
     await tx.update(schema.users).set({ credit: owner.credit - cost }).where(eq(schema.users.id, user.id));
     await tx.update(schema.campaigns).set({ budget: c.budget + amount, reserved: c.reserved + cost }).where(eq(schema.campaigns.id, id));
+    await recordMoves(tx, [fundingMove("complement", { id: c.id, ownerId: user.id }, cost, user.id)]);
     await logActivity(tx, "💰", `${user.name} a ajouté ${fmt(amount)} au budget de « ${c.title} ».`);
   });
 }

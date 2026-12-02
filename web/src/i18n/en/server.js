@@ -485,3 +485,30 @@ I18N_RX.en.push(
   [/^connexion (\S+) \(retour du fournisseur\)$/, "sign-in with $1 (provider callback)"],
   [/^connexion (\S+)$/, "sign-in with $1"],
 );
+
+// Registre des mouvements d'argent (lib/server/ledger.ts, services/finance.ts, validation.ts : financeSchema,
+// ledgerEntrySchema) : notes de l'ouverture du registre, erreurs, notification d'une correction de crédit (agence) et
+// journal d'activité. Les noms ($1…) et les motifs saisis par l'équipe restent tels quels.
+Object.assign(I18N.en, {
+  "Repris à l'ouverture du registre": "Carried over when the ledger opened",
+  "Réserve de la campagne à l'ouverture du registre (financement, ajouts et remboursements antérieurs compris)": "Campaign reserve when the ledger opened (earlier funding, budget increases and refunds included)",
+  "Gain sans clip ni prime connus, repris à l'ouverture du registre": "Earnings with no known clip or prize, carried over when the ledger opened",
+  "Écart entre le crédit enregistré et les mouvements connus, repris à l'ouverture du registre": "Difference between the recorded credit and known movements, carried over when the ledger opened",
+  "La date ne peut pas être dans le futur": "The date cannot be in the future",
+  "Indiquez le motif": "Enter the reason",
+  "Indiquez le motif (3 caractères minimum)": "Enter the reason (3 characters minimum)",
+  "Type d'opération invalide": "Invalid transaction type",
+  "Type d'écriture invalide": "Invalid entry type",
+  "Sens de la correction invalide": "Invalid correction direction",
+  "Choisissez l'agence": "Choose the agency",
+  "Page invalide": "Invalid page",
+  "Date invalide (AAAA-MM-JJ)": "Invalid date (YYYY-MM-DD)",
+  "Mouvement du registre invalide": "Invalid ledger movement",
+  "Mouvement déjà enregistré au registre": "Movement already recorded in the ledger",
+});
+I18N_RX.en.push(
+  [/^Votre crédit a été corrigé de ([+-][\d\s]+ DA) par l'équipe \{brand\}\. Motif : ([\s\S]+)$/, "Your credit was corrected by $1 by the {brand} team. Reason: $2"],
+  [/^Crédit de (.+) corrigé de ([+-][\d\s]+ DA) par (.+)\. Motif : ([\s\S]+)$/, "$1's credit corrected by $2 by $3. Reason: $4"],
+  [/^Frais de prestataire de paiement de ([\d\s]+ DA) enregistrés par (.+)\. Motif : ([\s\S]+)$/, "Payment provider fee of $1 recorded by $2. Reason: $3"],
+  [/^Correction impossible : le crédit de l'agence \(([+-]?[\d\s]+ DA)\) deviendrait négatif$/, "Correction not possible: the agency's credit ($1) would become negative"],
+);

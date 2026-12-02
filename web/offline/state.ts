@@ -179,7 +179,7 @@ export function stateFor(db: Store, user: UserRow) {
  * classement et de parrainage versées (les gains référencés par weeklyAwards et referralRewards), gains versés sur les
  * campagnes de l'équipe (isTeamCampaign).
  */
-function accountingState(db: Store) {
+export function accountingState(db: Store) {
   const tally = (ids: (string | null)[]): Tally => {
     const paid = db.transactions.filter((t) => ids.includes(t.id) && t.status !== "Refusé");
     return { amount: paid.reduce((s, t) => s + t.amount, 0), count: paid.length };

@@ -141,6 +141,13 @@
       "when": 1796050054717,
       "tag": "0019_server_errors",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796136640056,
+      "tag": "0020_ledger",
+      "breakpoints": true
     }
   ]
 }

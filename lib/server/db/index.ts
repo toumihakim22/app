@@ -20,6 +20,9 @@ async function connect(): Promise<Db> {
   const client = new PGlite(process.env.PGLITE_DIR ?? ".data/pglite");
   const db = drizzle(client, { schema });
   await migrate(db, { migrationsFolder: "drizzle" });
+  // Registre des mouvements d'argent : ouvert une fois après sa migration (mouvements antérieurs repris), comme db:migrate.
+  const { openLedgerOnce } = await import("../services/ledger");
+  await openLedgerOnce(db as unknown as Db);
   return db as unknown as Db;
 }
 

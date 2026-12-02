@@ -499,3 +499,30 @@ I18N_RX.ar.push(
   [/^connexion (\S+) \(retour du fournisseur\)$/, "تسجيل الدخول عبر $1 (العودة من المزوّد)"],
   [/^connexion (\S+)$/, "تسجيل الدخول عبر $1"],
 );
+
+// Registre des mouvements d'argent (lib/server/ledger.ts, services/finance.ts, validation.ts : financeSchema,
+// ledgerEntrySchema) : notes de l'ouverture du registre, erreurs, notification d'une correction de crédit (agence) et
+// journal d'activité. Les noms ($1…) et les motifs saisis par l'équipe restent tels quels.
+Object.assign(I18N.ar, {
+  "Repris à l'ouverture du registre": "مُرحّل عند افتتاح السجل",
+  "Réserve de la campagne à l'ouverture du registre (financement, ajouts et remboursements antérieurs compris)": "احتياطي الحملة عند افتتاح السجل (بما فيه التمويل والزيادات والاستردادات السابقة)",
+  "Gain sans clip ni prime connus, repris à l'ouverture du registre": "ربح دون مقطع أو مكافأة معروفة، مُرحّل عند افتتاح السجل",
+  "Écart entre le crédit enregistré et les mouvements connus, repris à l'ouverture du registre": "فارق بين الرصيد المسجّل والحركات المعروفة، مُرحّل عند افتتاح السجل",
+  "La date ne peut pas être dans le futur": "لا يمكن أن يكون التاريخ في المستقبل",
+  "Indiquez le motif": "اذكر السبب",
+  "Indiquez le motif (3 caractères minimum)": "اذكر السبب (3 أحرف على الأقل)",
+  "Type d'opération invalide": "نوع العملية غير صالح",
+  "Type d'écriture invalide": "نوع القيد غير صالح",
+  "Sens de la correction invalide": "اتجاه التصحيح غير صالح",
+  "Choisissez l'agence": "اختر الوكالة",
+  "Page invalide": "صفحة غير صالحة",
+  "Date invalide (AAAA-MM-JJ)": "تاريخ غير صالح (YYYY-MM-DD)",
+  "Mouvement du registre invalide": "حركة سجل غير صالحة",
+  "Mouvement déjà enregistré au registre": "الحركة مسجّلة في السجل مسبقًا",
+});
+I18N_RX.ar.push(
+  [/^Votre crédit a été corrigé de ([+-][\d\s]+ DA) par l'équipe \{brand\}\. Motif : ([\s\S]+)$/, "صحّح فريق {brand} رصيدك بمقدار $1. السبب: $2"],
+  [/^Crédit de (.+) corrigé de ([+-][\d\s]+ DA) par (.+)\. Motif : ([\s\S]+)$/, "صحّح $3 رصيد $1 بمقدار $2. السبب: $4"],
+  [/^Frais de prestataire de paiement de ([\d\s]+ DA) enregistrés par (.+)\. Motif : ([\s\S]+)$/, "سجّل $2 رسوم مزوّد دفع بقيمة $1. السبب: $3"],
+  [/^Correction impossible : le crédit de l'agence \(([+-]?[\d\s]+ DA)\) deviendrait négatif$/, "التصحيح غير ممكن: سيصبح رصيد الوكالة ($1) سالبًا"],
+);

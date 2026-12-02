@@ -1,9 +1,10 @@
 // Classement hebdomadaire des clippers, version autonome : la copie de lib/server/services/leaderboard.ts (mêmes règles,
 // mêmes textes, mêmes effets). Sans tâche planifiée, les semaines terminées sont clôturées par GET /api/state (runDueJobs,
 // tracking.ts) et à chaque relevé des vues.
+import { bonusMove } from "../../lib/server/ledger";
 import { link } from "../../lib/server/links";
 import { firstViewsOf, ownershipPayable, PRIZE_RANKS, prizeLabel, prizeNotice, weekBounds, weekClosedText, weekGains, weekKey, weekNumber, weeklyRanking, weeksToClose, weekStart } from "../../lib/server/rules";
-import { badRequest, getSettings, insertTransaction, logActivity, newId, newRef, notify, type Store, type UserRow, type WeeklyAwardRow } from "./db";
+import { badRequest, getSettings, insertTransaction, logActivity, newId, newRef, notify, recordMoves, type Store, type UserRow, type WeeklyAwardRow } from "./db";
 import type { Ctx } from "./services";
 
 /** Mêmes noms que le serveur. */
@@ -48,6 +49,7 @@ export function closeWeek({ db }: Ctx, week: string, now = Date.now()) {
         id: transactionId, ref: newRef(), userId: r.userId, type: "gain", label: prizeLabel(week, r.rank), amount: r.prize, status: "Validé",
         availableAt: now + settings.holdDays * 86_400_000, publicationId: null, createdAt: now,
       });
+      recordMoves(db, [{ ...bonusMove("prime", { id: transactionId, userId: r.userId, amount: r.prize }), occurredAt: now }]);
       notify(db, r.userId, "🏆", prizeNotice(week, r.rank, r.prize), link.clipperTx(transactionId));
       winners++;
       paid += r.prize;

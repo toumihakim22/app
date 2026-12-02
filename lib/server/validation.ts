@@ -4,6 +4,7 @@ import { z } from "zod";
 import fr from "zod/v4/locales/fr.js";
 import { PLATFORMS } from "./gradients";
 import { CAP_SCOPES, normalizeReferralCode } from "./rules";
+import { LEDGER_GROUP_NAMES, MANUAL_NOTE_MIN } from "./ledger";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -209,6 +210,30 @@ export const exportSchema = z.object({
   from: exportDay("Date de début"),
   to: exportDay("Date de fin"),
 }).refine((f) => !f.from || !f.to || f.from <= f.to, { message: "La date de début doit précéder la date de fin" });
+/**
+ * Filtres du tableau de bord financier (paramètres de GET /api/admin/finance et de son export) : période (jours
+ * « AAAA-MM-JJ », inclus), groupe de mouvements (LEDGER_GROUPS de lib/server/ledger.ts) et page du détail des opérations.
+ * Un paramètre vide compte comme absent.
+ */
+export const financeSchema = z.object({
+  from: exportDay("Date de début"),
+  to: exportDay("Date de fin"),
+  group: exportOptional(z.enum(LEDGER_GROUP_NAMES, { error: "Type d'opération invalide" })),
+  page: exportOptional(z.coerce.number({ error: "Page invalide" }).int("Page invalide").min(0, "Page invalide").max(100_000, "Page invalide")),
+}).refine((f) => !f.from || !f.to || f.from <= f.to, { message: "La date de début doit précéder la date de fin" });
+/**
+ * Écriture de l'équipe au registre (POST /api/admin/finance/entries) : correction du crédit d'une agence (ajout ou retrait)
+ * ou frais d'un prestataire de paiement (date facultative, aujourd'hui par défaut), toujours avec un montant et un motif.
+ */
+const ledgerNote = z.string({ error: "Indiquez le motif" }).trim().min(MANUAL_NOTE_MIN, `Indiquez le motif (${MANUAL_NOTE_MIN} caractères minimum)`).max(300, "Motif trop long (300 caractères maximum)");
+const ledgerAmount = money("Montant").pipe(z.number().min(1, "Montant invalide"));
+export const ledgerEntrySchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("correction"), agencyId: z.string({ error: "Choisissez l'agence" }).trim().min(1, "Choisissez l'agence").max(64, "Agence introuvable"),
+    direction: z.enum(["credit", "debit"], { error: "Sens de la correction invalide" }), amount: ledgerAmount, note: ledgerNote,
+  }),
+  z.object({ kind: z.literal("frais_prestataire"), amount: ledgerAmount, note: ledgerNote, date: exportDay("Date") }),
+], { error: "Type d'écriture invalide" });
 export const userStatusSchema = z.object({ status: z.enum(["Actif", "Suspendu"]) });
 /** Badge de vérification : demande d'une agence (message facultatif pour l'équipe), puis décision de l'admin. */
 export const verificationRequestSchema = z.object({ message: z.string().trim().max(300, "Message trop long (300 caractères maximum)").optional() });

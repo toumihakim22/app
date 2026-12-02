@@ -10,7 +10,9 @@ import {
   withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../rules";
 import { getSettings } from "../settings";
+import { rechargeMove, withdrawalMoves } from "../ledger";
 import { issueDocument } from "./documents";
+import { recordMoves } from "./ledger";
 import { balances } from "./money";
 import { rewardReferral } from "./referrals";
 
@@ -68,13 +70,15 @@ type Transaction = typeof schema.transactions.$inferSelect;
 
 /**
  * Validation d'une recharge, dans la transaction de l'appelant (ligne déjà verrouillée, encore « En cours ») : seul endroit
- * où une recharge devient « Validé » et où le crédit de l'agence augmente, que la confirmation vienne de l'équipe
- * (reviewTransaction) ou de Chargily Pay (settleOnlinePayment, services/payments.ts). La facture de la recharge est créée
- * ici (services/documents.ts). Les notifications restent à l'appelant.
+ * où une recharge devient « Validé » et où le crédit de l'agence augmente, avec son mouvement au registre (recharge), que la
+ * confirmation vienne de l'équipe (reviewTransaction, actorId : le membre de l'équipe) ou de Chargily Pay
+ * (settleOnlinePayment, services/payments.ts ; actorId null). La facture de la recharge est créée ici
+ * (services/documents.ts). Les notifications restent à l'appelant.
  */
-export async function validateRecharge(tx: Tx, t: Transaction) {
+export async function validateRecharge(tx: Tx, t: Transaction, actorId: string | null) {
   await tx.update(schema.transactions).set({ status: "Validé" }).where(eq(schema.transactions.id, t.id));
   await tx.update(schema.users).set({ credit: sql`${schema.users.credit} + ${t.amount}` }).where(eq(schema.users.id, t.userId));
+  await recordMoves(tx, [rechargeMove(t, actorId)]);
   await issueDocument(tx, t);
 }
 
@@ -115,11 +119,13 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
         if (hasWithdrawalRisk(risk)) riskAccepted = withdrawalRiskAcceptedText(amount, u?.name ?? "", withdrawalRiskDetail(risk), admin.name);
       }
     }
-    if (t.type === "recharge" && approve) await validateRecharge(tx, t);
+    if (t.type === "recharge" && approve) await validateRecharge(tx, t, admin.id);
     else {
       await tx.update(schema.transactions).set({ status: approve ? "Validé" : "Refusé" }).where(eq(schema.transactions.id, id));
-      // Retrait versé : son reçu, puis la prime du parrain s'il s'agit du premier retrait d'un filleul (services/referrals.ts).
+      // Retrait versé : ses mouvements au registre (montant versé, frais), son reçu, puis la prime du parrain s'il s'agit du
+      // premier retrait d'un filleul (services/referrals.ts). Refusé : aucun mouvement, le montant reste dans ses gains.
       if (approve) {
+        await recordMoves(tx, withdrawalMoves(t, admin.id));
         await issueDocument(tx, t);
         await rewardReferral(tx, t, settings);
       }

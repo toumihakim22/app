@@ -24,7 +24,7 @@ export function settleOnlinePayment({ db }: Ctx, txId: string, paid: boolean): b
   if (t.status !== "En cours") return false;
   const name = db.users.find((u) => u.id === t.userId)?.name ?? "", amount = fmt(t.amount);
   if (paid) {
-    validateRecharge(db, t);
+    validateRecharge(db, t, null);
     // Même phrase qu'une confirmation par l'équipe : l'agence voit sa recharge validée.
     notify(db, t.userId, "✅", `Votre recharge de ${amount} a été validée.`, link.userTx(t.type, t.id));
     notifyRole(db, "admin", "💳", `${name} a payé en ligne une recharge de ${amount} par ${t.method} (réf. ${t.ref}).`, link.adminPayment(t.id));

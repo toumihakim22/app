@@ -1,10 +1,12 @@
-// Espace Admin (13/13) : actions des boutons et envoi des formulaires.
+// Espace Admin (13/14) : actions des boutons et envoi des formulaires.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Actions ----------
 // Messages de confirmation (toasts) : texte brut traduit, échappé par toast() ; les paramètres ne sont donc pas échappés.
 
 function handleAdminAction(action, el) {
+  // Finances (14-finances.js).
+  if (action.startsWith("adm-fin-")) return admFinanceAction(action, el);
   const id = el.dataset.id, v = el.dataset.value;
   switch (action) {
     case "adm-user-status": state.adm.userStatus = v; return render();
@@ -142,6 +144,7 @@ function admLimitError(label, min, max, decimal) {
 }
 
 function handleAdminSubmit(form, data) {
+  if (form.startsWith("adm-fin-")) return admFinanceSubmit(form, data);
   const m = state.modal;
   // Réponse de l'équipe dans la conversation ouverte (Messages).
   if (form === "adm-msg") {
