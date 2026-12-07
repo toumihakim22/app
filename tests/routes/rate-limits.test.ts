@@ -1,8 +1,10 @@
 // Limites de requêtes (lib/server/rate-limit.ts, table rate_limits) : partagées par les instances du serveur et gardées
 // en base, comptées de façon atomique, refusées avec 429 et Retry-After ; chaque route concernée compte la bonne limite
 // pour le bon sujet (adresse IP, compte, boîte mail) ; sujets gardés en empreinte seulement ; fenêtres écoulées oubliées.
+// Connexion : seuls les échecs comptent, et un appareil déjà connecté au compte n'est pas bloqué par les essais d'un tiers.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -11,7 +13,7 @@ import { getDb, schema } from "../../lib/server/db";
 import { CODE_JUST_SENT, LIMITS, TOO_MANY, purgeExpiredRateLimits, rateLimit, rateLimitKey, type LimitName } from "../../lib/server/rate-limit";
 import { mailboxKey } from "../../lib/server/rules";
 import { PASSWORD, admin, fails, ok, signup, type Actor } from "./actors";
-import { ROOT, client, warmPool, withTestDb, type ApiResult } from "./harness";
+import { ROOT, client, warmPool, withTestDb, type ApiResult, type Client } from "./harness";
 
 withTestDb("cb-routes-rate-limits-");
 
@@ -33,6 +35,18 @@ async function exhaust(name: LimitName, subject: string, secondsLeft = Math.min(
 const clear = async (name: LimitName) => (await getDb()).delete(R).where(like(R.key, `${name}:%`));
 
 const rowOf = async (name: LimitName, subject: string) => (await (await getDb()).select().from(R).where(eq(R.key, rateLimitKey(name, subject))))[0];
+
+/** Limite `name` du sujet remise à zéro (fin de l'attaque simulée par exhaust). */
+const forget = async (name: LimitName, subject: string) => (await getDb()).delete(R).where(eq(R.key, rateLimitKey(name, subject)));
+
+/** Empreinte du jeton d'appareil connu de ce client (cookie cb_device posé par une connexion réussie) : sujet de loginDevice. */
+function deviceOf(c: Client) {
+  const token = c.jar.get("cb_device");
+  assert.ok(token, "cookie cb_device posé par la connexion");
+  return createHash("sha256").update(token).digest("hex");
+}
+
+const loginAs = (c: Client, email: string, password = PASSWORD) => c("POST", "/api/auth/login", { email, password });
 
 /** Refus d'une limite : 429, message traduit par l'interface, Retry-After en secondes (au plus la fenêtre). */
 function limited(r: ApiResult, name: LimitName) {
@@ -60,6 +74,81 @@ test("connexion : 10 essais par adresse IP et email (majuscules comprises), puis
     assert.match(key, /^[A-Za-z]+:[A-Za-z0-9_-]{43}$/);
     assert.ok(!key.includes(ip) && !key.toLowerCase().includes(user.email.split("@")[0]), key);
   }
+});
+
+test("connexion : seuls les échecs comptent, une connexion réussie est rendue à chacune de ses limites", async () => {
+  const user = await signup("clipper"), ip = freshIp(), c = client({ ip });
+  // 15 connexions réussies de suite depuis le même appareil et la même adresse IP : aucune refusée (limite : 10 essais).
+  for (let i = 0; i < 15; i++) ok(await loginAs(c, user.email), `connexion ${i + 1}`);
+  const subjects = [["loginIp", ip], ["login", `${ip} ${user.email}`], ["loginEmail", user.email], ["loginDevice", deviceOf(c)]] as const;
+  for (const [name, subject] of subjects) assert.equal((await rowOf(name, subject))?.count, 0, name);
+  // Les échecs restent comptés : 3 échecs puis une réussite laissent 3 essais.
+  for (let i = 0; i < 3; i++) fails(await loginAs(c, user.email, "Mauvais2026"), 400, "Email ou mot de passe incorrect");
+  ok(await loginAs(c, user.email), "connexion après 3 échecs");
+  assert.equal((await rowOf("login", `${ip} ${user.email}`)).count, 3);
+  // 7 échecs de plus (10 en tout) : le bon mot de passe est refusé, car l'essai est compté avant d'être vérifié.
+  for (let i = 0; i < 7; i++) fails(await loginAs(c, user.email, "Mauvais2026"), 400);
+  limited(await loginAs(c, user.email), "login");
+});
+
+test("appareil connu : un tiers qui épuise la limite par email ne bloque pas le titulaire sur un appareil où il s'est déjà connecté", async () => {
+  const user = await signup("clipper"), ip = freshIp(), known = client({ ip });
+  ok(await loginAs(known, user.email), "première connexion : l'appareil devient connu");
+  ok(await known("POST", "/api/auth/logout"), "déconnexion (l'appareil reste connu)");
+  // Un tiers essaie des mots de passe sur ce compte depuis beaucoup d'adresses IP : la limite par email est atteinte.
+  await exhaust("loginEmail", user.email);
+  // Nouvel appareil : refusé, même avec le bon mot de passe.
+  limited(await loginAs(client({ ip: freshIp() }), user.email), "loginEmail");
+  // Appareil où le titulaire s'est déjà connecté : accepté, compté sur sa propre limite.
+  ok(await loginAs(known, user.email), "connexion depuis l'appareil connu");
+  await exhaust("loginDevice", deviceOf(known));
+  limited(await loginAs(known, user.email), "loginDevice");
+  // Les autres limites restent : trop d'essais sur ce compte depuis cette adresse IP.
+  await forget("loginDevice", deviceOf(known));
+  await exhaust("login", `${ip} ${user.email}`);
+  limited(await loginAs(known, user.email), "login");
+});
+
+test("appareil connu : propre au compte, oublié après un an sans connexion, et quand le mot de passe change ou est réinitialisé", async () => {
+  const a = await signup("clipper"), b = await signup("clipper");
+  /** Connexion à `email` depuis `c` pendant qu'un tiers bloque la limite par email : acceptée seulement si l'appareil est connu. */
+  async function whileAttacked(c: Client, email: string, password = PASSWORD) {
+    await exhaust("loginEmail", email);
+    const r = await loginAs(c, email, password);
+    await forget("loginEmail", email);
+    return r;
+  }
+  // Navigateur partagé : connu du compte qui s'y est connecté, pas d'un autre ; la connexion d'un autre compte le remplace.
+  const shared = client({ ip: freshIp() });
+  ok(await loginAs(shared, a.email), "connexion à A");
+  limited(await whileAttacked(shared, b.email), "loginEmail");
+  ok(await whileAttacked(shared, a.email), "A depuis son appareil");
+  ok(await loginAs(shared, b.email), "connexion à B sur le même navigateur");
+  ok(await whileAttacked(shared, b.email), "B depuis son appareil");
+  limited(await whileAttacked(shared, a.email), "loginEmail");
+  // Un an sans connexion depuis cet appareil : redevenu inconnu.
+  const old = client({ ip: freshIp() });
+  ok(await loginAs(old, a.email), "connexion il y a plus d'un an");
+  const D = schema.knownDevices;
+  await (await getDb()).update(D).set({ lastUsedAt: new Date(Date.now() - 366 * 86_400_000) }).where(eq(D.id, deviceOf(old)));
+  limited(await whileAttacked(old, a.email), "loginEmail");
+  // Mot de passe changé depuis un appareil : les autres appareils du compte redeviennent inconnus, pas celui-ci.
+  const phone = client({ ip: freshIp() }), laptop = client({ ip: freshIp() }), next = "Nouveau2026pass";
+  ok(await loginAs(phone, a.email), "connexion du téléphone");
+  ok(await loginAs(laptop, a.email), "connexion de l'ordinateur");
+  ok(await laptop("POST", "/api/auth/password", { current: PASSWORD, next }), "mot de passe changé depuis l'ordinateur");
+  limited(await whileAttacked(phone, a.email, next), "loginEmail");
+  ok(await whileAttacked(laptop, a.email, next), "l'ordinateur reste connu");
+  // Mot de passe oublié puis réinitialisé depuis un nouvel appareil : seul celui-ci est connu ensuite.
+  const fresh = client({ ip: freshIp() });
+  await clear("codeResend"); // la minute d'attente depuis le code de l'inscription
+  const { devCode } = ok(await fresh("POST", "/api/auth/forgot", { email: a.email }), "code demandé").data;
+  ok(await fresh("POST", "/api/auth/reset", { email: a.email, code: devCode, password: PASSWORD }), "mot de passe réinitialisé");
+  limited(await whileAttacked(laptop, a.email), "loginEmail");
+  ok(await whileAttacked(fresh, a.email), "l'appareil de la réinitialisation est connu");
+  // Aucun jeton en clair en base : seulement son empreinte.
+  const ids = (await (await getDb()).select({ id: D.id }).from(D)).map((x) => x.id);
+  for (const c of [shared, fresh]) assert.ok(!ids.includes(c.jar.get("cb_device")!) && ids.includes(deviceOf(c)));
 });
 
 test("chaque route compte sa limite pour son sujet : adresse IP, compte ou boîte mail", async () => {

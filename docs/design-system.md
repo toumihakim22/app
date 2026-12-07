@@ -1957,7 +1957,7 @@ Résultats de `validate_palette.js` :
 - Profil de l'agence : logo (`imageField({ name: "avatar", shape: "avatar" })`) et photo de couverture (`shape: "cover"`, bandeau 3:1) ; demande du badge de vérification (`ag-verify`, message facultatif) et son état (en cours d'examen, refusée avec le motif, vérifiée avec `verifiedBadge`).
 - Formulaire de campagne `campaignForm(formName, submitLabel, note, c)` : 18 catégories + « Autre » qui révèle « Précisez la catégorie » ; photo de la campagne (`shape: "campaign"`) ; plateformes en tuiles à case visible (TikTok, Instagram, YouTube, Facebook) sous une case « Toutes les plateformes » ; « Recharger le crédit » ouvre la recharge **empilée** (`openStacked`), le formulaire revient avec sa saisie.
 - Campagne en attente : « Modifier » (`ag-edit`) et « Annuler la campagne » (`ag-cancel`) ; campagne refusée : motif (`reviewNote`), « Modifier et relancer » (`ag-edit`) et « Supprimer » (`ag-delete`).
-- Recharge : méthode « carte Visa / Mastercard » ; champs de carte `data-nodraft` avec `autocomplete="cc-number|cc-exp|cc-csc|cc-name"` (jamais gardés dans un brouillon).
+- Recharge : virement bancaire, carte Edahabia ou carte CIB (paiement en ligne). La méthode « carte Visa / Mastercard » et ses champs de carte sont retirés (audit final, C2) : aucun numéro de carte n'est saisi sur les pages du site.
 
 **Aperçu (`gApercu`)**
 - `pageHeader` « Bonjour Nassim » + « Tassili Sport », action `lg:hidden` « Nouvelle campagne ».

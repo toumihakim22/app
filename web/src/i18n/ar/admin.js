@@ -272,7 +272,7 @@ Object.assign(I18N.ar, {
   "Type de paiement": "نوع الدفع",
   "Approuvez après avoir effectué le virement vers le compte indiqué.": "وافق بعد إجراء التحويل إلى الحساب المحدد.",
   "{count} · {amount} à virer": "{count} · {amount} للتحويل",
-  "Confirmez à réception du paiement (virement, carte Visa ou Mastercard) : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily.": "أكّد عند استلام الدفع (تحويل بنكي، أو بطاقة Visa أو Mastercard): يُضاف المبلغ حينها إلى رصيد الوكالة. أما الدفع الإلكتروني ببطاقة Edahabia أو CIB فتؤكده Chargily تلقائيًا.",
+  "Confirmez à réception du virement : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily.": "أكّد عند استلام التحويل البنكي: يُضاف المبلغ حينها إلى رصيد الوكالة. أما الدفع الإلكتروني ببطاقة Edahabia أو CIB فتؤكده Chargily تلقائيًا.",
   "{count} · {amount} annoncés": "{count} · {amount} مصرّح بها",
   "Aucune demande de retrait": "لا توجد طلبات سحب",
   "Les demandes des clippers apparaîtront ici.": "ستظهر هنا طلبات صنّاع المقاطع.",

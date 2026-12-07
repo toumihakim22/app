@@ -47,6 +47,8 @@ const agPayOutcome = (x) => (x.status === "Validé"
   ? toast(t("Paiement confirmé : {amount} ajoutés à votre crédit", { amount: da(x.amount) }))
   : toast(t("Paiement annulé ou refusé : la recharge n'a pas été créditée"), "danger"));
 
+// Marque de la carte (Edahabia, CIB) sur la page de paiement.
+const agBrandMark = (b) => `<span class="inline-flex h-5 items-center rounded-[4px] border border-line-strong bg-surface px-1.5 text-[10px] font-bold uppercase tracking-wider text-fg">${b}</span>`;
 // Page de paiement simulée (mode simulé) : rôle de la page de Chargily Pay, l'agence choisit l'issue du paiement.
 function gPaiement() {
   const id = state.route.item || "", x = myTx().find((y) => y.id === id && y.type === "recharge" && agOnline(y));
@@ -152,5 +154,5 @@ function gBudget() {
     ${sectionHeader(t("Par campagne"))}
     ${perCampaign}
     ${recharges.length ? `${sectionHeader(t("Recharges"))}${history}
-      <p class="mt-3 text-xs text-fg-subtle">${t("Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement ou carte Visa / Mastercard : dès que l'équipe {brand} confirme la réception de votre paiement.")}</p>` : ""}`;
+      <p class="mt-3 text-xs text-fg-subtle">${t("Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement bancaire : dès que l'équipe {brand} confirme la réception de votre paiement.")}</p>` : ""}`;
 }

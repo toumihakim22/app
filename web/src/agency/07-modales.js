@@ -24,31 +24,29 @@ LIVE.budget = (d) => {
 };
 
 // Recharger le crédit : rien n'est débité ici. Edahabia, CIB : paiement en ligne sur la page de Chargily Pay (page simulée
-// sans clé), crédit ajouté dès le paiement confirmé ; virement, Visa / Mastercard : à la confirmation de l'équipe.
+// sans clé), crédit ajouté dès le paiement confirmé ; virement : à la confirmation de l'équipe.
 LIVE.recharge = (d) => {
-  const a = agNum(d.amount), u = me(), brand = agCardBrand(agDigits(d.cardNumber)), online = AG_ONLINE.includes(d.method);
+  const a = agNum(d.amount), u = me(), online = AG_ONLINE.includes(d.method);
   const hint = (ic, html) => `<p class="mt-3 flex items-start gap-2 text-small text-fg-muted">${icon(ic, "mt-0.5 size-4 shrink-0 text-fg-subtle")}<span>${html}</span></p>`;
   return {
     "": summary([[t("Crédit actuel"), money(u.credit)], [t("Recharge demandée"), money(a)], [online ? t("Crédit après paiement") : t("Crédit après confirmation"), money(u.credit + a), true]]),
     btn: online ? (a ? `${icon("lock")}${t("Payer {amount} en ligne", { amount: da(a) })}` : `${icon("lock")}${t("Payer en ligne")}`)
       : a ? t("Demander {amount}", { amount: da(a) }) : t("Envoyer la demande de recharge"),
     presets: agPresets(AG_RECHARGES.map((v) => [v, da(v)]), a),
-    brand: brand ? agBrandMark(brand) : "",
     note: online
       ? `${hint("lock", t("Vous saisissez votre carte sur la page de paiement sécurisée de Chargily Pay ; le crédit est ajouté dès que le paiement est confirmé."))}${(db.payments || {}).simulated
         ? `<div class="mt-3">${alertBox("warning", `<strong class="font-semibold">${t("Mode simulé")}</strong> · ${t("Aucune carte n'est débitée : vous choisissez l'issue du paiement sur la page suivante.")}`)}</div>` : ""}`
-      : d.method === AG_CARD ? "" : hint("info", t("Après l'envoi, vous recevez une référence à indiquer dans votre paiement.")),
+      : hint("info", t("Après l'envoi, vous recevez une référence à indiquer dans votre paiement.")),
   };
 };
 
 // Moyens de recharge : [valeur envoyée à l'API (français), libellé, icône, précision] ; libellé et précision sont
-// traduits à l'affichage (t). Edahabia et CIB se paient en ligne (Chargily Pay, AG_ONLINE) ; virement et carte
-// Visa / Mastercard sont confirmés à la main par l'équipe.
+// traduits à l'affichage (t). Edahabia et CIB se paient en ligne (Chargily Pay, AG_ONLINE) ; le virement est confirmé à
+// la main par l'équipe. La carte Visa / Mastercard n'est plus proposée (AG_CARD, 01-commun.js).
 const AG_METHODS = [
   ["virement bancaire", "Virement bancaire", "bank", "Indiquez la référence reçue dans le libellé du virement."],
   ["carte Edahabia", "Carte Edahabia", "wallet", "Carte Algérie Poste, paiement en ligne."],
   ["carte CIB", "Carte CIB", "wallet", "Carte bancaire interbancaire, paiement en ligne."],
-  [AG_CARD, "Carte Visa / Mastercard", "card", "Carte bancaire internationale."],
 ];
 const AG_ONLINE = ["carte Edahabia", "carte CIB"];
 
@@ -170,26 +168,16 @@ function agencyModal() {
   if (m.type === "ag-credit") {
     const init = LIVE.recharge({ amount: fmt(250000), method: AG_METHODS[0][0] });
     return modalShell({
-      title: t("Recharger le crédit"), description: t("Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement ou carte Visa / Mastercard : crédit ajouté à la confirmation de l'équipe {brand}."), form: "ag-credit", live: "recharge",
-      body: `<div class="group/pay grid gap-5">
+      title: t("Recharger le crédit"), description: t("Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement bancaire : crédit ajouté à la confirmation de l'équipe {brand}."), form: "ag-credit", live: "recharge",
+      body: `<div class="grid gap-5">
           <div class="grid gap-3">
             ${field(t("Montant"), unitInput(`name="amount" value="${fmt(250000)}" autocomplete="off" autofocus`, t("DA"), { lg: true }), t("Minimum {amount}.", { amount: da(10000) }))}
             ${agPresetRow(init.presets)}
           </div>
           <fieldset class="grid gap-2"><legend class="mb-1.5 text-small font-medium text-fg">${t("Moyen de paiement")}</legend>
-            <div class="grid gap-2 sm:grid-cols-2">${AG_METHODS.map(([v, l, ic, d], i) => `<label class="${CHOICE}"><input type="radio" name="method" value="${esc(v)}" ${i === 0 ? "checked" : ""}${v === AG_CARD ? " data-card-method" : ""} class="${RADIO}"/>
+            <div class="grid gap-2 sm:grid-cols-2">${AG_METHODS.map(([v, l, ic, d], i) => `<label class="${CHOICE}"><input type="radio" name="method" value="${esc(v)}" ${i === 0 ? "checked" : ""} class="${RADIO}"/>
               <span class="min-w-0 flex-1"><span class="block text-sm font-medium text-fg">${t(l)}</span><span class="block text-xs text-fg-subtle">${t(d)}</span></span>${icon(ic, "mt-0.5 size-4 shrink-0 text-fg-subtle")}</label>`).join("")}</div>
           </fieldset>
-          <div class="hidden gap-4 rounded-tile border border-line p-4 group-has-[[data-card-method]:checked]/pay:grid" data-nodraft>
-            <div class="flex flex-wrap items-center justify-between gap-2"><p class="text-small font-medium text-fg">${t("Carte bancaire")}</p><span class="flex gap-1.5" aria-hidden="true">${agBrandMark("Visa")}${agBrandMark("Mastercard")}</span></div>
-            ${field(t("Titulaire de la carte"), `<input name="cardName" maxlength="60" autocomplete="cc-name" autocapitalize="characters" spellcheck="false" placeholder="${t("Nom inscrit sur la carte")}" class="${inputCls}"/>`)}
-            ${field(t("Numéro de carte"), `<span class="relative block" dir="ltr"><input name="cardNumber" inputmode="numeric" autocomplete="cc-number" maxlength="23" spellcheck="false" placeholder="1234 5678 9012 3456" data-card-number class="${inputCls} pe-28 tabular-nums"/><span data-live-out="brand" class="pointer-events-none absolute inset-y-0 end-3 flex items-center" aria-hidden="true">${init.brand}</span></span>`)}
-            <div class="grid grid-cols-2 gap-4">
-              ${field(t("Expiration"), `<input name="cardExp" inputmode="numeric" autocomplete="cc-exp" maxlength="5" spellcheck="false" placeholder="${t("MM/AA")}" dir="ltr" data-card-exp class="${inputCls} tabular-nums"/>`)}
-              ${field(t("Code de sécurité"), `<input name="cardCvc" inputmode="numeric" autocomplete="cc-csc" maxlength="3" spellcheck="false" placeholder="123" dir="ltr" data-card-cvc class="${inputCls} tabular-nums"/>`, t("3 chiffres, au dos de la carte."))}
-            </div>
-            <p class="flex items-start gap-2 text-xs text-fg-muted">${icon("lock", "mt-px size-3.5 shrink-0 text-fg-subtle")}<span>${t("Le numéro complet de votre carte ne quitte jamais votre navigateur : seuls la marque et les 4 derniers chiffres sont transmis. Comme pour les autres moyens, le crédit est ajouté après confirmation du paiement par l'équipe {brand}.")}</span></p>
-          </div>
         </div>
         <div data-live-out>${init[""]}</div>
         <div data-live-out="note">${init.note}</div>`,

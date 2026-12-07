@@ -29,7 +29,8 @@ const ADMIN_NAV = [
 const clippers = () => db.users.filter((u) => u.role === "clipper");
 const pendingPubs = () => db.publications.filter((p) => p.status === "En attente");
 const pendingWithdrawals = () => db.transactions.filter((tx) => tx.type === "retrait" && tx.status === "En cours");
-// Recharges à confirmer : celles annoncées (virement, Visa / Mastercard). Un paiement en ligne en cours (Chargily) se confirme seul.
+// Recharges à confirmer : celles annoncées (virement ; anciennes recharges par carte Visa / Mastercard, moyen retiré). Un
+// paiement en ligne en cours (Chargily) se confirme seul.
 const admOnlinePay = (tx) => tx.provider === "chargily";
 const pendingRecharges = () => db.transactions.filter((tx) => tx.type === "recharge" && tx.status === "En cours" && !admOnlinePay(tx));
 // Agences qui attendent une décision sur leur demande de badge de vérification.
@@ -162,7 +163,7 @@ const admGone = (title, text) => modalShell({
   title, body: emptyState("info", title, text, "", { inCard: true }),
   footer: `<button type="button" data-action="close-modal" class="${btn("secondary")}">${t("Fermer")}</button>`,
 });
-// Carte Visa / Mastercard d'une recharge : marque et 4 derniers chiffres, ajoutés au libellé par l'API (« … · Visa •••• 4242 »).
+// Carte Visa / Mastercard d'une ancienne recharge (moyen retiré) : marque et 4 derniers chiffres du libellé (« … · Visa •••• 4242 »).
 const admCardOf = (tx) => { const m = /(Visa|Mastercard)\s*•+\s*(\d{4})\s*$/.exec(String(tx.label || "")); return m ? { brand: m[1], last4: m[2] } : null; };
 const admCardNumber = (card) => `<span class="whitespace-nowrap font-mono text-xs text-fg-muted" dir="ltr">••••${NB}${card.last4}</span>`;
 // « Titre » entre guillemets (description des modales) : guillemets de la langue choisie.
