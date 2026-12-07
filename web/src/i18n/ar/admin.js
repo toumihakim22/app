@@ -978,7 +978,7 @@ Object.assign(I18N.ar, {
   "Écriture enregistrée au registre": "تم تسجيل القيد في السجل",
 });
 
-// Clips et comptes de l'équipe, page par page (web/src/admin/01-commun.js : admPageWaiting).
+// Clips, comptes et opérations de l'équipe, page par page (web/src/admin/01-commun.js : admPageWaiting).
 Object.assign(I18N.ar, {
   "Chargement des clips…": "جارٍ تحميل المقاطع…",
   "Clips indisponibles": "المقاطع غير متاحة",
@@ -986,4 +986,6 @@ Object.assign(I18N.ar, {
   "Comptes indisponibles": "الحسابات غير متاحة",
   "Chargement du compte…": "جارٍ تحميل الحساب…",
   "Compte indisponible": "الحساب غير متاح",
+  "Chargement des opérations…": "جارٍ تحميل العمليات…",
+  "Opérations indisponibles": "العمليات غير متاحة",
 });

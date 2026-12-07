@@ -10,10 +10,10 @@ import { chargilyConfigured } from "../chargily";
 import { simulationAllowed } from "../simulation";
 import { OAUTH_PROVIDERS } from "../validation";
 import { PLATFORMS } from "../gradients";
-import { documentNumbers } from "./documents";
 import { socialView } from "./social";
 import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingUnderThreshold, publicationView } from "./clip-pages";
 import { adminUserViews, adminUserWorkingSet, fullUser, publicUser, userCounts } from "./user-pages";
+import { pendingTransactions, transactionViews } from "./transaction-pages";
 import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WINDOW_DAYS, utcDay } from "../rules";
 import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
@@ -22,7 +22,6 @@ import { academyState } from "./academy";
 import { alertRecipients, recentServerErrors } from "../monitoring";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
-const time = (d: Date) => d.toISOString().slice(11, 16);
 
 type UserRow = typeof schema.users.$inferSelect;
 type CampaignRow = typeof schema.campaigns.$inferSelect;
@@ -46,8 +45,11 @@ function clipperCampaign(c: CampaignRow, clippers: number) {
   };
 }
 
-/** Opérations envoyées avec l'état : les plus récentes (celles de tous les comptes pour l'équipe, gains exceptés). */
-export const RECENT_TRANSACTIONS = { admin: 500, user: 200 };
+/**
+ * Opérations envoyées avec l'état d'un clipper ou d'une agence : ses plus récentes (et toutes celles en cours). L'équipe
+ * ne reçoit que celles en cours ; son historique arrive page par page (services/transaction-pages.ts).
+ */
+export const RECENT_TRANSACTIONS = 200;
 
 /** Série quotidienne sur 30 jours à partir de lignes { d: 'YYYY-MM-DD', v }. */
 function daily30(rows: { d: string; v: number }[]) {
@@ -105,15 +107,18 @@ export async function stateFor(user: User) {
   const ownerIds = isClipper ? [...new Set(campaignRows.flatMap((c) => (c.ownerId ? [c.ownerId] : [])))] : [];
   const agencyRows = ownerIds.length ? await db.select().from(schema.users).where(inArray(schema.users.id, ownerIds)) : [];
 
-  // Opérations : les plus récentes, et toutes celles encore en cours quel que soit leur âge (l'équipe traite chaque demande
-  // en attente, l'agence voit son crédit en attente, le clipper son retrait en cours) ; les plus récentes d'abord.
-  const txScope = isAdmin ? ne(T.type, "gain") : eq(T.userId, user.id);
-  const recentTx = await db.select().from(T).where(txScope).orderBy(desc(T.createdAt)).limit(isAdmin ? RECENT_TRANSACTIONS.admin : RECENT_TRANSACTIONS.user);
-  const shownTx = new Set(recentTx.map((t) => t.id));
-  const olderPending = (await db.select().from(T).where(and(txScope, eq(T.status, "En cours")))).filter((t) => !shownTx.has(t.id));
-  const txRows = [...recentTx, ...olderPending].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  // Facture (recharge) ou reçu (retrait) des transactions validées : son numéro, pour le bouton de téléchargement.
-  const docOf = await documentNumbers(txRows.filter((t) => t.status === "Validé" && t.type !== "gain").map((t) => t.id));
+  // Opérations : pour un clipper ou une agence, ses plus récentes et toutes celles encore en cours quel que soit leur âge
+  // (l'agence voit son crédit en attente, le clipper son retrait en cours) ; pour l'équipe, celles en cours seulement, sa
+  // file à traiter quel que soit leur âge : son historique arrive page par page (GET /api/admin/transactions,
+  // services/transaction-pages.ts). Les plus récentes d'abord.
+  let txRows: (typeof T.$inferSelect)[];
+  if (isAdmin) txRows = await pendingTransactions(db);
+  else {
+    const recentTx = await db.select().from(T).where(eq(T.userId, user.id)).orderBy(desc(T.createdAt)).limit(RECENT_TRANSACTIONS);
+    const shownTx = new Set(recentTx.map((t) => t.id));
+    const olderPending = (await db.select().from(T).where(and(eq(T.userId, user.id), eq(T.status, "En cours")))).filter((t) => !shownTx.has(t.id));
+    txRows = [...recentTx, ...olderPending].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
   const notifRows = await db.select().from(schema.notifications).where(eq(schema.notifications.userId, user.id)).orderBy(desc(schema.notifications.createdAt)).limit(30);
   const activityRows = isAdmin ? await db.select().from(schema.activity).orderBy(desc(schema.activity.createdAt)).limit(30) : [];
 
@@ -162,8 +167,10 @@ export async function stateFor(user: User) {
   const balanceTargets = user.role === "clipper" ? [user] : [];
   const balanceOf = await balancesOf(db, balanceTargets.map((u) => u.id));
 
-  // Notifications antérieures aux liens : lien déduit du texte (voir inferLink).
-  const linkCtx: LinkContext = { campaigns: campaignRows, publications: pubRows, transactions: txRows };
+  // Notifications antérieures aux liens : lien déduit du texte (voir inferLink). Équipe : les opérations que leur texte
+  // cite par leur référence (« réf. … »), lues en base, l'état ne lui envoyant que celles en cours.
+  const cited = isAdmin ? notifRows.flatMap((n) => (n.link ? [] : [/\(réf\. ([^)]+)\)\.$/.exec(n.text)?.[1] ?? ""])).filter(Boolean) : [];
+  const linkCtx: LinkContext = { campaigns: campaignRows, publications: pubRows, transactions: cited.length ? [...txRows, ...await db.select().from(T).where(inArray(T.ref, cited))] : txRows };
 
   return {
     me: {
@@ -195,10 +202,8 @@ export async function stateFor(user: User) {
     })),
     // Conversations (messages dans l'ordre, non lus, réponse attendue), de la plus récente à la plus ancienne.
     threads: messageThreads(msgRows.map((m) => ({ ...m, createdAt: m.createdAt.getTime(), readAt: m.readAt?.getTime() ?? null })), isClipper),
-    // payoutAccount : compte d'un retrait, enregistré avec la demande (le titulaire et l'équipe seulement voient ces lignes).
-    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, payoutAccount: t.payoutAccount, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt?.toISOString() ?? null,
-      // Paiement en ligne : passerelle (« chargily ») ; son identifiant chez Chargily pour l'équipe seulement (support).
-      provider: t.provider, ...(isAdmin ? { providerRef: t.providerRef } : {}), document: docOf.get(t.id) ?? null })),
+    // Opérations (transactionViews) : document, compte d'un retrait ; équipe : identifiant Chargily, premier retrait.
+    transactions: await transactionViews(db, txRows, isAdmin),
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: n.createdAt.toISOString() })),
     activity: activityRows.map((a) => ({ icon: a.icon, text: a.text, at: a.createdAt.toISOString() })),
     series,

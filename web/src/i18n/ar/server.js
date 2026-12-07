@@ -544,3 +544,10 @@ Object.assign(I18N.ar, {
   "Comptes invalides": "حسابات غير صالحة",
   "Trop de comptes demandés (50 au plus)": "عدد الحسابات المطلوبة كبير جدًا (50 على الأكثر)",
 });
+
+// Opérations de l'équipe, page par page (lib/server/validation.ts : txListSchema). « Type de transaction invalide »,
+// « Transaction introuvable », « Compte introuvable » et « Page invalide » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Transactions invalides": "عمليات غير صالحة",
+  "Trop de transactions demandées (50 au plus)": "عدد العمليات المطلوبة كبير جدًا (50 على الأكثر)",
+});

@@ -133,10 +133,10 @@ function admVerifCard(u) {
   return card(`${cardHeader(t("Badge de vérification"), t("Le badge bleu certifie l'identité de l'agence."), ADM_VERIF_TAG[v]())}${body}`);
 }
 
-// Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence) : une demande en cours mène à
-// Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération (texte du serveur) traduit par tServer.
-function admTxList(all, key) {
-  const pg = paged(all, key), list = pg.items;
+// Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence), une page reçue du serveur
+// (admTxList) : une demande en cours mène à Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération
+// (texte du serveur) traduit par tServer.
+function admTxRows(list) {
   return `<ul class="divide-y divide-line overflow-hidden ${CARD}">${list.map((tx) => {
     const card_ = tx.type === "recharge" ? admCardOf(tx) : null, out = tx.type === "retrait";
     const how = !card_ && !out ? admMethod(tx.method) : "";
@@ -149,7 +149,7 @@ function admTxList(all, key) {
         ${tx.status === "En cours" ? (admOnlinePay(tx) ? admOnlineWaiting() : `<a href="#/admin/retraits/${encodeURIComponent(tx.id)}" class="${btn("link", "", "text-xs")}">${t("À traiter")}</a>`) : statusBadge(tx.status)}</div>
       ${txDocBtn(tx, { compact: true })}
     </li>`;
-  }).join("")}</ul>${pg.pager}`;
+  }).join("")}</ul>`;
 }
 
 // Le compte est demandé au serveur par son identifiant (admUsers), qu'il soit déjà dans db.users ou non (fiche ouverte par
@@ -172,7 +172,8 @@ function aUtilisateur() {
   }
   const agency = u.role === "agence", clipper = u.role === "clipper", admin = u.role === "admin", self = u.id === state.session;
   const camps = agency ? db.campaigns.filter((c) => c.ownerId === u.id) : [];
-  const txs = db.transactions.filter((tx) => tx.userId === u.id && tx.type === (agency ? "recharge" : "retrait"));
+  // Ses retraits (clipper) ou ses recharges (agence) : page par page (admTxList), les demandes en cours d'abord.
+  const txKey = `adm-user-tx:${u.id}`, txParams = { user: u.id, type: agency ? "recharge" : "retrait" };
 
   // En-tête : couverture (agence), photo, nom et badge, rôle et statut, coordonnées.
   const tags = [
@@ -223,7 +224,7 @@ function aUtilisateur() {
     // Clips reçus sur ses campagnes : compteurs de chaque campagne envoyés avec l'état (admClipStats).
     const running = camps.filter((c) => c.status === "Active" || c.status === "En pause"), received = admSum(camps, (c) => admClipStats(c).total);
     const waiting = camps.filter((c) => c.status === "En attente").length, toModerate = admSum(camps, (c) => admClipStats(c).pending);
-    const toConfirm = admSum(txs.filter((tx) => tx.status === "En cours" && !admOnlinePay(tx)), (tx) => tx.amount);
+    const toConfirm = admSum(pendingRecharges().filter((tx) => tx.userId === u.id), (tx) => tx.amount);
     const kpis = [
       kpi({ label: t("Crédit disponible"), value: bigMoney(u.credit || 0), sub: toConfirm ? t("{amount} de recharge à confirmer", { amount: da(toConfirm) }) : t("pour financer ses campagnes") }),
       kpi({ label: t("Campagnes en cours"), value: kpiValue(fmt(running.length)), sub: waiting ? t("{n} en attente de vérification", { n: fmt(waiting) }) : t("sur {count}", { count: plural(camps.length, "campagne", "campagnes") }) }),
@@ -236,7 +237,7 @@ function aUtilisateur() {
       ${sectionHeader(t("Campagnes de l'agence"))}
       ${camps.length ? admPaged(camps, `adm-user-camps:${u.id}`, (items) => admCampTable(items, { owner: false })) : emptyState("target", t("Aucune campagne"), t("Les campagnes créées par cette agence apparaîtront ici."))}
       ${sectionHeader(t("Recharges de crédit"))}
-      ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici."))}`;
+      ${admTxList(txKey, txParams, admTxRows, emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici.")))}`;
   }
 
   // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits. Ses clips
@@ -278,5 +279,5 @@ function aUtilisateur() {
     ${sectionHeader(t("Clips"))}
     ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
     ${sectionHeader(t("Retraits"))}
-    ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
+    ${admTxList(txKey, txParams, admTxRows, emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici.")))}`;
 }

@@ -255,6 +255,20 @@ export const userListSchema = z.object({
   ids: exportOptional(commaList(USER_PAGE_SIZE, z.string().max(64, "Compte introuvable"), "Trop de comptes demandés (50 au plus)", "Comptes invalides")),
   page: listPage,
 });
+export const TX_PAGE_SIZE = 50;
+/**
+ * Opérations de l'équipe page par page (paramètres de GET /api/admin/transactions) : type (retraits ou recharges ; les
+ * deux sans type), compte (user), page ; at : à la place de page, la page qui contient cette opération (lien d'une
+ * notification ou d'une anomalie des Finances) ; ou ids : des opérations précises (modale ouverte). Un paramètre vide
+ * compte comme absent.
+ */
+export const txListSchema = z.object({
+  type: exportOptional(z.enum(["retrait", "recharge"], { error: "Type de transaction invalide" })),
+  user: exportOptional(z.string().max(64, "Compte introuvable")),
+  at: exportOptional(z.string().max(64, "Transaction introuvable")),
+  ids: exportOptional(commaList(TX_PAGE_SIZE, z.string().max(64, "Transaction introuvable"), "Trop de transactions demandées (50 au plus)", "Transactions invalides")),
+  page: listPage,
+});
 /**
  * Écriture de l'équipe au registre (POST /api/admin/finance/entries) : correction du crédit d'une agence (ajout ou retrait)
  * ou frais d'un prestataire de paiement (date facultative, aujourd'hui par défaut), toujours avec un montant et un motif.

@@ -87,23 +87,40 @@ function admRecharges(list) {
     rows.map((r) => r.tr).join(""), rows.map((r) => r.li).join(""));
 }
 
+// Opération visée par un lien (#/admin/retraits/<id> : notification, anomalie des Finances, « À traiter » d'une fiche ;
+// applyRouteItem, main.js) : la page de sa liste qui la contient est demandée au serveur (at), qui donne aussi son type.
+// À son arrivée, l'onglet et la page de la liste sont ceux de l'opération, et sa ligne est mise en évidence (rowFlash,
+// main.js). Opération introuvable ou page en erreur : la liste telle quelle. → entrée de la page attendue, ou null.
+function admPayTarget() {
+  const id = state.adm.payAt;
+  if (!id) return null;
+  const e = admTxs({ at: id });
+  if (!e.data && !(e.error && !e.loading)) return e;
+  state.adm.payAt = "";
+  const d = e.data;
+  if (!d || !d.at) { rowFlash = ""; return null; }
+  const tab = d.type === "recharge" ? "recharges" : "retraits";
+  state.adm.payTab = tab;
+  pageSet(`adm-pay:${tab}`, d.page);
+  // La page reçue est celle de la liste : gardée sous son adresse habituelle (aucune nouvelle demande).
+  admPageSeed(admTxUrl({ type: d.type, page: d.page }), d);
+  return null;
+}
+
 function aRetraits() {
+  const waiting = admPayTarget();
   const tab = state.adm.payTab === "recharges" ? "recharges" : "retraits";
-  // Les demandes à traiter d'abord, puis l'historique (ordre du serveur conservé).
-  const byType = (type) => db.transactions.filter((tx) => tx.type === type).sort((a, b) => (b.status === "En cours") - (a.status === "En cours"));
   const pw = pendingWithdrawals(), pr = pendingRecharges();
   const tabs = [["retraits", t("Retraits"), t("Retraits des clippers"), pw.length], ["recharges", t("Recharges"), t("Recharges des agences"), pr.length]];
   const tablist = `<div class="${TABLIST}" role="tablist" aria-label="${esc(t("Type de paiement"))}">${tabs.map(([v, short, long, n]) =>
     `<button type="button" role="tab" id="adm-tab-${v}" aria-controls="adm-pay-panel" aria-selected="${tab === v}" data-action="adm-pay-tab" data-value="${v}" class="${TAB}"><span class="sm:hidden">${short}</span><span class="hidden sm:inline">${long}</span>${n ? countBadge(n, "queue") : ""}</button>`).join("")}</div>`;
-  const list = byType(tab === "retraits" ? "retrait" : "recharge");
   const intro = tab === "retraits"
     ? [t("Approuvez après avoir effectué le virement vers le compte indiqué."), pw.length ? t("{count} · {amount} à virer", { count: plural(pw.length, "demande", "demandes"), amount: da(admSum(pw, admNet)) }) : ""]
     : [t("Confirmez à réception du paiement (virement, carte Visa ou Mastercard) : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily."), pr.length ? t("{count} · {amount} annoncés", { count: plural(pr.length, "recharge", "recharges"), amount: da(admSum(pr, (tx) => tx.amount)) }) : ""];
-  const body = list.length
-    ? admPaged(list, `adm-pay:${tab}`, tab === "retraits" ? admWithdrawals : admRecharges)
-    : tab === "retraits"
-      ? emptyState("wallet", t("Aucune demande de retrait"), t("Les demandes des clippers apparaîtront ici."))
-      : emptyState("bank", t("Aucune recharge"), t("Les recharges annoncées par les agences apparaîtront ici."));
+  // Liste page par page (admTxList) : les demandes à traiter d'abord, puis l'historique, les plus récentes d'abord.
+  const body = waiting ? admPageWaiting(waiting) : tab === "retraits"
+    ? admTxList("adm-pay:retraits", { type: "retrait" }, admWithdrawals, emptyState("wallet", t("Aucune demande de retrait"), t("Les demandes des clippers apparaîtront ici.")))
+    : admTxList("adm-pay:recharges", { type: "recharge" }, admRecharges, emptyState("bank", t("Aucune recharge"), t("Les recharges annoncées par les agences apparaîtront ici.")));
   const exportBtn = `<button type="button" data-action="adm-export" class="${btn("secondary")}">${icon("download")}${t("Exporter en CSV")}</button>`;
   return `${pageHeader(t("Paiements"), t("Retraits des clippers (minimum {amount}) et recharges de crédit des agences.", { amount: da(db.settings.minWithdraw) }), exportBtn)}
     <div class="mt-6">${tablist}</div>

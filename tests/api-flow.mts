@@ -85,6 +85,13 @@ assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} annonce une recharge`
 assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true })).status, 400);
 assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 12000 })).status, 409);
 ok(await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 120000 }), "recharge confirmée");
+// Réglée, la recharge quitte l'état de l'équipe (opérations en cours seulement) ; elle reste dans son historique, page par
+// page, et le lien de la notification mène à la page qui la contient (at).
+st = await admin("GET", "/api/state");
+assert.ok(!st.data.transactions.some((t: { id: string }) => t.id === recharge.id));
+const atPage = (await admin("GET", `/api/admin/transactions?at=${recharge.id}`)).data;
+assert.deepEqual([atPage.type, atPage.at], ["recharge", recharge.id]);
+assert.equal(atPage.items.find((t: { id: string }) => t.id === recharge.id).status, "Validé");
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 100000 });
 assert.equal(r.status, 409); assert.match(r.data.error, /115 000 DA seront débités/);
 ok(await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 }), "approbation");

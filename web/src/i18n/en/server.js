@@ -530,3 +530,10 @@ Object.assign(I18N.en, {
   "Comptes invalides": "Invalid accounts",
   "Trop de comptes demandés (50 au plus)": "Too many accounts requested (50 at most)",
 });
+
+// Opérations de l'équipe, page par page (lib/server/validation.ts : txListSchema). « Type de transaction invalide »,
+// « Transaction introuvable », « Compte introuvable » et « Page invalide » sont déjà plus haut.
+Object.assign(I18N.en, {
+  "Transactions invalides": "Invalid transactions",
+  "Trop de transactions demandées (50 au plus)": "Too many transactions requested (50 at most)",
+});

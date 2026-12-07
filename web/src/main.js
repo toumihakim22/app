@@ -28,7 +28,8 @@ const state = {
   // Accueil du clipper : graphique par jour ou cumulé, tableau des clips récents ou les plus vus.
   clChart: "jour",
   clClips: "recent",
-  adm: { userQ: "", userStatus: "Tous", userRole: "Tous les rôles", campQ: "", campStatus: "Toutes", modStatus: "En attente", modSort: "recent", payTab: "retraits", msgFilter: "all" },
+  // payAt : opération visée par l'adresse dont la page de Paiements est demandée au serveur (admPayTarget, web/src/admin).
+  adm: { userQ: "", userStatus: "Tous", userRole: "Tous les rôles", campQ: "", campStatus: "Toutes", modStatus: "En attente", modSort: "recent", payTab: "retraits", payAt: "", msgFilter: "all" },
   ag: { q: "", status: "Toutes", clipStatus: "Toutes", msgFilter: "all" },
   // Page affichée de chaque longue liste et filtres de cette page (paged, web/src/ui.js) : { nom: { filters, page } }.
   pages: {},
@@ -79,7 +80,7 @@ function navigate(hash) {
 function onRoute() {
   const r = parseRoute(), prev = state.route, u = state.session ? me() : null;
   // Tout changement de page referme le tiroir, les panneaux de la barre du haut et la modale.
-  state.drawer = false; state.notifOpen = false; state.menuOpen = false; state.modal = null; pagerWait = null;
+  state.drawer = false; state.notifOpen = false; state.menuOpen = false; state.modal = null; pagerWait = null; state.adm.payAt = ""; rowFlash = "";
   if (r.area === "home" && offlineLanding) { state.route = r; return offlineLanding.show(LANG); }
   // Sans route précise : l'espace de l'utilisateur connecté, sinon la connexion.
   if (r.area === "home") return navigate(u ? homeOf(u) : "#/connexion");
@@ -97,7 +98,7 @@ function onRoute() {
   // L'élément n'est appliqué qu'une fois et une ancienne adresse prend sa nouvelle forme : l'adresse redevient celle de
   // la page (un rechargement ne rouvre pas l'élément, l'historique ne garde pas l'ancienne adresse).
   if (item || r.rewrite) try { history.replaceState(history.state, "", `#/${r.area}/${r.view}`); } catch (e) {}
-  if (row) flashRow(row);
+  if (row && !flashRow(row)) rowFlash = row;
 }
 
 // Élément visé par l'adresse (lien d'une notification) : filtres remis à zéro pour qu'il soit affiché, puis
@@ -127,21 +128,30 @@ function applyRouteItem(area, view, id) {
       state.modal = { type: "adm-clip", id };
       return "";
     }
-    const tx = db.transactions.find((x) => x.id === id);
-    if (view === "retraits" && tx) state.adm.payTab = tx.type === "recharge" ? "recharges" : "retraits";
+    // Paiement : l'onglet de l'opération si elle est dans les données (en cours) ; sa page est demandée au serveur, qui la
+    // trouve aussi traitée (admPayTarget).
+    if (view === "retraits") {
+      const tx = db.transactions.find((x) => x.id === id);
+      if (tx) state.adm.payTab = tx.type === "recharge" ? "recharges" : "retraits";
+      state.adm.payAt = id;
+    }
   }
   return id;
 }
 
 // Ligne ou carte visée : sa copie affichée (tableau ou liste) défile au centre, reçoit le focus et s'éclaire brièvement.
+// → false si elle n'est pas affichée. rowFlash : ligne visée par l'adresse dont la page arrive du serveur (Paiements de
+// l'équipe), mise en évidence à son arrivée (admRerender), oubliée au changement de page.
+let rowFlash = "";
 function flashRow(id) {
   const el = visibleAll(`[data-row="${String(id).replace(/["\\]/g, "\\$&")}"]`)[0];
-  if (!el) return;
+  if (!el) return false;
   el.setAttribute("tabindex", "-1");
   el.classList.add("row-flash");
   el.scrollIntoView({ block: "center" });
   el.focus({ preventScroll: true });
   setTimeout(() => el.classList.remove("row-flash"), 2400);
+  return true;
 }
 
 // ---------- Coquille commune aux espaces Clipper, Agence et Admin ----------

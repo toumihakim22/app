@@ -6,7 +6,7 @@ import {
   amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
   loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
-  financeSchema, ledgerEntrySchema, clipListSchema, userListSchema,
+  financeSchema, ledgerEntrySchema, clipListSchema, userListSchema, txListSchema,
 } from "../../lib/server/validation";
 import { csvFilename } from "../../lib/server/documents";
 import { ledgerCsvFilename } from "../../lib/server/ledger";
@@ -23,6 +23,7 @@ import { DEMO_ACCOUNTS } from "./seed";
 import { publicState, stateFor } from "./state";
 import { adminClipPage } from "./clip-pages";
 import { adminUserPage } from "./user-pages";
+import { adminTransactionPage } from "./transaction-pages";
 import { runDueJobs, trackViews } from "./tracking";
 import { viewsTrackedText } from "../../lib/server/rules";
 
@@ -363,6 +364,14 @@ const routes: Record<string, Record<string, Handler>> = {
       svc.requireUser(req.db, "admin");
       const q = req.query;
       return { data: adminUserPage(req.db, userListSchema.parse({ role: q.get("role"), status: q.get("status"), q: q.get("q"), countries: q.get("countries"), ids: q.get("ids"), page: q.get("page") })) };
+    },
+  },
+  // Opérations de l'équipe page par page (Paiements, fiche d'un compte, opération visée par un lien) : mêmes filtres.
+  "/api/admin/transactions": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      const q = req.query;
+      return { data: adminTransactionPage(req.db, txListSchema.parse({ type: q.get("type"), user: q.get("user"), at: q.get("at"), ids: q.get("ids"), page: q.get("page") })) };
     },
   },
   // Tableau de bord financier (registre des mouvements d'argent) : mêmes filtres, mêmes réponses que le serveur.

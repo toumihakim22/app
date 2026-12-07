@@ -6,13 +6,13 @@ import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { isTeamCampaign, messageThreads, platformAccounting, type Tally } from "../../lib/server/rules";
 import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingUnderThreshold, publicationViews } from "./clip-pages";
 import { adminUserViews, adminUserWorkingSet, fullUser, publicUser, socialOf, userCounts } from "./user-pages";
+import { pendingTransactions, transactionViews } from "./transaction-pages";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
 import { lastJobRun, simulatedPlatforms, TRACK_EVERY_HOURS, VIEWS_JOB } from "./tracking";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const time = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** Profil public d'une agence (organisatrice de campagnes) : aucune donnée privée (email, contact, crédit). */
 function publicAgency(u: UserRow) {
@@ -60,12 +60,11 @@ export function stateFor(db: Store, user: UserRow) {
   const ownerIds = new Set(isClipper ? campaignRows.flatMap((c) => (c.ownerId ? [c.ownerId] : [])) : []);
   const agencyRows = db.users.filter((u) => ownerIds.has(u.id));
 
-  // Opérations : les plus récentes, et toutes celles encore en cours quel que soit leur âge (comme le serveur).
-  const scopedTx = newestFirst(db.transactions.filter((t) => (isAdmin ? t.type !== "gain" : t.userId === user.id)));
-  const recentTx = scopedTx.slice(0, isAdmin ? 500 : 200), shownTx = new Set(recentTx.map((t) => t.id));
-  const txRows = [...recentTx, ...scopedTx.filter((t) => t.status === "En cours" && !shownTx.has(t.id))];
-  // Facture (recharge) ou reçu (retrait) des transactions validées : son numéro, pour le bouton de téléchargement.
-  const docOf = new Map(db.documents.map((d) => [d.transactionId, d.number]));
+  // Opérations : pour un clipper ou une agence, ses plus récentes et toutes celles encore en cours quel que soit leur âge ;
+  // pour l'équipe, celles en cours seulement, son historique arrivant page par page (transaction-pages.ts), comme le serveur.
+  const scopedTx = isAdmin ? [] : newestFirst(db.transactions.filter((t) => t.userId === user.id));
+  const recentTx = scopedTx.slice(0, 200), shownTx = new Set(recentTx.map((t) => t.id));
+  const txRows = isAdmin ? pendingTransactions(db) : [...recentTx, ...scopedTx.filter((t) => t.status === "En cours" && !shownTx.has(t.id))];
   const notifRows = newestFirst(db.notifications.filter((n) => n.userId === user.id)).slice(0, 30);
   const activityRows = isAdmin ? newestFirst(db.activity).slice(0, 30) : [];
 
@@ -103,8 +102,9 @@ export function stateFor(db: Store, user: UserRow) {
   const balanceTargets = user.role === "clipper" ? [user] : [];
   const balanceOf = new Map(balanceTargets.map((u) => [u.id, balances(db, u.id)]));
 
-  // Notifications antérieures aux liens (ancienne copie du navigateur) : lien déduit du texte (voir inferLink).
-  const linkCtx: LinkContext = { campaigns: campaignRows, publications: pubRows, transactions: txRows };
+  // Notifications antérieures aux liens (ancienne copie du navigateur) : lien déduit du texte (voir inferLink). Équipe :
+  // l'opération citée par sa référence est cherchée parmi toutes (le serveur lit en base celles que citent ses notifications).
+  const linkCtx: LinkContext = { campaigns: campaignRows, publications: pubRows, transactions: isAdmin ? db.transactions : txRows };
 
   // Comptes Google, Apple, Discord reliés ; hasPassword faux pour un compte créé avec l'un d'eux, tant qu'il n'a pas défini de mot de passe.
   const linked = new Set(db.oauth.filter((a) => a.userId === user.id).map((a) => a.provider));
@@ -141,8 +141,7 @@ export function stateFor(db: Store, user: UserRow) {
       decidedAt: a.decidedAt === null ? null : new Date(a.decidedAt).toISOString(), createdAt: new Date(a.createdAt).toISOString(), ...(isAdmin ? { decidedBy: a.decidedBy } : {}),
     })),
     threads: messageThreads(msgRows, isClipper),
-    transactions: txRows.map((t) => ({ id: t.id, ref: t.ref, userId: t.userId, type: t.type, label: t.label, amount: t.amount, fee: t.fee, status: t.status, method: t.method, payoutAccount: t.payoutAccount, date: day(t.createdAt), time: time(t.createdAt), availableAt: t.availableAt === null ? null : new Date(t.availableAt).toISOString(),
-      provider: t.provider, ...(isAdmin ? { providerRef: t.providerRef } : {}), document: docOf.get(t.id) ?? null })),
+    transactions: transactionViews(db, txRows, isAdmin),
     notifications: notifRows.map((n) => ({ id: n.id, icon: n.icon, text: n.text, link: n.link ?? inferLink(user.role, n.text, linkCtx), unread: !n.read, at: new Date(n.createdAt).toISOString() })),
     activity: activityRows.map((a) => ({ icon: a.icon, text: a.text, at: new Date(a.createdAt).toISOString() })),
     series,

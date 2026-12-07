@@ -23,7 +23,7 @@ function handleAdminAction(action, el) {
     case "adm-track-views": return act("POST", "/api/admin/track-views", null, (r) => (r.failed
       ? t("Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.", { clips: plural(r.updated, "clip", "clips"), total: fmt(r.total), failed: fmt(r.failed) })
       : t("Relevé terminé : {clips} sur {total} mis à jour.", { clips: plural(r.updated, "clip", "clips"), total: fmt(r.total) })));
-    case "adm-pay-tab": state.adm.payTab = v; return render();
+    case "adm-pay-tab": Object.assign(state.adm, { payTab: v, payAt: "" }); return render();
     // Export CSV : la modale propose le type de l'onglet ouvert, modifiable, avec statut et période.
     case "adm-export": state.modal = { type: "adm-export", kind: state.adm.payTab === "recharges" ? "recharge" : "retrait" }; return render();
     case "adm-period": state.period = Number(v) === 7 ? 7 : 30; return render();

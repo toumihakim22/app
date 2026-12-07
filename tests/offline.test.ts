@@ -912,22 +912,28 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
   await call("POST", "/api/auth/logout");
   assert.equal((await call("GET", `/api/transactions/${payout.id}/document`)).status, 401);
 
-  // L'équipe : validation d'une recharge (facture) et d'un retrait (reçu), numéros suivants ; rien pour un refus.
+  // L'équipe : validation d'une recharge (facture) et d'un retrait (reçu), numéros suivants ; rien pour un refus. Son
+  // historique des opérations arrive page par page (GET /api/admin/transactions) : son état n'a que celles en cours.
   await login("yacine@clipboost.dz");
   await call("POST", "/api/withdrawals", { amount: 2000 });
   await login("admin@clipboost.dz", "AdminClip2026");
   s = await state();
   const yacineId = s.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz").id;
   const wd = s.transactions.find((t: Tx & { userId: string }) => t.type === "retrait" && t.status === "En cours" && t.userId === yacineId);
-  const before = s.transactions.filter((t: Tx) => t.document?.startsWith("FAC-")).length;
+  const history = async () => {
+    const pages = [(await call("GET", "/api/admin/transactions?type=recharge")).data, (await call("GET", "/api/admin/transactions?type=retrait")).data];
+    assert.ok(pages.every((p) => p.total <= p.pageSize), "historique d'exemple sur une page");
+    return pages.flatMap((p) => p.items as Tx[]);
+  };
+  const year = new Date().getUTCFullYear();
+  const before = (await history()).filter((t) => t.document?.startsWith("FAC-")).length;
   // Reçus déjà émis cette année : celui de Yacine et celui du premier retrait de Karim (filleul de Yacine).
-  const receipts = s.transactions.filter((t: Tx) => t.document?.startsWith(`REC-${new Date().getUTCFullYear()}-`)).length;
+  const receipts = (await history()).filter((t) => t.document?.startsWith(`REC-${year}-`)).length;
   assert.equal((await call("POST", `/api/transactions/${pendingTx.id}/review`, { approve: true, expectedAmount: Math.abs(pendingTx.amount) })).status, 200);
   assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
-  s = await state();
-  const year = new Date().getUTCFullYear();
-  assert.equal(s.transactions.find((t: Tx) => t.id === pendingTx.id).document, `FAC-${year}-${String(before + 1).padStart(5, "0")}`);
-  assert.equal(s.transactions.find((t: Tx) => t.id === wd.id).document, `REC-${year}-${String(receipts + 1).padStart(5, "0")}`);
+  const done = await history();
+  assert.equal(done.find((t) => t.id === pendingTx.id)!.document, `FAC-${year}-${String(before + 1).padStart(5, "0")}`);
+  assert.equal(done.find((t) => t.id === wd.id)!.document, `REC-${year}-${String(receipts + 1).padStart(5, "0")}`);
   // L'équipe télécharge le document de n'importe quel compte.
   assert.equal((await raw(`/api/transactions/${wd.id}/document`)).status, 200);
 
@@ -1776,6 +1782,64 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   // Paramètres refusés.
   for (const q of ["role=chef", "status=Banni", "page=-1", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `u${i}`).join(",")}`, `q=${"a".repeat(101)}`, `countries=${Array.from({ length: 31 }, (_, i) => `P${i}`).join(",")}`]) {
     assert.equal((await call("GET", `/api/admin/users?${q}`)).status, 400, q);
+  }
+});
+
+test("opérations de l'équipe page par page : état réduit à celles en cours, ordre des pages, opération visée par un lien, premier retrait", async () => {
+  type Op = { id: string; ref: string; userId: string; type: string; status: string; firstWithdrawal?: boolean };
+  type Page = { items: Op[]; users: { id: string; email: string }[]; total: number; page: number; pageSize: number; type: string | null; at: string | null };
+  await offlineApi.reset();
+  // Réservées à l'équipe.
+  assert.equal((await call("GET", "/api/admin/transactions")).status, 401);
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("GET", "/api/admin/transactions")).status, 403);
+  // 60 recharges validées d'une agence, plus anciennes que celles des données d'exemple.
+  const db = await load();
+  const agency = db.users.find((u) => u.email === "agence@clipboost.dz")!;
+  for (let i = 0; i < 60; i++) {
+    insertTransaction(db, { id: newId(), ref: `T-LOT${String(i).padStart(3, "0")}`, userId: agency.id, type: "recharge", label: "Recharge par virement", amount: 10_000, status: "Validé", method: "virement bancaire", createdAt: Date.now() - 400 * 86_400_000 + i * 60_000 });
+  }
+  save(db);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const s = await state(), store = await load();
+  // État de l'équipe : toutes les opérations en cours, et elles seules ; un retrait en cours dit s'il est le premier du
+  // clipper (aucun retrait validé).
+  const queue = store.transactions.filter((t) => t.type !== "gain" && t.status === "En cours");
+  assert.ok(queue.length > 0);
+  assert.deepEqual(s.transactions.map((t: Op) => t.id).sort(), queue.map((t) => t.id).sort());
+  const withdrawals = s.transactions.filter((t: Op) => t.type === "retrait");
+  assert.ok(withdrawals.length > 0);
+  for (const t of withdrawals) assert.equal(t.firstWithdrawal, !store.transactions.some((x) => x.userId === t.userId && x.type === "retrait" && x.status === "Validé"), t.ref);
+
+  const get = async (q: string) => {
+    const r = await call("GET", `/api/admin/transactions?${q}`);
+    assert.equal(r.status, 200, q);
+    return r.data as Page;
+  };
+  // Pages de 50 : celles en cours d'abord, puis les plus récentes ; page au-delà de la dernière ramenée à la dernière ;
+  // titulaires de la page avec leur profil complet.
+  const order = store.transactions.filter((t) => t.type === "recharge")
+    .sort((a, b) => Number(b.status === "En cours") - Number(a.status === "En cours") || b.createdAt - a.createdAt).map((t) => t.id);
+  const first = await get("type=recharge"), last = await get("type=recharge&page=99");
+  assert.ok(order.length > 50 && order.length <= 100);
+  assert.deepEqual([first.total, first.page, first.pageSize, first.type, first.at, last.page], [order.length, 0, 50, "recharge", null, 1]);
+  assert.deepEqual([...first.items, ...last.items].map((t) => t.id), order);
+  assert.deepEqual(first.users.map((u) => u.id).sort(), [...new Set(first.items.map((t) => t.userId))].sort());
+  assert.ok(first.users.every((u) => typeof u.email === "string"));
+  // Opération visée par un lien : la plus ancienne du lot, sur la dernière page de son type.
+  const oldest = store.transactions.find((t) => t.ref === "T-LOT000")!.id;
+  const at = await get(`at=${oldest}`);
+  assert.deepEqual([at.type, at.at, at.page, at.items.at(-1)!.id], ["recharge", oldest, 1, oldest]);
+  assert.deepEqual([(await get(`type=retrait&at=${oldest}`)).at, (await get("at=inconnue")).at], [null, null]);
+  // Par compte et type ; par identifiant (gains ignorés).
+  const yacine = store.users.find((u) => u.email === "yacine@clipboost.dz")!;
+  const mine = await get(`type=retrait&user=${yacine.id}`);
+  assert.deepEqual(mine.items.map((t) => t.id).sort(), store.transactions.filter((t) => t.type === "retrait" && t.userId === yacine.id).map((t) => t.id).sort());
+  const gain = store.transactions.find((t) => t.type === "gain")!;
+  assert.deepEqual((await get(`ids=${gain.id},${oldest}`)).items.map((t) => t.id), [oldest]);
+  // Paramètres refusés.
+  for (const q of ["type=gain", "page=-1", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `t${i}`).join(",")}`]) {
+    assert.equal((await call("GET", `/api/admin/transactions?${q}`)).status, 400, q);
   }
 });
 

@@ -116,7 +116,8 @@ function admValidateModal(m, cancel) {
 // Retrait (payer ou rejeter) et recharge annoncée (confirmer ou rejeter) : moyen et compte, référence, montants, alertes.
 // Le montant affiché est renvoyé au serveur ; payer un retrait à risque demande une case (confirmRisk), exigée aussi par
 // le serveur (reviewTransaction). Un retrait se vire sur le compte enregistré avec sa demande (tx.payoutAccount), pas sur
-// celui du profil : une alerte signale un compte changé depuis.
+// celui du profil : une alerte signale un compte changé depuis. Premier retrait d'un filleul : indiqué par le serveur
+// (tx.firstWithdrawal : aucun retrait validé, l'historique des opérations n'étant plus dans les données).
 function admTxModal(m, cancel) {
   const tx = db.transactions.find((x) => x.id === m.id);
   if (!tx) return admGone(t("Opération introuvable"), t("Cette opération n'existe plus."));
@@ -128,7 +129,7 @@ function admTxModal(m, cancel) {
     const acc = admAccountValue(tx.payoutAccount), current = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
     const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
-    const first = !db.transactions.some((x) => x.userId === u.id && x.type === "retrait" && x.status === "Validé");
+    const first = !!tx.firstWithdrawal;
     const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${bidi(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,

@@ -34,6 +34,7 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/admin/finance/export": { GET: ADMIN },
   "/api/admin/settings": { PATCH: ADMIN },
   "/api/admin/track-views": { POST: ADMIN },
+  "/api/admin/transactions": { GET: ADMIN },
   "/api/admin/transactions/export": { GET: ADMIN },
   "/api/admin/users/[id]": { PATCH: ADMIN },
   "/api/admin/users/[id]/verification": { POST: ADMIN },

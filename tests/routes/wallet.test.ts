@@ -12,7 +12,7 @@ import { client, setEnv, withTestDb, warmPool, type Client } from "./harness";
 
 withTestDb("cb-routes-wallet-");
 
-type Tx = { id: string; ref: string; type: string; amount: number; fee: number; status: string; method: string | null; payoutAccount: string | null; label: string; document: string | null };
+type Tx = { id: string; ref: string; userId: string; type: string; amount: number; fee: number; status: string; method: string | null; payoutAccount: string | null; label: string; document: string | null; firstWithdrawal?: boolean };
 type Note = { text: string };
 const BARIDIMOB = "00799999000012345678";
 const review = (c: Actor, id: string, decision: object) => c("POST", `/api/transactions/${id}/review`, decision);
@@ -54,6 +54,11 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   assert.deepEqual([s.me.available, s.me.pending, s.me.earned], [0, 0, 8_000]);
   const instant = s.transactions.find((t: Tx) => t.type === "retrait" && t.fee > 0) as Tx;
   assert.deepEqual([instant.amount, instant.fee, instant.status, instant.method, instant.payoutAccount, instant.label], [-3_000, 100, "En cours", "BaridiMob", BARIDIMOB, "Retrait instantané vers BaridiMob"]);
+  // Équipe : ses deux retraits en cours, chacun le premier du clipper tant qu'aucun n'est validé (alerte de la prime de
+  // parrainage ; l'historique n'est plus dans l'état de l'équipe) ; indication réservée à l'équipe.
+  const queue = async () => (await state(team)).transactions.filter((t: Tx) => t.userId === clipper.id).map((t: Tx) => [t.amount, t.firstWithdrawal]);
+  assert.deepEqual((await queue()).sort(), [[-3_000, true], [-5_000, true]]);
+  assert.ok(s.transactions.every((t: Tx) => !("firstWithdrawal" in t)));
 
   // Compte de retrait changé pendant que le retrait attend : noté au journal ; le versement va au compte de la demande.
   ok(await clipper("PATCH", "/api/me", { payoutAccount: "00799999000098765432" }), "compte changé");
@@ -69,6 +74,8 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   assert.deepEqual([paid.status, paid.payoutAccount], ["Validé", BARIDIMOB]);
   assert.match(paid.document ?? "", /^[A-Z]{3}-\d{4}-\d{5}$/);
   assert.ok(s.notifications.some((n: Note) => n.text === "Votre retrait de 3 000 DA a été validé (2 900 DA versés après 100 DA de frais)."));
+  // Le retrait payé quitte la file de l'équipe ; celui qui reste n'est plus le premier retrait du clipper.
+  assert.deepEqual(await queue(), [[-5_000, false]]);
   // Retrait refusé : son montant revient au solde disponible.
   const other = s.transactions.find((t: Tx) => t.type === "retrait" && t.status === "En cours") as Tx;
   ok(await review(team, other.id, { approve: false }), "retrait refusé");

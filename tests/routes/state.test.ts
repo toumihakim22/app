@@ -1,7 +1,8 @@
 // Données envoyées par GET /api/state à chaque rôle : ses données seulement, sans champ réservé à un autre rôle (un
 // clipper ne voit ni la commission ni le montant réservé d'une campagne, une agence ne voit des clippers que leur profil
-// public, les champs de contrôle des clips restent à l'équipe). Opérations : les plus récentes, et toutes celles en cours
-// quel que soit leur âge (l'équipe traite chaque demande, l'agence voit son crédit en attente). Historique d'un clip :
+// public, les champs de contrôle des clips restent à l'équipe). Opérations : les plus récentes d'un compte, et toutes
+// celles en cours quel que soit leur âge (l'agence voit son crédit en attente) ; l'équipe reçoit celles en cours (sa file à
+// traiter), son historique arrive page par page (GET /api/admin/transactions). Historique d'un clip :
 // envoyé à part, à l'équipe seulement (GET /api/clips/[id]/history), le même que celui que l'état envoyait. Clips de
 // l'équipe : l'état n'en envoie que les compteurs et ceux des recours et des retraits à risque ; ses listes arrivent page par
 // page (GET /api/admin/clips ; requêtes et pages : tests/clip-pages-db.test.ts). Comptes de l'équipe : leurs compteurs, les
@@ -9,7 +10,7 @@
 // ou avec les pages de clips (leurs auteurs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { newId } from "../../lib/server/ids";
 import { admin, campaignBody, fails, liveCampaign, ok, signup, state, submitClip, teamClip, txOf, verifiedClipper } from "./actors";
@@ -187,10 +188,10 @@ test("comptes de l'équipe page par page : équipe seulement, filtres, recherche
   assert.deepEqual([last.page, last.items.map((u: Account) => u.name)], [1, [4, 3, 2, 1, 0].map((i) => `Lot pagination ${i}`)]);
 });
 
-test("opérations : les plus récentes, et toutes celles en cours quel que soit leur âge", async () => {
+test("opérations : les plus récentes et toutes celles en cours d'un compte ; l'équipe : celles en cours, et son historique page par page", async () => {
   const team = await admin(), agency = await signup("agence");
   // Deux recharges annoncées par virement, restées en cours (il y a 90 et 60 jours), puis 600 opérations plus récentes
-  // (insérées en base) : elles sont plus anciennes que les 200 dernières de l'agence et les 500 dernières de l'équipe.
+  // (insérées en base) : elles sont plus anciennes que les 200 dernières de l'agence.
   const older = ok(await agency("POST", "/api/credit", { amount: 20_000, method: "virement bancaire" }), "recharge annoncée").data.ref as string;
   const old = ok(await agency("POST", "/api/credit", { amount: 30_000, method: "virement bancaire" }), "recharge annoncée").data.ref as string;
   const db = await getDb(), T = schema.transactions;
@@ -201,19 +202,58 @@ test("opérations : les plus récentes, et toutes celles en cours quel que soit 
     method: "virement bancaire", createdAt: new Date(Date.now() - (600 - i) * 60_000),
   })));
 
-  type Op = { ref: string; status: string };
+  type Op = { id: string; ref: string; status: string; type: string; userId: string; document: string | null };
   const a = await state(agency);
   assert.equal(a.transactions.length, 202, "200 plus récentes et les deux recharges en cours");
   // Plus récentes d'abord : les recharges en cours, les plus anciennes, en dernier.
   assert.deepEqual(a.transactions.slice(-2).map((t: Op) => [t.ref, t.status]), [[old, "En cours"], [older, "En cours"]]);
+  // Équipe : toutes les opérations en cours (sa file à traiter, quel que soit leur âge), et elles seules.
   const s = await state(team);
-  assert.equal(s.transactions.length, 502);
-  // L'équipe confirme la plus ancienne comme toute recharge en attente ; réglée, elle n'est plus qu'une ancienne opération.
+  const [queued] = await db.select({ n: sql<string>`count(*)` }).from(T).where(and(ne(T.type, "gain"), eq(T.status, "En cours")));
+  assert.equal(s.transactions.length, Number(queued.n));
+  assert.ok(s.transactions.every((t: Op) => t.status === "En cours" && t.type !== "gain"));
+  assert.deepEqual(s.transactions.filter((t: Op) => t.userId === agency.id).map((t: Op) => t.ref), [old, older]);
+
+  // Son historique page par page : les opérations en cours d'abord, puis les plus récentes ; 50 par page, avec leurs titulaires.
+  const list = async (query: string) => ok(await team("GET", `/api/admin/transactions?${query}`), `opérations ${query}`).data;
+  const first = await list(`type=recharge&user=${agency.id}`);
+  assert.deepEqual([first.total, first.page, first.pageSize, first.items.length, first.type, first.at], [602, 0, 50, 50, "recharge", null]);
+  assert.deepEqual(first.items.slice(0, 3).map((t: Op) => t.ref), [old, older, "T-ESSAI-599"]);
+  assert.deepEqual(first.users.map((u: { id: string; email: string }) => [u.id, u.email]), [[agency.id, agency.email]]);
+  const last = await list(`type=recharge&user=${agency.id}&page=99`);
+  assert.deepEqual([last.page, last.items.map((t: Op) => t.ref)], [12, ["T-ESSAI-1", "T-ESSAI-0"]]);
+  // Opération visée par un lien (at) : la page de sa liste qui la contient, et son type quand il n'est pas donné.
+  const [essay] = await db.select({ id: T.id }).from(T).where(eq(T.ref, "T-ESSAI-0"));
+  const at = await list(`user=${agency.id}&at=${essay.id}`);
+  assert.deepEqual([at.type, at.page, at.at, at.items.at(-1).ref], ["recharge", 12, essay.id, "T-ESSAI-0"]);
+  const elsewhere = await list(`type=retrait&user=${agency.id}&at=${essay.id}`);
+  assert.deepEqual([elsewhere.at, elsewhere.page, elsewhere.total], [null, 0, 0]);
+  fails(await team("GET", "/api/admin/transactions?type=gain"), 400, "Type de transaction invalide");
+  fails(await team("GET", "/api/admin/transactions?page=-1"), 400, "Page invalide");
+  fails(await team("GET", `/api/admin/transactions?ids=${Array.from({ length: 51 }, (_, i) => `t${i}`).join(",")}`), 400, "Trop de transactions demandées (50 au plus)");
+  fails(await agency("GET", "/api/admin/transactions"), 403);
+  fails(await client({ ip: "203.0.113.96" })("GET", "/api/admin/transactions"), 401);
+
+  // L'équipe confirme la plus ancienne comme toute recharge en attente ; réglée, elle quitte la file de l'équipe et
+  // n'est plus qu'une ancienne opération, la dernière de l'historique, avec sa facture.
   const pending = await txOf(team, agency.id, "recharge", older);
   ok(await team("POST", `/api/transactions/${pending.id}/review`, { approve: true, expectedAmount: 20_000 }), "recharge confirmée");
   const after = await state(agency);
   assert.equal(after.transactions.length, 201);
   assert.deepEqual(after.transactions.at(-1).ref, old);
+  assert.deepEqual((await state(team)).transactions.filter((t: Op) => t.userId === agency.id).map((t: Op) => t.ref), [old]);
+  const byId = (await list(`ids=${pending.id}`)).items;
+  assert.deepEqual(byId.map((t: Op) => [t.ref, t.status]), [[older, "Validé"]]);
+  assert.match(byId[0].document ?? "", /^[A-Z]{3}-\d{4}-\d{5}$/);
+  const moved = await list(`user=${agency.id}&at=${pending.id}`);
+  assert.deepEqual([moved.page, moved.at, moved.items.at(-1).ref], [12, pending.id, older]);
+
+  // Notification de l'équipe antérieure aux liens (sans lien enregistré) : la recharge qu'elle cite, traitée, est lue en
+  // base pour son lien vers sa ligne de Paiements.
+  const N = schema.notifications;
+  await db.update(N).set({ link: null }).where(and(eq(N.userId, team.id), sql`${N.text} like ${`% (réf. ${older}).`}`));
+  const note = (await state(team)).notifications.find((n: { text: string }) => n.text.endsWith(`(réf. ${older}).`));
+  assert.equal(note?.link, `#/admin/retraits/${pending.id}`);
 });
 
 test("historique d'un clip : à l'équipe seulement, jour par jour sur 14 jours avec le gain de chaque jour", async () => {
