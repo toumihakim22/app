@@ -4,7 +4,8 @@ import { balances } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { PLATFORMS } from "../../lib/server/gradients";
-import { dailyGains, isTeamCampaign, messageThreads, ownershipPayable, platformAccounting, RISK_WINDOW_DAYS, utcDay, type Tally } from "../../lib/server/rules";
+import { isTeamCampaign, messageThreads, platformAccounting, type Tally } from "../../lib/server/rules";
+import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingUnderThreshold, publicationViews } from "./clip-pages";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -61,7 +62,10 @@ export function stateFor(db: Store, user: UserRow) {
   const clippersOf = new Map<string, number>();
   for (const m of db.members) if (m.joined && campaignIds.has(m.campaignId)) clippersOf.set(m.campaignId, (clippersOf.get(m.campaignId) ?? 0) + 1);
 
-  const pubRows = newestFirst(db.publications.filter((p) => (isAdmin ? true : isAgency ? campaignIds.has(p.campaignId) : p.userId === user.id)));
+  // Clips : les siens pour un clipper, ceux reçus sur ses campagnes pour une agence. L'équipe n'en reçoit ici que les
+  // compteurs et les clips dont ses pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page
+  // (GET /api/admin/clips, clip-pages.ts), comme sur le serveur.
+  const pubRows = isAdmin ? [] : newestFirst(db.publications.filter((p) => (isAgency ? campaignIds.has(p.campaignId) : p.userId === user.id)));
 
   // Conversations de campagne : les siennes (clipper, campagnes visibles), celles de ses campagnes (agence), celles des
   // campagnes de ClipBoost (admin).
@@ -91,16 +95,12 @@ export function stateFor(db: Store, user: UserRow) {
   const socialOf = (id: string) => db.social.filter((a) => a.userId === id).sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)).map(socialView);
   const since = Date.now() - 30 * 86_400_000;
 
-  // Admin : historique jour par jour des clips (RISK_WINDOW_DAYS derniers jours, avec le gain de chaque jour) et dernier
-  // relevé des vues (même forme que le serveur).
-  const snapSince = Date.now() - 45 * 86_400_000, windowStart = utcDay(Date.now() - (RISK_WINDOW_DAYS - 1) * 86_400_000);
-  const snapsOf = new Map<string, Store["snapshots"]>();
-  if (isAdmin) for (const x of db.snapshots) if (x.day >= utcDay(snapSince)) snapsOf.set(x.publicationId, [...(snapsOf.get(x.publicationId) ?? []), x]);
-  const historyOf = (p: (typeof pubRows)[number]) => dailyGains(snapsOf.get(p.id) ?? [], p.createdAt >= snapSince ? utcDay(p.createdAt) : undefined)
-    .filter((h) => h.day >= windowStart).map(({ day, views, likes, gain }) => ({ day, views, likes, gain }));
+  // Admin : dernier relevé des vues (même forme que le serveur).
   const viewsRun = isAdmin ? lastJobRun(db, VIEWS_JOB) : null;
   // Recours contre un clip refusé : les siens pour un clipper, tous pour l'admin (avec l'auteur de la décision) ; aucun pour une agence.
   const appealRows = newestFirst(db.appeals.filter((a) => isAdmin || (isClipper && a.userId === user.id)));
+  // Équipe : clips des recours et des retraits à risque (adminWorkingSet), compteurs de tous les clips et de chaque campagne.
+  const clipStats = isAdmin ? campaignClipStats(db) : null;
 
   // Séries des graphiques.
   let series: { daily: number[]; label: string };
@@ -138,17 +138,15 @@ export function stateFor(db: Store, user: UserRow) {
       minPayout: c.minPayout, maxPayout: c.maxPayout, capScope: c.capScope, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
       emoji: c.emoji, gradient: c.gradient, platforms: c.platforms, rules: c.rules, image: c.image, reviewNote: c.reviewNote,
       createdAt: day(c.createdAt), updatedAt: new Date(c.updatedAt).toISOString(), startedAt: c.startedAt === null ? null : new Date(c.startedAt).toISOString(), clippers: clippersOf.get(c.id) ?? 0,
+      // Équipe : clips reçus, en attente et vues des clips validés de la campagne (ses clips arrivent page par page).
+      ...(clipStats ? { clipStats: clipStats.get(c.id) ?? NO_CLIP_STATS } : {}),
     })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe) : pour l'admin seulement.
-    publications: pubRows.map((p) => ({
-      id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
-      checkedAt: p.checkedAt === null ? null : new Date(p.checkedAt).toISOString(), status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? {
-        riskScore: p.riskScore, riskFlags: p.riskFlags, history: historyOf(p), duplicateOf: p.duplicateOf,
-        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt === null ? null : new Date(p.ownershipCheckedAt).toISOString(), ownershipToConfirm: !ownershipPayable(p.ownership, true),
-      } : {}),
-    })),
+    // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe) : pour
+    // l'admin seulement (publicationViews).
+    publications: (isAdmin ? adminWorkingSet(db) : pubRows).map(publicationViews(db, isAdmin)),
+    // Équipe : nombre de clips par statut, vues des clips validés, clips en attente sous le seuil de paiement.
+    ...(isAdmin ? { clipCounts: { ...clipCounts(db.publications), under: pendingUnderThreshold(db) } } : {}),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,
       decidedAt: a.decidedAt === null ? null : new Date(a.decidedAt).toISOString(), createdAt: new Date(a.createdAt).toISOString(), ...(isAdmin ? { decidedBy: a.decidedBy } : {}),

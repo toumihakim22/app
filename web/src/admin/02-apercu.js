@@ -19,10 +19,11 @@ function admServerErrors() {
 }
 
 function aApercu() {
-  const s = db.settings, users = clippers(), pubs = pendingPubs(), wd = pendingWithdrawals(), rc = pendingRecharges();
+  const s = db.settings, users = clippers(), cc = admClipCounts(), wd = pendingWithdrawals(), rc = pendingRecharges();
   const campPending = db.campaigns.filter((c) => c.status === "En attente").length, badges = admPendingBadges().length;
   const appeals = admPendingAppeals().length;
-  const under = pubs.filter(belowMin).length, toPay = admSum(wd, admNet), queue = pubs.length + appeals + campPending + wd.length + rc.length + badges;
+  // Clips en attente et, parmi eux, ceux sous le seuil de paiement : compteurs envoyés avec l'état.
+  const pending = cc.pending, under = cc.under, toPay = admSum(wd, admNet), queue = pending + appeals + campPending + wd.length + rc.length + badges;
 
   // 1. À traiter : cartes interactives neutres (jamais de rose pour une file normale). Les demandes de badge n'ont leur
   // carte que lorsqu'il y en a. Sous sm : une liste compacte (une ligne par file, compteur en bout de ligne).
@@ -31,8 +32,8 @@ function aApercu() {
     rc.length ? t("{count} à confirmer", { count: plural(rc.length, "recharge", "recharges") }) : "",
   ].filter(Boolean).join(" · ");
   const queues = [
-    ["moderation", t("Clips à modérer"), pubs.length + appeals, [
-      pubs.length ? (under ? t("dont {n} sous le seuil", { n: fmt(under) }) : t("En attente de décision")) : "",
+    ["moderation", t("Clips à modérer"), pending + appeals, [
+      pending ? (under ? t("dont {n} sous le seuil", { n: fmt(under) }) : t("En attente de décision")) : "",
       appeals ? plural(appeals, "recours à examiner", "recours à examiner") : "",
     ].filter(Boolean).join(" · ") || t("Tout est à jour")],
     ["campagnes", t("Campagnes à approuver"), campPending, campPending ? t("Soumises par les agences") : t("Aucune en attente")],
@@ -50,11 +51,10 @@ function aApercu() {
   // 2. KPI plateforme : chaque chiffre une seule fois sur l'écran.
   const active = db.campaigns.filter((c) => c.status === "Active").length, suspended = users.filter((u) => u.status === "Suspendu").length;
   const spent = admSum(db.campaigns, (c) => c.spent), acc = db.accounting;
-  const validated = db.publications.filter((p) => p.status === "Validée"), views = admSum(validated, (p) => p.views);
   const kpis = [
     kpi({ label: t("Clippers inscrits"), value: kpiValue(fmt(users.length)), sub: plural(suspended, "suspendu", "suspendus") }),
     kpi({ label: t("Campagnes actives"), value: kpiValue(fmt(active)), sub: t("sur {count}", { count: plural(db.campaigns.length, "campagne", "campagnes") }) }),
-    kpi({ label: t("Budget consommé"), value: bigMoney(spent), sub: `${plural(validated.length, "clip validé", "clips validés")} · ${t("{n} vues", { n: compact(views) })}` }),
+    kpi({ label: t("Budget consommé"), value: bigMoney(spent), sub: `${plural(cc.validated, "clip validé", "clips validés")} · ${t("{n} vues", { n: compact(cc.views) })}` }),
     kpi({ label: t("Commissions {brand}"), value: admIncome(acc.commissions), sub: t("sur le budget consommé") }),
   ];
   // Comptabilité de la plateforme (accounting du serveur, platformAccounting) : ce qu'elle paie elle-même (primes du
@@ -107,7 +107,17 @@ function aApercu() {
       ${card(chart, acts.length ? "" : "lg:col-span-2")}
       ${acts.length ? card(activity, "flex flex-col p-5") : ""}
     </div>
-    ${sectionHeader(t("Clips en attente"), pubs.length ? "#/admin/moderation" : "")}
-    ${pubs.length ? admPubTable(publicationsTable(pubs.slice(0, 3), { showUser: true, actions: true, tag: admClipTags }))
-      : emptyState("check", t("Aucun clip en attente"), t("Les nouveaux clips soumis par les clippers apparaîtront ici."))}`;
+    ${sectionHeader(t("Clips en attente"), pending ? "#/admin/moderation" : "")}
+    ${admPendingPreview(pending)}`;
+}
+
+// Les 3 clips en attente les plus récents : première page de l'onglet « En attente » de la modération (même page
+// demandée au serveur, voir admClips).
+function admPendingPreview(pending) {
+  const none = emptyState("check", t("Aucun clip en attente"), t("Les nouveaux clips soumis par les clippers apparaîtront ici."));
+  if (!pending) return none;
+  const e = admClips({ status: "En attente" });
+  if (!e.data) return admClipWaiting(e);
+  const items = e.data.items.slice(0, 3);
+  return items.length ? admPubTable(publicationsTable(items, { showUser: true, actions: true, tag: admClipTags })) : none;
 }

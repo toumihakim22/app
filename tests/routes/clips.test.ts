@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
-import { admin, campaignBody, fails, liveCampaign, ok, signup, state, submitClip, verifiedClipper, videoUrl, type Actor } from "./actors";
+import { admin, campaignBody, fails, liveCampaign, ok, signup, state, submitClip, teamClip, verifiedClipper, videoUrl, type Actor } from "./actors";
 import { client, setEnv, withTestDb, type Client } from "./harness";
 
 withTestDb("cb-routes-clips-");
@@ -16,7 +16,11 @@ type Pub = { id: string; status: string; paid: number; reason: string | null; ti
 type Tx = { type: string; amount: number; status: string; label: string; availableAt: string | null };
 type Note = { text: string };
 
-const pubOf = async (c: Actor, id: string): Promise<Pub | undefined> => (await state(c)).publications.find((p: Pub) => p.id === id);
+// Clip tel qu'un rôle le voit : dans son état (clipper, agence) ; l'équipe le demande par son identifiant (teamClip).
+const pubOf = async (c: Actor, id: string): Promise<Pub | undefined> => {
+  const s = await state(c);
+  return s.me.role === "admin" ? teamClip(c, id) : s.publications.find((p: Pub) => p.id === id);
+};
 const views = async (team: Actor, id: string, n: number, likes?: number) => ok(await team("POST", `/api/clips/${id}/views`, { views: n, likes }), `relevé de ${n} vues`);
 const approve = (team: Actor, id: string, o: { confirmOwnership?: boolean; confirmRisk?: boolean } = {}) => team("POST", `/api/clips/${id}/review`, { approve: true, ...o });
 const refuse = (team: Actor, id: string, reason?: string) => team("POST", `/api/clips/${id}/review`, { approve: false, reason });

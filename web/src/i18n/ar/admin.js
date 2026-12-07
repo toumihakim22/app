@@ -977,3 +977,9 @@ Object.assign(I18N.ar, {
   "Indiquez le motif (3 caractères minimum).": "اذكر السبب (3 أحرف على الأقل).",
   "Écriture enregistrée au registre": "تم تسجيل القيد في السجل",
 });
+
+// Clips de l'équipe, page par page (web/src/admin/01-commun.js : admClipWaiting).
+Object.assign(I18N.ar, {
+  "Chargement des clips…": "جارٍ تحميل المقاطع…",
+  "Clips indisponibles": "المقاطع غير متاحة",
+});

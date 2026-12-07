@@ -32,6 +32,21 @@ async function call(method: string, path: string, body?: unknown) {
 }
 const login = (email: string, password = "Clipboost2026") => call("POST", "/api/auth/login", { email, password });
 const state = async () => (await call("GET", "/api/state")).data;
+// Clips vus par l'équipe : l'état ne les envoie plus tous (audit final, constat C3 : leurs compteurs, et seuls les clips des
+// recours et des retraits à risque) ; ses listes passent par GET /api/admin/clips, page par page. Tous les clips, du plus
+// récent au plus ancien, ou un clip par son identifiant.
+async function adminClips() {
+  const first = await call("GET", "/api/admin/clips");
+  assert.equal(first.status, 200);
+  const all = [...first.data.items];
+  for (let page = 1; all.length < first.data.total; page++) {
+    const { items } = (await call("GET", `/api/admin/clips?page=${page}`)).data;
+    if (!items.length) break;
+    all.push(...items);
+  }
+  return all;
+}
+const adminClip = async (id: string) => (await call("GET", `/api/admin/clips?ids=${encodeURIComponent(id)}`)).data.items[0];
 // Primes du classement versées à un clipper (gains sans clip) : en rétention ou déjà retirables selon le jour de la semaine
 // (la semaine écoulée des données d'exemple est clôturée le lundi, la rétention dure 3 jours).
 type Gain = { type: string; label: string; amount: number; availableAt: string | null };
@@ -397,7 +412,7 @@ test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens
   );
   for (const p of store.publications) for (const k of ["videoKey", "duplicateOf"]) delete p[k];
   storage.set(STORAGE_KEY, JSON.stringify(store));
-  const pubs = (): Promise<Pub[]> => state().then((x) => x.publications);
+  const pubs = (): Promise<Pub[]> => adminClips();
   const byId = async (id: string) => (await pubs()).find((p) => p.id === id)!;
   const [p1, p2, p3] = [await byId("legacy1"), await byId("legacy2"), await byId("legacy3")];
   assert.deepEqual([p1.duplicateOf, p2.duplicateOf, p3.duplicateOf], [null, "legacy1", "legacy1"]);
@@ -453,10 +468,11 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   assert.ok(s.campaigns.some((c: { startedAt: string | null }) => c.startedAt === null) && s.campaigns.some((c: { startedAt: string | null }) => c.startedAt !== null));
   for (const c of s.campaigns) assert.equal(c.startedAt, ["Active", "En pause", "Terminée"].includes(c.status) ? new Date(created.get(c.id)!).toISOString() : null, c.title);
   // Tous les clips déjà enregistrés : vérification manuelle avec la note, validés compris ; plus aucun clipper classé.
-  assert.equal(s.publications.length, store.publications.length);
-  for (const p of s.publications as Pub[]) assert.deepEqual([p.ownership, p.ownershipNote, p.ownershipCheckedAt, p.ownershipToConfirm], ["manual", OWNERSHIP_LEGACY_NOTE, null, true], p.title);
+  const clips: Pub[] = await adminClips();
+  assert.equal(clips.length, store.publications.length);
+  for (const p of clips) assert.deepEqual([p.ownership, p.ownershipNote, p.ownershipCheckedAt, p.ownershipToConfirm], ["manual", OWNERSHIP_LEGACY_NOTE, null, true], p.title);
   assert.deepEqual(await top(), []);
-  const pub = async (id: string): Promise<Pub> => (await state()).publications.find((p: Pub) => p.id === id);
+  const pub = (id: string): Promise<Pub> => adminClip(id);
 
   // Clip en attente : validation refusée sans confirmation de l'équipe, acceptée avec ; la confirmation est enregistrée.
   assert.deepEqual(await call("POST", "/api/clips/ancien2/review", { approve: true }), { status: 400, data: { error: OWNERSHIP_UNCONFIRMED } });
@@ -529,8 +545,9 @@ test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage 
   await login("admin@clipboost.dz", "AdminClip2026");
   const adm = await state();
   assert.equal(adm.tracking.summary.by, "auto");
-  assert.ok(adm.publications.every((p: { riskScore: number; riskFlags: string[]; history: unknown[] }) => typeof p.riskScore === "number" && Array.isArray(p.riskFlags) && Array.isArray(p.history)));
-  assert.ok(adm.publications.some((p: { history: unknown[] }) => p.history.length === 1));
+  const clips = await adminClips();
+  assert.ok(clips.every((p: { riskScore: number; riskFlags: string[]; history: unknown[] }) => typeof p.riskScore === "number" && Array.isArray(p.riskFlags) && Array.isArray(p.history)));
+  assert.ok(clips.some((p: { history: unknown[] }) => p.history.length === 1));
   await login("agence@clipboost.dz");
 
   const saved = storage.get(STORAGE_KEY)!;
@@ -627,7 +644,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   // Hors ligne, rien n'est « non configuré » : tout est simulé dans le navigateur.
   assert.deepEqual(s0.tracking.unconfigured, []);
   const byTitle = (list: Pub[], title: string, platform?: string) => list.find((p) => p.title === title && (!platform || p.platform === platform))!;
-  const pubs0: Pub[] = s0.publications;
+  const pubs0: Pub[] = await adminClips();
   // Clip suspect : pic de vues soudain et très peu de likes (80) ; l'Instagram du but de la 89e : peu de likes (35).
   const suspect = byTitle(pubs0, "Quand ta mère trouve ton bulletin");
   assert.deepEqual([suspect.riskScore, suspect.riskFlags], [80, ["Pic de vues soudain", "Beaucoup de vues, peu de likes"]]);
@@ -642,7 +659,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   assert.equal(run.status, 200);
   // La semaine écoulée est déjà clôturée (données d'exemple) : aucune clôture du classement.
   assert.deepEqual({ ...run.data, at: undefined }, { ok: true, by: "admin", total: 11, updated: 11, simulated: 11, failed: 0, unconfigured: 0, at: undefined, closedWeeks: [] });
-  const s1 = await state(), pubs1: Pub[] = s1.publications, today = new Date().toISOString().slice(0, 10);
+  const s1 = await state(), pubs1: Pub[] = await adminClips(), today = new Date().toISOString().slice(0, 10);
   for (const p of pubs1) {
     const before = pubs0.find((x) => x.id === p.id)!;
     const tracked = p.status === "En attente" || ["But de la 89e en slow-motion", "Mon café du matin à Alger", "Brunch à Oran", "Les plus beaux arrêts du gardien", "Café et croissant au ralenti", "Le prof de maths le jour du bac", "Le chant des supporters en 4K"].includes(p.title);
@@ -661,12 +678,12 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   // Saisie de l'équipe avec les likes : le score est recalculé (le pic reste, les likes ne sont plus suspects).
   const s = byTitle(pubs1, "Quand ta mère trouve ton bulletin");
   assert.deepEqual(await call("POST", `/api/clips/${s.id}/views`, { views: s.views + 100, likes: 4000 }), { status: 200, data: { ok: true } });
-  let after = byTitle((await state()).publications, s.title);
+  let after = byTitle(await adminClips(), s.title);
   assert.deepEqual([after.views, after.likes, after.riskScore, after.riskFlags], [s.views + 100, 4000, 45, ["Pic de vues soudain"]]);
   assert.equal(after.history!.filter((h: Day) => h.day === today).length, 1);
   // Sans likes : ceux connus sont gardés. Vues en baisse ou likes invalides : refusés.
   assert.equal((await call("POST", `/api/clips/${s.id}/views`, { views: s.views + 200 })).status, 200);
-  after = byTitle((await state()).publications, s.title);
+  after = byTitle(await adminClips(), s.title);
   assert.deepEqual([after.views, after.likes], [s.views + 200, 4000]);
   assert.deepEqual(await call("POST", `/api/clips/${s.id}/views`, { views: 10 }), { status: 400, data: { error: "Le nombre de vues ne peut pas diminuer" } });
   assert.equal((await call("POST", `/api/clips/${s.id}/views`, { views: s.views + 300, likes: -1 })).status, 400);
@@ -1172,7 +1189,7 @@ test("retrait : versé sur le compte de sa demande, même si le clipper change d
   assert.ok(adm.activity.some((a: { text: string }) => a.text === "Prime de parrainage de 1 000 DA versée à Yacine Benali (premier retrait de Amira Khelifi)."));
   // Nouvelle demande d'Amira (après la validation de son clip en attente, gain retirable sans rétention) : son nouveau compte.
   assert.equal((await call("PATCH", "/api/admin/settings", { holdDays: 0 })).status, 200);
-  const amiraClip = adm.publications.find((p: { userId: string; status: string }) => p.userId === wd.userId && p.status === "En attente");
+  const amiraClip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === wd.userId && p.status === "En attente");
   assert.equal((await call("POST", `/api/clips/${amiraClip.id}/review`, { approve: true })).status, 200);
   await login("amira@clipboost.dz");
   const before = new Set((await state()).transactions.map((t: Tx) => t.id));
@@ -1257,7 +1274,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
 
   // Deuxième retrait d'Amira validé (après la validation de son clip en attente) : aucune nouvelle prime.
   await login("admin@clipboost.dz", "AdminClip2026");
-  const amiraClip = (await state()).publications.find((p: { userId: string; status: string }) => p.userId === amira.id && p.status === "En attente");
+  const amiraClip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === amira.id && p.status === "En attente");
   assert.equal((await call("POST", `/api/clips/${amiraClip.id}/review`, { approve: true })).status, 200);
   await login("amira@clipboost.dz");
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
@@ -1274,7 +1291,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   await login("admin@clipboost.dz", "AdminClip2026");
   adm = await state();
   const lina = (adm.users as User[]).find((u) => u.email === "lina@clipboost.dz")!;
-  const clip = adm.publications.find((p: { userId: string; status: string }) => p.userId === lina.id && p.status === "En attente");
+  const clip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === lina.id && p.status === "En attente");
   // Clip à risque élevé (pic de vues, très peu de likes) : validation refusée sans la confirmation de l'équipe (409), puis
   // acceptée avec elle, le risque accepté inscrit au journal.
   assert.ok(clip.riskScore >= 60);
@@ -1458,7 +1475,7 @@ test("plafond par clip : partagé par les liens d'un même envoi, toutes platefo
   await save(store);
   await login("admin@clipboost.dz", "AdminClip2026");
   const goal = async () => {
-    const pubs = ((await state()).publications as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
+    const pubs = ((await adminClips()) as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
     return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
   };
   const before = await goal();
@@ -1498,7 +1515,7 @@ test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le
   await save(store);
   await login("admin@clipboost.dz", "AdminClip2026");
   const goal = async () => {
-    const pubs = ((await state()).publications as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
+    const pubs = ((await adminClips()) as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
     return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
   };
   const before = await goal();
@@ -1620,6 +1637,71 @@ test("tableau de bord financier : registre des données d'exemple concordant, op
   const lines = (await res.text()).trim().split("\r\n");
   assert.equal(lines.length, 2);
   assert.match(lines[1], /;Frais de prestataire de paiement;.+;Extérieur \(banque, paiement\);250;/);
+});
+
+test("clips de l'équipe page par page : compteurs de l'état, clips des recours et des retraits à risque, filtres, tris, clips par identifiant", async () => {
+  type Clip = { id: string; userId: string; campaign: string; status: string; views: number; riskScore: number; batch: string | null; platform: string };
+  type Camp = { id: string; title: string; rate: number; minPayout: number; clipStats: object };
+  const ids = (rows: { id: string }[]) => rows.map((p) => p.id).sort();
+  await offlineApi.reset();
+  // Réservés à l'équipe.
+  assert.equal((await call("GET", "/api/admin/clips")).status, 401);
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("GET", "/api/admin/clips")).status, 403);
+  assert.ok(!("clipCounts" in (await state())));
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const s = await state(), all: Clip[] = await adminClips();
+
+  // Compteurs de l'état : ceux de tous les clips (en attente sous le seuil de paiement de leur campagne compris), et ceux
+  // de chaque campagne.
+  const n = (rows: Clip[], status: string) => rows.filter((p) => p.status === status).length;
+  const views = (rows: Clip[]) => rows.reduce((t, p) => t + (p.status === "Validée" ? p.views : 0), 0);
+  const camp = new Map((s.campaigns as Camp[]).map((c) => [c.id, c]));
+  const under = all.filter((p) => p.status === "En attente" && p.views * camp.get(p.campaign)!.rate < camp.get(p.campaign)!.minPayout * 1000).length;
+  assert.deepEqual(s.clipCounts, { pending: n(all, "En attente"), validated: n(all, "Validée"), refused: n(all, "Refusée"), total: all.length, views: views(all), under });
+  for (const c of s.campaigns as Camp[]) {
+    const mine = all.filter((p) => p.campaign === c.id);
+    assert.deepEqual(c.clipStats, { total: mine.length, pending: n(mine, "En attente"), views: views(mine) }, c.title);
+  }
+  // Clips de l'état : ceux des recours, les clips validés à risque élevé des clippers qui attendent un retrait, et les
+  // autres plateformes de leurs envois ; pas les autres.
+  const appealed = new Set(s.appeals.map((a: { publicationId: string }) => a.publicationId));
+  const waiting = new Set(s.transactions.filter((t: { type: string; status: string }) => t.type === "retrait" && t.status === "En cours").map((t: { userId: string }) => t.userId));
+  const core = all.filter((p) => appealed.has(p.id) || (waiting.has(p.userId) && p.status === "Validée" && p.riskScore >= 60));
+  const batches = new Set(core.flatMap((p) => (p.batch ? [p.batch] : [])));
+  assert.ok(core.length > 0);
+  assert.deepEqual(ids(s.publications), ids(all.filter((p) => core.includes(p) || (p.batch !== null && batches.has(p.batch)))));
+  assert.ok(s.publications.length < all.length);
+
+  // Filtres (statut, clipper, campagne) et tris (les plus récents, le score de risque décroissant) ; compteurs de la
+  // portée choisie, sans filtre de statut ; page au-delà de la dernière ramenée à la dernière.
+  const get = async (q: string) => {
+    const r = await call("GET", `/api/admin/clips?${q}`);
+    assert.equal(r.status, 200, q);
+    return r.data as { items: Clip[]; related: Clip[]; total: number; page: number; pageSize: number; counts: object };
+  };
+  const { under: _under, ...counts } = s.clipCounts;
+  const pending = await get("status=En%20attente");
+  assert.deepEqual([ids(pending.items), pending.total, pending.page, pending.pageSize, pending.counts], [ids(all.filter((p) => p.status === "En attente")), s.clipCounts.pending, 0, 50, counts]);
+  const risky = await get("sort=risk&page=7");
+  assert.deepEqual([ids(risky.items), risky.total, risky.page], [ids(all), all.length, 0]);
+  assert.ok(risky.items.every((p, i) => i === 0 || risky.items[i - 1].riskScore >= p.riskScore));
+  const yacine = s.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz").id;
+  const his = all.filter((p) => p.userId === yacine), byUser = await get(`user=${yacine}&status=Validée`);
+  assert.deepEqual([ids(byUser.items), byUser.counts], [ids(his.filter((p) => p.status === "Validée")), { pending: n(his, "En attente"), validated: n(his, "Validée"), refused: n(his, "Refusée"), total: his.length, views: views(his) }]);
+  const c = all[0].campaign, inCamp = await get(`campaign=${c}&sort=risk`);
+  assert.deepEqual([ids(inCamp.items), inCamp.total], [ids(all.filter((p) => p.campaign === c)), all.filter((p) => p.campaign === c).length]);
+
+  // Clips demandés par leur identifiant (inconnus ignorés), avec les autres plateformes de leurs envois.
+  const sent = all.find((p) => p.batch !== null && all.some((x) => x.batch === p.batch && x.id !== p.id))!;
+  const one = await get(`ids=${sent.id},inconnu`);
+  assert.deepEqual([ids(one.items), ids(one.related)], [[sent.id], ids(all.filter((x) => x.batch === sent.batch && x.id !== sent.id))]);
+  assert.equal(await adminClip("inconnu"), undefined);
+
+  // Paramètres refusés.
+  for (const q of ["status=Payée", "sort=vues", "page=-1", "page=1.5", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `c${i}`).join(",")}`]) {
+    assert.equal((await call("GET", `/api/admin/clips?${q}`)).status, 400, q);
+  }
 });
 
 test("réinitialisation : retour aux données d'exemple", async () => {

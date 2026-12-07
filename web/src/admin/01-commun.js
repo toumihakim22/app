@@ -27,7 +27,11 @@ const ADMIN_NAV = [
 ];
 
 const clippers = () => db.users.filter((u) => u.role === "clipper");
-const pendingPubs = () => db.publications.filter((p) => p.status === "En attente");
+// Compteurs des clips, envoyés avec l'état (l'équipe ne reçoit plus tous les clips, voir « Clips de l'équipe, page par
+// page » plus bas) : par statut, total, vues des clips validés, clips en attente sous le seuil de paiement (under).
+const admClipCounts = () => db.clipCounts || { pending: 0, validated: 0, refused: 0, total: 0, views: 0, under: 0 };
+// Clips d'une campagne (clipStats, envoyés avec l'état) : reçus, en attente, vues des clips validés.
+const admClipStats = (c) => (c && c.clipStats) || { total: 0, pending: 0, views: 0 };
 const pendingWithdrawals = () => db.transactions.filter((tx) => tx.type === "retrait" && tx.status === "En cours");
 // Recharges à confirmer : celles annoncées (virement, Visa / Mastercard). Un paiement en ligne en cours (Chargily) se confirme seul.
 const admOnlinePay = (tx) => tx.provider === "chargily";
@@ -39,7 +43,7 @@ const admAppeals = () => db.appeals || [];
 const admPendingAppeals = () => admAppeals().filter((a) => a.status === "En attente");
 const admAppealOf = (p) => admAppeals().find((a) => a.publicationId === p.id) || null;
 const adminBadge = (id) => ({
-  moderation: pendingPubs().length + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
+  moderation: admClipCounts().pending + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
   campagnes: db.campaigns.filter((c) => c.status === "En attente").length, utilisateurs: admPendingBadges().length,
 }[id] || 0);
 
@@ -167,3 +171,150 @@ const admCardOf = (tx) => { const m = /(Visa|Mastercard)\s*•+\s*(\d{4})\s*$/.e
 const admCardNumber = (card) => `<span class="whitespace-nowrap font-mono text-xs text-fg-muted" dir="ltr">••••${NB}${card.last4}</span>`;
 // « Titre » entre guillemets (description des modales) : guillemets de la langue choisie.
 const admQuoted = (title) => t("« {title} »", { title: bidi(title) });
+
+// ---------- Clips de l'équipe, page par page (GET /api/admin/clips ; audit final, constat C3) ----------
+// L'état (/api/state) n'envoie plus tous les clips à l'équipe : leurs compteurs (admClipCounts, admClipStats) et les seuls
+// clips dont ses pages ont besoin d'emblée (recours, clips validés à risque élevé des retraits en cours, autres plateformes
+// de leurs envois). Chaque liste (modération, vue d'ensemble, fiche d'un clipper, fiche d'une campagne) et chaque fiche
+// d'un clip absent de db.publications demande sa page au serveur pendant le rendu : admClips(filtres) → entrée
+// { url, data, error, loading } ; le rendu affiche le chargement, puis la page est réaffichée à son arrivée si le dernier
+// rendu l'a utilisée (renderSeq, main.js). Les clips reçus (et les autres plateformes de leurs envois, related) rejoignent
+// db.publications : fiches, modales de décision, plafond partagé d'un envoi (otherLinksPaid), « Aussi publié sur ».
+// Après chaque action, refresh() (data.js) redemande les pages affichées avec l'état (admClipsToReload) et les adopte
+// en même temps que lui (admClipsAdopt) : les autres pages gardées sont oubliées. Une erreur se réessaie au bout de
+// 10 secondes au plus tôt, ou par « Réessayer ».
+const admClipCache = new Map(); // adresse → entrée
+const admClipShown = new Map(); // clé d'une liste par pages → adresse de la dernière page affichée
+let admClipGen = 0; // incrémenté à chaque adoption : une réponse d'avant est ignorée
+
+// Adresse d'une page : filtres dans un ordre fixe (même page, même adresse) ; ids triés.
+function admClipUrl({ status, sort, user, campaign, ids, page } = {}) {
+  const q = new URLSearchParams();
+  if (status) q.set("status", status);
+  if (sort && sort !== "recent") q.set("sort", sort);
+  if (user) q.set("user", user);
+  if (campaign) q.set("campaign", campaign);
+  if (ids && ids.length) q.set("ids", [...new Set(ids)].sort().join(","));
+  if (page) q.set("page", String(page));
+  const query = q.toString();
+  return `/api/admin/clips${query ? `?${query}` : ""}`;
+}
+// Clips d'une réponse ajoutés à db.publications (une copie plus récente remplace l'ancienne).
+function admClipAdd(r) {
+  const fresh = new Map([...(r.items || []), ...(r.related || [])].map((p) => [p.id, p]));
+  if (fresh.size) db.publications = db.publications.filter((p) => !fresh.has(p.id)).concat([...fresh.values()]);
+}
+function admClipLoad(e) {
+  const gen = admClipGen;
+  e.loading = true;
+  api("GET", e.url)
+    .then((r) => { if (gen !== admClipGen) return; Object.assign(e, { data: r, error: "", failedAt: 0 }); admClipAdd(r); })
+    .catch((err) => { if (gen !== admClipGen) return; Object.assign(e, { error: err.message || t("Une erreur est survenue, réessayez."), failedAt: Date.now() }); })
+    .then(() => {
+      if (gen !== admClipGen) return;
+      e.loading = false;
+      if (e.seq === renderSeq && state.route.area === "admin") admRerender();
+    });
+}
+// Page de clips pour ces filtres (voir plus haut), demandée au serveur si elle n'est pas encore là.
+function admClips(params) {
+  const url = admClipUrl(params);
+  let e = admClipCache.get(url);
+  if (!e) admClipCache.set(url, (e = { url, data: null, error: "", loading: false, failedAt: 0, seq: 0 }));
+  e.seq = renderSeq;
+  if (!e.data && !e.loading && (!e.failedAt || Date.now() - e.failedAt > 10_000)) admClipLoad(e);
+  return e;
+}
+// « Réessayer » d'une page en erreur.
+function admClipRetry(url) {
+  const e = admClipCache.get(url);
+  if (e && !e.loading) { e.failedAt = 0; admClipLoad(e); }
+  render();
+}
+// Clips des modales ouvertes (fiche, validation, refus, relevé, propriété), du dessus jusqu'à la première.
+const ADM_CLIP_MODALS = ["adm-clip", "adm-validate", "adm-ownership", "reject", "views"];
+function admModalChain() {
+  const list = [];
+  for (let m = state.modal; m; m = m.back) list.push(m);
+  return list;
+}
+// Pages à redemander avec l'état : celles du dernier rendu, les clips des modales ouvertes et les premiers clips des
+// fiches de campagne ouvertes (même sous une autre fiche).
+function admClipsToReload() {
+  const urls = [...admClipCache.values()].filter((e) => e.seq === renderSeq).map((e) => e.url);
+  const chain = admModalChain(), ids = chain.filter((m) => ADM_CLIP_MODALS.includes(m.type) && m.id).map((m) => m.id);
+  if (ids.length) urls.push(admClipUrl({ ids }));
+  chain.filter((m) => m.type === "adm-camp" && m.id).forEach((m) => urls.push(admClipUrl({ campaign: m.id })));
+  return [...new Set(urls)];
+}
+// Pages reçues avec l'état (refresh) : elles remplacent toutes les pages gardées ; null : échec, redemandée à l'affichage.
+function admClipsAdopt(urls, results) {
+  admClipGen++;
+  admClipCache.clear();
+  urls.forEach((url, i) => {
+    const r = results[i];
+    if (!r) return;
+    admClipCache.set(url, { url, data: r, error: "", loading: false, failedAt: 0, seq: renderSeq });
+    admClipAdd(r);
+  });
+}
+// Déconnexion, autre rôle : plus aucune page gardée.
+function admClipsReset() {
+  admClipGen++;
+  admClipCache.clear();
+  admClipShown.clear();
+}
+// Page de la liste `key` (« nom:filtres », comme paged) à afficher : celle demandée (pageOf) une fois arrivée ; avant, la
+// dernière page affichée de la même liste (aucune pour une liste qui s'ouvre ou change de filtres). → { e, d }
+// (e : entrée de la page demandée ; d : réponse affichée, ou null).
+function admClipView(key, params) {
+  const e = admClips({ ...params, page: pageOf(key) });
+  if (e.data) { admClipShown.set(key, e.url); return { e, d: e.data }; }
+  const prev = admClipCache.get(admClipShown.get(key) || "");
+  return { e, d: prev && prev.data ? prev.data : null };
+}
+// Page pas encore là : chargement, ou erreur avec « Réessayer ». inModal : dans une fiche (texte simple, état vide sans carte).
+function admClipWaiting(e, { inModal = false } = {}) {
+  if (e.error && !e.loading) {
+    const retry = `<button type="button" data-action="adm-clips-retry" data-value="${esc(e.url)}" class="${btn("secondary")}">${t("Réessayer")}</button>`;
+    return emptyState("alert", t("Clips indisponibles"), esc(tServer(e.error)), retry, inModal ? { inCard: true } : undefined);
+  }
+  const msg = `<p class="text-small text-fg-muted" role="status">${t("Chargement des clips…")}</p>`;
+  return inModal ? `<div class="mt-3">${msg}</div>` : card(msg);
+}
+// Liste de clips par pages : draw(clips de la page) dessine la page affichée, suivie de sa barre de pages ; empty : état
+// vide (aucun clip pour ces filtres). Une autre page demandée : la page affichée reste, barre « Mise à jour… » ; en
+// erreur, une alerte avec « Réessayer » sous la barre.
+function admClipList(key, params, draw, empty) {
+  const { e, d } = admClipView(key, params);
+  if (!d) return admClipWaiting(e);
+  if (!d.total) return empty;
+  const failed = !e.data && !e.loading && e.error
+    ? `<div class="mt-3">${alertBox("warning", `${esc(tServer(e.error))} <button type="button" data-action="adm-clips-retry" data-value="${esc(e.url)}" class="${btn("link")}">${t("Réessayer")}</button>`)}</div>` : "";
+  return `${draw(d.items)}${pagerNav(key, d.page, d.total, d.items.length, !e.data && e.loading)}${failed}`;
+}
+// Fiche d'un clip absent de db.publications (ouverte par une adresse, ou après un rechargement) : demandé au serveur par
+// son identifiant ; fiche d'attente pendant le chargement ou en erreur. "" quand le serveur a répondu sans lui (supprimé).
+function admClipFetch(id) {
+  const e = admClips({ ids: [id] });
+  if (e.data) return "";
+  return modalShell({
+    title: t("Fiche d'examen du clip"), body: admClipWaiting(e, { inModal: true }),
+    footer: `<button type="button" data-action="close-modal" class="${btn("secondary")}">${t("Fermer")}</button>`,
+  });
+}
+// Réaffichage à l'arrivée d'une page : rien ne rejoue son animation d'entrée (modale, tiroir, panneaux, déjà ouverts),
+// la modale qui reste la même garde son défilement, et la barre de pages qui attendait cette page reprend le focus si
+// personne ne l'a déplacé ailleurs entre-temps (pagerFocus, main.js).
+const ADM_ENTER = ["animate-fade-in", "animate-sheet-in", "sm:animate-modal-in", "animate-drawer-in", "animate-pop-in"];
+function admRerender() {
+  const dlg = topDialog(), title = dlg ? (dlg.querySelector("#modal-title") || {}).textContent : null;
+  const scroller = dlg && dlg.querySelector(".overflow-y-auto"), top = scroller ? scroller.scrollTop : 0;
+  const a = document.activeElement, wait = pagerWait && (!a || a === document.body || !!(a.closest && a.closest("[data-pager]"))) ? pagerWait : null;
+  render();
+  root.querySelectorAll(ADM_ENTER.map((c) => `.${c.replace(":", "\\:")}`).join(",")).forEach((el) => el.classList.remove(...ADM_ENTER));
+  const now = topDialog(), body = now && now.querySelector(".overflow-y-auto");
+  if (body && title !== null && (now.querySelector("#modal-title") || {}).textContent === title) body.scrollTop = top;
+  if (wait) pagerFocus(wait.key, wait.dir);
+  else pagerWait = null;
+}

@@ -79,7 +79,7 @@ function navigate(hash) {
 function onRoute() {
   const r = parseRoute(), prev = state.route, u = state.session ? me() : null;
   // Tout changement de page referme le tiroir, les panneaux de la barre du haut et la modale.
-  state.drawer = false; state.notifOpen = false; state.menuOpen = false; state.modal = null;
+  state.drawer = false; state.notifOpen = false; state.menuOpen = false; state.modal = null; pagerWait = null;
   if (r.area === "home" && offlineLanding) { state.route = r; return offlineLanding.show(LANG); }
   // Sans route précise : l'espace de l'utilisateur connecté, sinon la connexion.
   if (r.area === "home") return navigate(u ? homeOf(u) : "#/connexion");
@@ -120,9 +120,11 @@ function applyRouteItem(area, view, id) {
     if (view === "moderation") {
       // Recours (lien de la notification d'un nouveau recours) : sa fiche, la liste derrière sur l'onglet « Recours ».
       if ((db.appeals || []).some((a) => a.id === id)) { state.adm.modStatus = "Recours"; state.modal = { type: "adm-appeal", id }; return ""; }
+      // Clip absent des données de l'équipe (elles n'ont que ses compteurs et les clips des recours et des retraits à
+      // risque) : sa fiche le demande au serveur (admClipSheet) et la liste derrière s'ouvre sur les clips en attente.
       const p = db.publications.find((x) => x.id === id);
-      state.adm.modStatus = p && ["En attente", "Validée", "Refusée"].includes(p.status) ? p.status : "Toutes";
-      if (p) state.modal = { type: "adm-clip", id };
+      state.adm.modStatus = !p ? "En attente" : ["En attente", "Validée", "Refusée"].includes(p.status) ? p.status : "Toutes";
+      state.modal = { type: "adm-clip", id };
       return "";
     }
     const tx = db.transactions.find((x) => x.id === id);
@@ -573,7 +575,12 @@ function pageTitle(area) {
   return label ? `${label} · ${title} — ${BRAND}` : `${title} — ${BRAND}`;
 }
 
+// Numéro du rendu en cours : une page de clips demandée au serveur n'est réaffichée à son arrivée que si le dernier rendu
+// l'a utilisée (admClips, web/src/admin/01-commun.js).
+let renderSeq = 0;
+
 function render() {
+  renderSeq++;
   const area = state.route.area;
   // Version autonome : l'accueil public est dans ce même fichier ; un changement de langue (setLang) l'y réaffiche.
   if (area === "home") { if (offlineLanding) offlineLanding.show(LANG); return; }
@@ -676,6 +683,22 @@ function notifsRead(list, body) {
   api("POST", "/api/notifications/read", body).catch(() => act("POST", "/api/notifications/read", body));
 }
 
+// Nouvelle page d'une longue liste affichée : le haut de la liste revient à l'écran, le focus reste sur la barre de pages
+// (bouton dans le même sens, sinon l'autre), sans faire défiler la page jusqu'à elle. Page demandée au serveur (clips de
+// l'équipe) : sa barre est occupée (aria-busy) jusqu'à son arrivée, et c'est fait à ce moment-là (pagerWait, admRerender).
+let pagerWait = null; // { key, dir } : barre de pages qui attend sa nouvelle page
+function pagerFocus(key, dir) {
+  const nav = [...root.querySelectorAll("[data-pager]")].find((x) => x.dataset.pager === key && x.getClientRects().length > 0);
+  pagerWait = nav && nav.getAttribute("aria-busy") === "true" ? { key, dir } : null;
+  if (!nav || pagerWait) return;
+  // Sous la barre du haut (scroll-padding-top de web/styles.css). Saut immédiat, sans le défilement animé de la page
+  // (scroll-behavior: smooth, app/theme.css) : la liste a changé, l'animer à travers les nouvelles lignes n'apporte rien.
+  const list = nav.previousElementSibling, html = document.documentElement, smooth = html.style.scrollBehavior;
+  if (list) { html.style.scrollBehavior = "auto"; list.scrollIntoView({ block: "start" }); html.style.scrollBehavior = smooth; }
+  const target = nav.querySelector(`[data-dir="${dir}"]:not([disabled])`) || nav.querySelector("button:not([disabled])");
+  if (target) target.focus({ preventScroll: true });
+}
+
 // Actions de la coquille et des écrans de connexion. Renvoie false si l'action appartient à l'espace affiché.
 function shellAction(action, el) {
   switch (action) {
@@ -684,21 +707,11 @@ function shellAction(action, el) {
     case "account-menu": state.menuOpen = !state.menuOpen; state.notifOpen = false; break;
     // Mentions légales, Aide et support : pages à créer.
     case "soon": toast(t("Bientôt disponible"), "info"); return true;
-    // Page suivante ou précédente d'une longue liste (paged) : le haut de la liste revient à l'écran, le focus reste sur
-    // la barre de pages (bouton dans le même sens, sinon l'autre), sans faire défiler la page jusqu'à elle.
+    // Page suivante ou précédente d'une longue liste (paged, ou pages du serveur) : voir pagerFocus.
     case "list-page": {
-      const key = el.dataset.key, dir = el.dataset.dir;
-      pageSet(key, el.dataset.value);
+      pageSet(el.dataset.key, el.dataset.value);
       render();
-      const nav = [...root.querySelectorAll("[data-pager]")].find((x) => x.dataset.pager === key && x.getClientRects().length > 0);
-      if (nav) {
-        // Sous la barre du haut (scroll-padding-top de web/styles.css). Saut immédiat, sans le défilement animé de la page
-        // (scroll-behavior: smooth, app/theme.css) : la liste a changé, l'animer à travers les nouvelles lignes n'apporte rien.
-        const list = nav.previousElementSibling, html = document.documentElement, smooth = html.style.scrollBehavior;
-        if (list) { html.style.scrollBehavior = "auto"; list.scrollIntoView({ block: "start" }); html.style.scrollBehavior = smooth; }
-        const target = nav.querySelector(`[data-dir="${dir}"]:not([disabled])`) || nav.querySelector("button:not([disabled])");
-        if (target) target.focus({ preventScroll: true });
-      }
+      pagerFocus(el.dataset.key, el.dataset.dir);
       return true;
     }
     case "read-all": notifsRead(myNotifs(), {}); return true;

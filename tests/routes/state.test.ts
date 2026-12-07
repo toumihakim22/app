@@ -2,13 +2,15 @@
 // clipper ne voit ni la commission ni le montant réservé d'une campagne, une agence ne voit des clippers que leur profil
 // public, les champs de contrôle des clips restent à l'équipe). Opérations : les plus récentes, et toutes celles en cours
 // quel que soit leur âge (l'équipe traite chaque demande, l'agence voit son crédit en attente). Historique d'un clip :
-// envoyé à part, à l'équipe seulement (GET /api/clips/[id]/history), le même que celui que l'état envoyait.
+// envoyé à part, à l'équipe seulement (GET /api/clips/[id]/history), le même que celui que l'état envoyait. Clips de
+// l'équipe : l'état n'en envoie que les compteurs et ceux des recours et des retraits à risque ; ses listes arrivent page par
+// page (GET /api/admin/clips ; requêtes et pages : tests/clip-pages-db.test.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { newId } from "../../lib/server/ids";
-import { admin, campaignBody, fails, liveCampaign, ok, signup, state, submitClip, txOf, verifiedClipper } from "./actors";
+import { admin, campaignBody, fails, liveCampaign, ok, signup, state, submitClip, teamClip, txOf, verifiedClipper } from "./actors";
 import { client, withTestDb } from "./harness";
 
 withTestDb("cb-routes-state-");
@@ -26,7 +28,7 @@ const ids = (rows: Row[]) => rows.map((r) => r.id).sort();
 
 test("état de chaque rôle : ses données seulement, sans champ réservé à un autre rôle", async () => {
   const team = await admin(), agency = await signup("agence"), rival = await signup("agence");
-  const live = await liveCampaign(agency, team, { platforms: ["TikTok"] });
+  const live = await liveCampaign(agency, team, { platforms: ["TikTok"], minPayout: 500 });
   const rivalLive = await liveCampaign(rival, team, { platforms: ["TikTok"] });
   const rivalPending = ok(await rival("POST", "/api/campaigns", campaignBody()), "campagne en attente").data.id as string;
   const clipper = await verifiedClipper(["TikTok"]), other = await verifiedClipper(["TikTok"]);
@@ -59,10 +61,22 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
   assert.deepEqual(a.appeals, []);
   assert.ok(["leaderboard", "referral", "lessons", "tracking", "serverErrors", "accounting"].every((k) => !(k in a)));
 
-  // Équipe : tout, champs de contrôle compris (l'historique jour par jour est envoyé à part).
+  // Équipe : tout, champs de contrôle compris (l'historique jour par jour est envoyé à part). Ses clips : les compteurs de
+  // tous (clipCounts) et de chaque campagne (clipStats), et ceux des recours et des retraits à risque, ici aucun ; ses listes
+  // arrivent page par page, avec les mêmes champs (GET /api/admin/clips).
   const t = await state(team);
-  assert.ok([mine, theirs].every((id) => t.publications.some((p: Row) => p.id === id)));
-  for (const p of t.publications) assert.ok(ADMIN_CLIP.every((k) => k in p) && !("history" in p));
+  assert.deepEqual(t.publications, []);
+  const page = ok(await team("GET", "/api/admin/clips"), "clips de l'équipe").data;
+  assert.ok([mine, theirs].every((id) => page.items.some((p: Row) => p.id === id)));
+  for (const p of page.items) assert.ok(ADMIN_CLIP.every((k) => k in p) && !("history" in p));
+  const { under, ...counts } = t.clipCounts;
+  assert.deepEqual(counts, page.counts);
+  // Sous le seuil : clips en attente dont les vues ne paient pas encore le minimum de leur campagne (le mien, campagne à
+  // 500 DA minimum ; pas l'autre, campagne sans minimum).
+  assert.equal(under, 1, "clips en attente sous le seuil de paiement");
+  assert.deepEqual(t.campaigns.find((x: Row) => x.id === live).clipStats, { total: 1, pending: 1, views: 0 });
+  assert.ok(t.campaigns.every((x: { clipStats?: object }) => x.clipStats), "compteurs de chaque campagne");
+  assert.ok(!("clipCounts" in c) && !("clipCounts" in a) && !c.campaigns.some((x: object) => "clipStats" in x) && !a.campaigns.some((x: object) => "clipStats" in x), "compteurs réservés à l'équipe");
   assert.ok(ADMIN_ONLY.every((k) => k in t));
   assert.ok(t.users.every((u: { email?: string }) => typeof u.email === "string"));
 
@@ -71,6 +85,31 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
   assert.equal(v.user, null);
   assert.ok(v.public.campaigns.some((x: Row) => x.id === live) && !v.public.campaigns.some((x: Row) => x.id === rivalPending));
   for (const x of v.public.campaigns) assert.deepEqual(keys(x), PUBLIC_CAMPAIGN);
+});
+
+test("clips de l'équipe page par page : équipe seulement, paramètres contrôlés, clips demandés par leur identifiant", async () => {
+  const team = await admin(), agency = await signup("agence");
+  const live = await liveCampaign(agency, team, { platforms: ["TikTok", "Instagram"] });
+  const clipper = await verifiedClipper(["TikTok", "Instagram"]);
+  const [tiktok, instagram] = await submitClip(clipper, live, ["TikTok", "Instagram"]);
+  for (const who of [client({ ip: "203.0.113.96" }), clipper, agency]) {
+    const r = await who("GET", "/api/admin/clips");
+    assert.ok(r.status === 401 || r.status === 403, `accès refusé : ${r.status}`);
+  }
+  fails(await team("GET", "/api/admin/clips?status=Payée"), 400, "Statut invalide");
+  fails(await team("GET", "/api/admin/clips?sort=vues"), 400, "Tri invalide");
+  fails(await team("GET", "/api/admin/clips?page=-1"), 400, "Page invalide");
+  fails(await team("GET", "/api/admin/clips?page=1.5"), 400, "Page invalide");
+  fails(await team("GET", "/api/admin/clips?ids=,,"), 400, "Clips invalides");
+  fails(await team("GET", `/api/admin/clips?ids=${Array.from({ length: 51 }, (_, i) => `c${i}`).join(",")}`), 400, "Trop de clips demandés (50 au plus)");
+  // Clips d'un clipper, d'une campagne, ou par leur identifiant (l'autre plateforme du même envoi suit dans related).
+  const mine = ok(await team("GET", `/api/admin/clips?user=${clipper.id}&status=${encodeURIComponent("En attente")}`), "clips du clipper").data;
+  assert.deepEqual([ids(mine.items), mine.total, mine.page, mine.pageSize], [[tiktok, instagram].sort(), 2, 0, 50]);
+  assert.deepEqual(mine.counts, { pending: 2, validated: 0, refused: 0, total: 2, views: 0 });
+  assert.equal(ok(await team("GET", `/api/admin/clips?campaign=${live}&sort=risk`), "clips de la campagne").data.total, 2);
+  const one = ok(await team("GET", `/api/admin/clips?ids=${tiktok},inconnu`), "clip par son identifiant").data;
+  assert.deepEqual([ids(one.items), ids(one.related)], [[tiktok], [instagram]]);
+  assert.equal((await teamClip(team, "inconnu")), undefined);
 });
 
 test("opérations : les plus récentes, et toutes celles en cours quel que soit leur âge", async () => {

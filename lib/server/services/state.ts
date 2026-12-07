@@ -12,7 +12,7 @@ import { OAUTH_PROVIDERS } from "../validation";
 import { PLATFORMS } from "../gradients";
 import { documentNumbers } from "./documents";
 import { socialView } from "./social";
-import { isOwnershipPayable } from "./ownership";
+import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingUnderThreshold, publicationView } from "./clip-pages";
 import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WINDOW_DAYS, utcDay } from "../rules";
 import { simulatedPlatforms, TRACK_EVERY_HOURS, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
@@ -94,8 +94,11 @@ export async function stateFor(user: User) {
     : [];
   const clippersOf = new Map(memberCounts.map((r) => [r.id, Number(r.n)]));
 
-  const pubRows = await db.select().from(P).where(
-    isAdmin ? undefined : isAgency ? (campaignIds.length ? inArray(P.campaignId, campaignIds) : sql`false`) : eq(P.userId, user.id),
+  // Clips : les siens pour un clipper, ceux reçus sur ses campagnes pour une agence. L'équipe n'en reçoit ici que les
+  // compteurs et les clips dont ses pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page
+  // (GET /api/admin/clips, services/clip-pages.ts).
+  const pubRows = isAdmin ? [] : await db.select().from(P).where(
+    isAgency ? (campaignIds.length ? inArray(P.campaignId, campaignIds) : sql`false`) : eq(P.userId, user.id),
   ).orderBy(desc(P.createdAt));
 
   // Conversations de campagne : les siennes pour un clipper (campagnes qu'il voit), celles de ses campagnes pour une
@@ -148,6 +151,9 @@ export async function stateFor(user: User) {
   const A = schema.appeals;
   const appealRows = isAdmin ? await db.select().from(A).orderBy(desc(A.createdAt))
     : isClipper ? await db.select().from(A).where(eq(A.userId, user.id)).orderBy(desc(A.createdAt)) : [];
+  // Équipe : clips des recours et des retraits à risque (adminWorkingSet), compteurs de tous les clips et de chaque campagne.
+  const adminClips = isAdmin ? await adminWorkingSet(db, appealRows.map((a) => a.publicationId)) : [];
+  const clipStats = isAdmin ? await campaignClipStats(db) : null;
 
   // Séries des graphiques.
   let series: { daily: number[]; label: string };
@@ -179,19 +185,17 @@ export async function stateFor(user: User) {
       ...(isAdmin ? fullUser(u) : u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && (isAdmin || u.id === user.id) ? { socialAccounts: socialOf(u.id) } : {}),
     })),
+    // clipStats (équipe) : clips reçus, en attente et vues des clips validés de la campagne (ses clips arrivent page par page).
     campaigns: campaignRows.map((c) => (isClipper ? clipperCampaign(c, clippersOf.get(c.id) ?? 0)
-      : { ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0 })),
+      : { ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0,
+        ...(clipStats ? { clipStats: clipStats.get(c.id) ?? NO_CLIP_STATS } : {}) })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
-    // Score de risque, signaux et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe avant validation ou
-    // paiement, isOwnershipPayable) : pour l'admin seulement ; son historique jour par jour à part (clipHistory).
-    publications: pubRows.map((p) => ({
-      id: p.id, userId: p.userId, campaign: p.campaignId, title: p.title, platform: p.platform, url: p.url, batch: p.batch, views: p.views, likes: p.likes,
-      checkedAt: p.checkedAt?.toISOString() ?? null, status: p.status, reason: p.reason, paid: p.paid, date: day(p.createdAt),
-      ...(isAdmin ? {
-        riskScore: p.riskScore, riskFlags: p.riskFlags, duplicateOf: p.duplicateOf,
-        ownership: p.ownership, ownershipNote: p.ownershipNote, ownershipCheckedAt: p.ownershipCheckedAt?.toISOString() ?? null, ownershipToConfirm: !isOwnershipPayable(p.ownership),
-      } : {}),
-    })),
+    // Score de risque, signaux et propriété de la vidéo : pour l'admin seulement (publicationView) ; son historique jour
+    // par jour à part (clipHistory).
+    publications: (isAdmin ? adminClips : pubRows).map((p) => publicationView(p, isAdmin)),
+    // Équipe : nombre de clips par statut, vues des clips validés, clips en attente sous le seuil de paiement (vue d'ensemble,
+    // modération, badge de la navigation).
+    ...(isAdmin ? { clipCounts: { ...(await clipCounts(db)), under: await pendingUnderThreshold(db) } } : {}),
     appeals: appealRows.map((a) => ({
       id: a.id, publicationId: a.publicationId, userId: a.userId, message: a.message, proof: a.proof, status: a.status, decisionNote: a.decisionNote,
       decidedAt: a.decidedAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(), ...(isAdmin ? { decidedBy: a.decidedBy } : {}),

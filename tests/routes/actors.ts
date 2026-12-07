@@ -47,6 +47,11 @@ export async function admin(): Promise<Actor> {
 }
 
 export const state = async (c: Client) => ok(await c("GET", "/api/state"), "état").data;
+/**
+ * Clip vu par l'équipe, demandé par son identifiant (GET /api/admin/clips?ids=…) : l'état ne lui envoie plus tous les
+ * clips (audit final, constat C3). undefined s'il n'existe pas.
+ */
+export const teamClip = async (team: Client, id: string) => ok(await team("GET", `/api/admin/clips?ids=${encodeURIComponent(id)}`), "clip de l'équipe").data.items[0];
 
 /** Opération d'un compte vue par l'équipe (retrait, recharge), par sa référence ou la plus récente de ce type. */
 export async function txOf(team: Actor, userId: string, type: string, ref?: string) {

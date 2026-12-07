@@ -27,6 +27,7 @@ type Access = "public" | "user" | "cron" | "webhook" | Role[];
 
 const ADMIN: Role[] = ["admin"], AGENCY: Role[] = ["agence"], CLIPPER: Role[] = ["clipper"];
 const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
+  "/api/admin/clips": { GET: ADMIN },
   "/api/admin/finance": { GET: ADMIN },
   "/api/admin/finance/entries": { POST: ADMIN },
   "/api/admin/finance/export": { GET: ADMIN },

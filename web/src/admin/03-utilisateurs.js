@@ -159,7 +159,6 @@ function aUtilisateur() {
   }
   const agency = u.role === "agence", clipper = u.role === "clipper", admin = u.role === "admin", self = u.id === state.session;
   const camps = agency ? db.campaigns.filter((c) => c.ownerId === u.id) : [];
-  const pubs = clipper ? db.publications.filter((p) => p.userId === u.id) : [];
   const txs = db.transactions.filter((tx) => tx.userId === u.id && tx.type === (agency ? "recharge" : "retrait"));
 
   // En-tête : couverture (agence), photo, nom et badge, rôle et statut, coordonnées.
@@ -208,14 +207,15 @@ function aUtilisateur() {
   }
 
   if (agency) {
-    const running = camps.filter((c) => c.status === "Active" || c.status === "En pause"), clips = db.publications.filter((p) => camps.some((c) => c.id === p.campaign));
-    const waiting = camps.filter((c) => c.status === "En attente").length, toModerate = clips.filter((p) => p.status === "En attente").length;
+    // Clips reçus sur ses campagnes : compteurs de chaque campagne envoyés avec l'état (admClipStats).
+    const running = camps.filter((c) => c.status === "Active" || c.status === "En pause"), received = admSum(camps, (c) => admClipStats(c).total);
+    const waiting = camps.filter((c) => c.status === "En attente").length, toModerate = admSum(camps, (c) => admClipStats(c).pending);
     const toConfirm = admSum(txs.filter((tx) => tx.status === "En cours" && !admOnlinePay(tx)), (tx) => tx.amount);
     const kpis = [
       kpi({ label: t("Crédit disponible"), value: bigMoney(u.credit || 0), sub: toConfirm ? t("{amount} de recharge à confirmer", { amount: da(toConfirm) }) : t("pour financer ses campagnes") }),
       kpi({ label: t("Campagnes en cours"), value: kpiValue(fmt(running.length)), sub: waiting ? t("{n} en attente de vérification", { n: fmt(waiting) }) : t("sur {count}", { count: plural(camps.length, "campagne", "campagnes") }) }),
       kpi({ label: t("Budget consommé"), value: bigMoney(admSum(camps, (c) => c.spent)), sub: t("sur {amount} engagés", { amount: da(admSum(running, (c) => c.budget)) }) }),
-      kpi({ label: t("Clips reçus"), value: kpiValue(fmt(clips.length)), sub: toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("Tout est modéré") }),
+      kpi({ label: t("Clips reçus"), value: kpiValue(fmt(received)), sub: toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("Tout est modéré") }),
     ];
     return `${crumb(u.name)}${header}
       <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
@@ -226,14 +226,14 @@ function aUtilisateur() {
       ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici."))}`;
   }
 
-  // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits.
-  const count = (s) => pubs.filter((p) => p.status === s).length;
-  const views = admSum(pubs.filter((p) => p.status === "Validée"), (p) => p.views), acc = admAccountValue(u.payoutAccount);
+  // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits. Ses clips
+  // arrivent page par page (admClipList) ; leurs compteurs avec chaque page (tirets jusqu'à la première).
+  const clipKey = `adm-user-clips:${u.id}`, counts = (admClipView(clipKey, { user: u.id }).d || {}).counts, acc = admAccountValue(u.payoutAccount);
   const kpis = [
     kpi({ label: t("Gains totaux"), value: bigMoney(totalEarned(u)), sub: t("depuis l'inscription") }),
     kpi({ label: t("Solde retirable"), value: bigMoney(balance(u)), sub: pendingAmount(u) ? t("{amount} en rétention", { amount: da(pendingAmount(u)) }) : t("aucun gain en rétention") }),
-    kpi({ label: t("Clips soumis"), value: kpiValue(fmt(pubs.length)), sub: t("{validated} · {pending} en attente", { validated: plural(count("Validée"), "validé", "validés"), pending: fmt(count("En attente")) }) }),
-    kpi({ label: t("Vues validées"), value: kpiValue(compact(views)), sub: count("Refusée") ? plural(count("Refusée"), "clip refusé", "clips refusés") : t("aucun clip refusé") }),
+    kpi({ label: t("Clips soumis"), value: kpiValue(counts ? fmt(counts.total) : "—"), sub: counts ? t("{validated} · {pending} en attente", { validated: plural(counts.validated, "validé", "validés"), pending: fmt(counts.pending) }) : "" }),
+    kpi({ label: t("Vues validées"), value: kpiValue(counts ? compact(counts.views) : "—"), sub: !counts ? "" : counts.refused ? plural(counts.refused, "clip refusé", "clips refusés") : t("aucun clip refusé") }),
   ];
   const payout = card(`${cardHeader(t("Moyen de retrait"), t("Compte sur lequel ses retraits sont virés."))}
       <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">${u.payoutMethod
@@ -263,7 +263,7 @@ function aUtilisateur() {
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
-    ${pubs.length ? admPaged(pubs, `adm-user-clips:${u.id}`, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl")) : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
+    ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
     ${sectionHeader(t("Retraits"))}
     ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
 }

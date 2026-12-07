@@ -512,3 +512,11 @@ I18N_RX.en.push(
   [/^Frais de prestataire de paiement de ([\d\s]+ DA) enregistrés par (.+)\. Motif : ([\s\S]+)$/, "Payment provider fee of $1 recorded by $2. Reason: $3"],
   [/^Correction impossible : le crédit de l'agence \(([+-]?[\d\s]+ DA)\) deviendrait négatif$/, "Correction not possible: the agency's credit ($1) would become negative"],
 );
+
+// Clips de l'équipe, page par page (lib/server/validation.ts : clipListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable », « Campagne introuvable », « Clip introuvable » sont déjà plus haut.
+Object.assign(I18N.en, {
+  "Tri invalide": "Invalid sort order",
+  "Clips invalides": "Invalid clips",
+  "Trop de clips demandés (50 au plus)": "Too many clips requested (50 at most)",
+});

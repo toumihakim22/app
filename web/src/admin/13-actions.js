@@ -17,6 +17,8 @@ function handleAdminAction(action, el) {
     case "adm-mod-status": state.adm.modStatus = v; return render();
     case "adm-msg-filter": state.adm.msgFilter = v; return render();
     case "adm-mod-sort": state.adm.modSort = v === "risk" ? "risk" : "recent"; return render();
+    // Page de clips en erreur (modération, fiches) : redemandée au serveur.
+    case "adm-clips-retry": return admClipRetry(v);
     // Relevé des vues de tous les clips suivis, sans attendre le prochain passage automatique.
     case "adm-track-views": return act("POST", "/api/admin/track-views", null, (r) => (r.failed
       ? t("Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.", { clips: plural(r.updated, "clip", "clips"), total: fmt(r.total), failed: fmt(r.failed) })
@@ -28,7 +30,7 @@ function handleAdminAction(action, el) {
     // Carte « À traiter », lien vers Paiements : le lien ouvre la page (changement d'adresse), on y présélectionne la file.
     case "adm-focus":
       // Que des recours à examiner : la carte ouvre l'onglet « Recours ».
-      if (v === "moderation") state.adm.modStatus = !pendingPubs().length && admPendingAppeals().length ? "Recours" : "En attente";
+      if (v === "moderation") state.adm.modStatus = !admClipCounts().pending && admPendingAppeals().length ? "Recours" : "En attente";
       if (v === "campagnes" && db.campaigns.some((c) => c.status === "En attente")) Object.assign(state.adm, { campQ: "", campStatus: "En attente" });
       if (v === "retraits") state.adm.payTab = pendingWithdrawals().length || !pendingRecharges().length ? "retraits" : "recharges";
       if (v === "recharges") state.adm.payTab = "recharges";

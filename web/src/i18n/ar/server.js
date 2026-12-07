@@ -526,3 +526,11 @@ I18N_RX.ar.push(
   [/^Frais de prestataire de paiement de ([\d\s]+ DA) enregistrés par (.+)\. Motif : ([\s\S]+)$/, "سجّل $2 رسوم مزوّد دفع بقيمة $1. السبب: $3"],
   [/^Correction impossible : le crédit de l'agence \(([+-]?[\d\s]+ DA)\) deviendrait négatif$/, "التصحيح غير ممكن: سيصبح رصيد الوكالة ($1) سالبًا"],
 );
+
+// Clips de l'équipe, page par page (lib/server/validation.ts : clipListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable », « Campagne introuvable », « Clip introuvable » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Tri invalide": "ترتيب غير صالح",
+  "Clips invalides": "مقاطع غير صالحة",
+  "Trop de clips demandés (50 au plus)": "عدد المقاطع المطلوبة كبير جدًا (50 على الأكثر)",
+});
