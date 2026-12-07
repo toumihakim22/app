@@ -2,7 +2,7 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { SignupPayload } from "../db/schema";
-import { createSession, endOtherSessions, type User } from "../auth";
+import { createSession, endOtherSessions, forgetOtherDevices, openSession, type User } from "../auth";
 import { EmailError, sendEmail } from "../email";
 import { logActivity } from "../events";
 import { badRequest, forbidden } from "../http";
@@ -116,7 +116,7 @@ export async function login(emailInput: string, password: string) {
   if (user.status === "Suspendu") throw forbidden("Votre compte est suspendu. Contactez le support.");
   const settings = await getSettings();
   if (settings.maintenance && user.role !== "admin") throw forbidden(`${BRAND_NAME} est en maintenance, réessayez plus tard`);
-  await createSession(user.id);
+  await openSession(user);
   return user;
 }
 
@@ -175,7 +175,10 @@ export async function resetPassword(emailInput: string, code: string, password: 
   const db = await getDb();
   const [user] = await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.email, email)).returning();
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
-  await createSession(user.id);
+  await forgetOtherDevices(user.id);
+  // Compte de l'équipe : session en attente du code de la double authentification, comme après la connexion.
+  await openSession(user);
+  return user;
 }
 
 /**
@@ -190,4 +193,5 @@ export async function changePassword(userId: string, current: string, next: stri
   if (!strongEnough(next)) throw badRequest(WEAK_NEW_PASSWORD);
   await db.update(schema.users).set({ passwordHash: await hashPassword(next) }).where(eq(schema.users.id, userId));
   await endOtherSessions(userId);
+  await forgetOtherDevices(userId);
 }

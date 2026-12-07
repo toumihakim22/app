@@ -2,7 +2,9 @@
 // limite tient même si l'hébergeur lance plusieurs instances ou redémarre le serveur, ce que la table en mémoire de
 // chaque instance ne garantissait pas. Fenêtre fixe : la première requête d'un sujet ouvre une fenêtre de `windowMs`,
 // chaque requête de la fenêtre est comptée (réussie ou non) et, au-delà de `max`, refusée (429, en-tête Retry-After)
-// jusqu'à la fin de la fenêtre. L'heure de référence est celle de PostgreSQL : toutes les instances partagent la même.
+// jusqu'à la fin de la fenêtre. La connexion et le code de la double authentification rendent leurs essais réussis
+// (forgive) : seuls leurs échecs comptent. L'heure de référence est celle de PostgreSQL : toutes les instances partagent
+// la même.
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
@@ -13,13 +15,17 @@ const MIN = 60_000, HOUR = 60 * MIN;
 /**
  * [max, windowMs] de chaque limite, et son sujet. Codes email : par boîte mail (mailboxKey : « a+1@gmail.com » et
  * « a@gmail.com » sont la même boîte), qu'un compte existe ou non (le mot de passe oublié ne révèle pas les comptes
- * inscrits). Connexion : par adresse IP et email, par email seul (essais répartis sur beaucoup d'adresses IP) et par
- * adresse IP seule (un même appareil qui essaie beaucoup de comptes).
+ * inscrits). Connexion (échecs seulement) : par adresse IP et email, par adresse IP seule (un même appareil qui essaie
+ * beaucoup de comptes) et par email seul (essais répartis sur beaucoup d'adresses IP) ; depuis un appareil déjà connu
+ * du compte, par appareil au lieu de l'email seul : un tiers qui essaie des mots de passe ne bloque pas le titulaire.
  */
 export const LIMITS = {
   login: [10, 15 * MIN], // adresse IP + email
-  loginEmail: [30, HOUR], // email
+  loginEmail: [30, HOUR], // email (appareil inconnu du compte)
+  loginDevice: [10, 15 * MIN], // appareil connu du compte (cookie cb_device), à la place de loginEmail
   loginIp: [100, 15 * MIN], // adresse IP
+  twoFactor: [5, HOUR], // compte de l'équipe : codes de la double authentification (échecs seulement)
+  twoFactorIp: [20, 15 * MIN], // adresse IP : codes de la double authentification (échecs seulement)
   oauth: [30, 15 * MIN], // adresse IP
   signup: [10, 15 * MIN], // adresse IP
   emailCode: [5, HOUR], // boîte mail : codes d'inscription et de mot de passe oublié envoyés
@@ -84,6 +90,16 @@ async function hit(name: string, subject: string, windowMs: number) {
     .returning({ count: R.count, retryAfter: sql<number>`greatest(1, ceil(extract(epoch from ${R.resetAt} - now())))::integer` });
   if (randomInt(PURGE_ONE_IN) === 0) await purgeExpiredRateLimits().catch((err) => console.error("[rate-limit] purge", err));
   return row;
+}
+
+/**
+ * Rend une requête comptée par rateLimit dans la fenêtre en cours (connexion réussie : seuls les échecs comptent). La
+ * requête a d'abord été comptée, comme toute autre : des essais simultanés ne dépassent jamais `max`, même avant d'être
+ * vérifiés.
+ */
+export async function forgive(name: LimitName, subject: string): Promise<void> {
+  const db = await getDb(), R = schema.rateLimits;
+  await db.update(R).set({ count: sql`greatest(${R.count} - 1, 0)` }).where(and(eq(R.key, rateLimitKey(name, subject)), gt(R.resetAt, sql`now()`)));
 }
 
 /**

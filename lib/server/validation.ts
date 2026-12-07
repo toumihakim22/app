@@ -35,6 +35,9 @@ export const verifySchema = z.object({ email, code });
 export const loginSchema = z.object({ email, password });
 export const forgotSchema = z.object({ email });
 export const resetSchema = z.object({ email, code, password });
+// Code de la double authentification de l'équipe (6 chiffres de son application) ; secret : à l'activation, la clé
+// proposée par le serveur (lib/server/services/two-factor.ts), renvoyée avec le premier code.
+export const twoFactorSchema = z.object({ code, secret: z.string().regex(/^[A-Z2-7]{32}$/, "Clé de la double authentification invalide").optional() });
 // current : obligatoire si le compte a déjà un mot de passe (un compte créé avec Google, Apple ou Discord peut en définir un).
 export const changePasswordSchema = z.object({ current: z.string().max(200).default(""), next: password });
 

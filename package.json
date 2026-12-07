@@ -14,6 +14,7 @@
     "db:backup": "tsx scripts/db-backup.mts",
     "db:restore": "tsx scripts/db-restore.mts",
     "cron:views": "tsx scripts/track-views.mts",
+    "admin:2fa-reset": "tsx scripts/admin-2fa-reset.mts",
     "test": "tsx --test tests/*.test.ts",
     "test:routes": "tsx --tsconfig tests/routes/tsconfig.json --test tests/routes/*.test.ts",
     "build:app": "node web/build.mjs",
