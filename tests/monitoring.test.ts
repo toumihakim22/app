@@ -10,6 +10,9 @@ test("même sorte d'erreur malgré les identifiants, références et nombres qui
   assert.equal(normalizeError("Clip abcdefghijklmnop introuvable"), "Clip :id introuvable");
   assert.equal(normalizeError("Montant inattendu (webhook) : 1500 DA payés pour une recharge de 2000 DA (réf. T-7K3F9Q, checkout 01hj8nqd5s4x6h3h0ckt5vvd3v)"),
     "Montant inattendu (webhook) : # DA payés pour une recharge de # DA (réf. T-…, checkout :id)");
+  // Références de 8 caractères (depuis l'audit final, M3) comme les anciennes de 6 : une seule sorte d'erreur.
+  assert.equal(normalizeError("Recharge T-7K3F9Q2M introuvable"), "Recharge T-… introuvable");
+  assert.equal(normalizeError("Recharge T-0A1B2C3D introuvable"), normalizeError("Recharge T-7K3F9Q introuvable"));
   assert.equal(normalizeError("id 49a3999c-0ce1-4ea6-ab68-afcd6dc2e794 refusé"), "id :id refusé");
   assert.equal(normalizeError("api.tiktok.com : 429 Too Many Requests"), "api.tiktok.com : # Too Many Requests");
   // Les mots, même longs, et les sources restent tels quels.

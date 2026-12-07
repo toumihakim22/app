@@ -19,7 +19,8 @@ type Role = "clipper" | "agence" | "admin";
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
 type Method = (typeof METHODS)[number];
 /**
- * public : sans connexion (inscription, connexion, état public, images, lien de parrainage, état du service) ;
+ * public : sans connexion (inscription, connexion et code de la double authentification de l'équipe, état public, images,
+ * lien de parrainage, état du service) ;
  * user : tout compte connecté ; rôles : ces rôles seulement ; cron : planificateur (Authorization: Bearer <CRON_SECRET>),
  * jamais une session ; webhook : serveurs de Chargily (signature du corps), jamais une session.
  */
@@ -36,6 +37,7 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/admin/users/[id]": { PATCH: ADMIN },
   "/api/admin/users/[id]/verification": { POST: ADMIN },
   "/api/appeals/[id]/review": { POST: ADMIN },
+  "/api/auth/2fa": { POST: "public" },
   "/api/auth/forgot": { POST: "public" },
   "/api/auth/login": { POST: "public" },
   "/api/auth/logout": { POST: "public" },

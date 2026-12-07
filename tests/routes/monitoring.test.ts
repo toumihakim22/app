@@ -240,7 +240,7 @@ test("paiement en ligne d'un montant inattendu : refusé, suivi et signalé à l
     setEnv({ CHARGILY_SECRET_KEY: undefined });
   }
   const [row] = (await errorsOf("chargily")).filter((r) => r.message.startsWith("Montant inattendu"));
-  assert.match(row.message, /^Montant inattendu \(webhook\) : 1000 DA payés pour une recharge de 30000 DA \(réf\. T-[0-9A-Z]{6}, checkout checkout_[0-9a-z]{16}\)$/);
+  assert.match(row.message, /^Montant inattendu \(webhook\) : 1000 DA payés pour une recharge de 30000 DA \(réf\. T-[0-9A-Z]{8}, checkout checkout_[0-9a-z]{16}\)$/);
   assert.equal(alerts().length, 1);
   assert.match(alerts()[0].body.text, /Montant inattendu \(webhook\)/);
   // Rien n'est crédité : la recharge reste en cours.

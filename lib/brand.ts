@@ -7,7 +7,7 @@
 //
 // Restent volontairement à part (à traiter lors du vrai changement de nom, car les changer a des effets) :
 //   - les adresses email des comptes (@clipboost.dz) et le mot de passe d'exemple Clipboost2026 ;
-//   - les noms techniques : cookie de session cb_session, clés du navigateur (clipboost-theme, clipboost-lang…),
+//   - les noms techniques : cookies cb_session (session) et cb_device (appareil connu), clés du navigateur (clipboost-theme, clipboost-lang…),
 //     verrous de la base (clipboost-documents…), window.__CLIPBOOST_OFFLINE__ : les changer déconnecterait les
 //     utilisateurs ou effacerait leurs préférences ;
 //   - le texte des leçons de départ de l'Académie (lib/server/academy-lessons.ts) : la migration 0011 l'a déjà
