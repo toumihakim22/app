@@ -4,7 +4,9 @@
 // quel que soit leur âge (l'équipe traite chaque demande, l'agence voit son crédit en attente). Historique d'un clip :
 // envoyé à part, à l'équipe seulement (GET /api/clips/[id]/history), le même que celui que l'état envoyait. Clips de
 // l'équipe : l'état n'en envoie que les compteurs et ceux des recours et des retraits à risque ; ses listes arrivent page par
-// page (GET /api/admin/clips ; requêtes et pages : tests/clip-pages-db.test.ts).
+// page (GET /api/admin/clips ; requêtes et pages : tests/clip-pages-db.test.ts). Comptes de l'équipe : leurs compteurs, les
+// agences, l'équipe et les comptes que ses autres données nomment ; les autres arrivent page par page (GET /api/admin/users)
+// ou avec les pages de clips (leurs auteurs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
@@ -79,6 +81,26 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
   assert.ok(!("clipCounts" in c) && !("clipCounts" in a) && !c.campaigns.some((x: object) => "clipStats" in x) && !a.campaigns.some((x: object) => "clipStats" in x), "compteurs réservés à l'équipe");
   assert.ok(ADMIN_ONLY.every((k) => k in t));
   assert.ok(t.users.every((u: { email?: string }) => typeof u.email === "string"));
+  // Ses comptes : toutes les agences et l'équipe, et ceux que ses données nomment (opérations, recours, clips) ; pas les
+  // clippers sans opération ni recours, dont la liste arrive page par page et que les pages de clips apportent (auteurs,
+  // profil complet et comptes sociaux).
+  const teamIds = new Set(t.users.map((u: Row) => u.id));
+  assert.ok([team.id, agency.id, rival.id].every((id) => teamIds.has(id)), "agences et équipe");
+  assert.ok(![clipper.id, other.id].some((id) => teamIds.has(id)), "clippers sans opération : page par page");
+  const named = [...t.transactions.map((x: Row) => x.userId), ...t.appeals.map((x: Row) => x.userId), ...t.publications.map((x: Row) => x.userId)];
+  assert.ok(named.every((id) => teamIds.has(id)), "comptes nommés par l'état");
+  for (const who of [clipper, other]) {
+    const u = page.users.find((x: Row) => x.id === who.id);
+    assert.ok(u && typeof u.email === "string" && u.socialAccounts.length === 1, `auteur d'un clip de la page : ${who.id}`);
+  }
+  // Compteurs des comptes : les totaux de leurs pages.
+  const total = async (query: string) => ok(await team("GET", `/api/admin/users?${query}`), `comptes ${query}`).data.total as number;
+  assert.deepEqual(t.userCounts, {
+    total: await total(""), clippers: await total("role=clipper"), agencies: await total("role=agence"), admins: await total("role=admin"),
+    suspendedClippers: await total("role=clipper&status=Suspendu"),
+  });
+  assert.ok(t.userCounts.clippers >= 2 && t.userCounts.agencies >= 2);
+  assert.ok(!("userCounts" in c) && !("userCounts" in a), "compteurs réservés à l'équipe");
 
   // Visiteur : campagnes actives par leurs champs publics.
   const v = ok(await client({ ip: "203.0.113.95" })("GET", "/api/state"), "état public").data;
@@ -110,6 +132,59 @@ test("clips de l'équipe page par page : équipe seulement, paramètres contrôl
   const one = ok(await team("GET", `/api/admin/clips?ids=${tiktok},inconnu`), "clip par son identifiant").data;
   assert.deepEqual([ids(one.items), ids(one.related)], [[tiktok], [instagram]]);
   assert.equal((await teamClip(team, "inconnu")), undefined);
+});
+
+type Account = Row & { role: string; name: string; email: string; referredBy: string | null; referrals?: number; socialAccounts?: { platform: string }[] };
+
+test("comptes de l'équipe page par page : équipe seulement, filtres, recherche, comptes demandés par leur identifiant", async () => {
+  const team = await admin(), agency = await signup("agence"), sponsor = await signup("clipper");
+  const referee = await verifiedClipper(["TikTok"], { ref: (await state(sponsor)).referral.code });
+  const banned = await signup("clipper");
+  ok(await team("PATCH", `/api/admin/users/${banned.id}`, { status: "Suspendu" }), "clipper suspendu");
+  for (const who of [client({ ip: "203.0.113.97" }), sponsor, agency]) {
+    const r = await who("GET", "/api/admin/users");
+    assert.ok(r.status === 401 || r.status === 403, `accès refusé : ${r.status}`);
+  }
+  fails(await team("GET", "/api/admin/users?role=chef"), 400, "Rôle invalide");
+  fails(await team("GET", "/api/admin/users?status=Banni"), 400, "Statut invalide");
+  fails(await team("GET", "/api/admin/users?page=-1"), 400, "Page invalide");
+  fails(await team("GET", "/api/admin/users?ids=,,"), 400, "Comptes invalides");
+  fails(await team("GET", `/api/admin/users?ids=${Array.from({ length: 51 }, (_, i) => `u${i}`).join(",")}`), 400, "Trop de comptes demandés (50 au plus)");
+  fails(await team("GET", `/api/admin/users?q=${"a".repeat(101)}`), 400, "Recherche trop longue (100 caractères maximum)");
+  fails(await team("GET", `/api/admin/users?countries=${Array.from({ length: 31 }, (_, i) => `Pays${i}`).join(",")}`), 400, "Pays invalides");
+
+  const list = async (query: string) => ok(await team("GET", `/api/admin/users?${query}`), `comptes ${query}`).data;
+  // Recherche dans le nom, l'email et le pays, sans tenir compte des majuscules ; % et _ cherchés tels quels (pas des jokers).
+  const found = await list(`q=${encodeURIComponent(banned.email.toUpperCase())}`);
+  assert.deepEqual([ids(found.items), found.total, found.page, found.pageSize], [[banned.id], 1, 0, 50]);
+  for (const q of ["%", "_"]) assert.equal((await list(`q=${encodeURIComponent(q)}`)).total, 0, `« ${q} » cherché tel quel`);
+  // Rôle et statut.
+  const suspended = await list("role=clipper&status=Suspendu");
+  assert.ok(suspended.items.some((u: Account) => u.id === banned.id));
+  assert.ok(suspended.items.every((u: Account) => u.role === "clipper" && u.status === "Suspendu"));
+  // Pays : « algeria » (nom anglais) ne figure dans aucun compte ; countries ajoute les pays dont le nom traduit dans la
+  // langue de l'interface contient la recherche.
+  assert.equal((await list("q=algeria&role=agence")).total, 0);
+  assert.ok((await list(`q=algeria&role=agence&countries=${encodeURIComponent("Algérie")}`)).items.some((u: Account) => u.id === agency.id));
+
+  // Par identifiant : le filleul, son parrain dans related ; le parrain compte un filleul ; profil complet, comptes sociaux
+  // et filleuls pour un clipper seulement.
+  const one = await list(`ids=${referee.id},inconnu`);
+  assert.deepEqual([ids(one.items), ids(one.related), one.total], [[referee.id], [sponsor.id], 1]);
+  assert.equal(one.items[0].referredBy, sponsor.id);
+  assert.deepEqual(one.items[0].socialAccounts.map((s: { platform: string }) => s.platform), ["TikTok"]);
+  const byId = new Map<string, Account>((await list(`ids=${sponsor.id},${agency.id}`)).items.map((u: Account) => [u.id, u]));
+  assert.deepEqual([byId.get(sponsor.id)?.referrals, byId.get(sponsor.id)?.email], [1, sponsor.email]);
+  assert.ok(byId.get(agency.id) && !("referrals" in byId.get(agency.id)!) && !("socialAccounts" in byId.get(agency.id)!));
+
+  // Pages de 50, du plus récent au plus ancien ; une page au-delà de la dernière donne la dernière.
+  await (await getDb()).insert(schema.users).values(Array.from({ length: 55 }, (_, i) => ({
+    id: newId(), role: "clipper" as const, email: `lot${i}-${newId(6)}@test.dz`, name: `Lot pagination ${i}`, passwordHash: "x",
+    createdAt: new Date(Date.now() - (55 - i) * 60_000),
+  })));
+  const first = await list("q=Lot%20pagination"), last = await list("q=Lot%20pagination&page=9");
+  assert.deepEqual([first.items.length, first.total, first.page, first.items[0].name], [50, 55, 0, "Lot pagination 54"]);
+  assert.deepEqual([last.page, last.items.map((u: Account) => u.name)], [1, [4, 3, 2, 1, 0].map((i) => `Lot pagination ${i}`)]);
 });
 
 test("opérations : les plus récentes, et toutes celles en cours quel que soit leur âge", async () => {

@@ -273,8 +273,8 @@ assert.equal((await clipper("POST", `/api/clips/${clipId}/review`, { approve: tr
 assert.equal((await agency("PATCH", "/api/admin/settings", { maintenance: true })).status, 403);
 const csrf = await fetch(`${BASE}/api/campaigns`, { method: "POST", headers: { "Content-Type": "application/json", origin: "https://evil.example" }, body: "{}" });
 assert.equal(csrf.status, 403);
-st = await admin("GET", "/api/state");
-const rayan = st.data.users.find((u: { email?: string }) => u.email === `rayan${stamp}@test.dz`);
+// L'état n'envoie pas tous les comptes à l'équipe : le clipper est cherché dans la liste des comptes (par son email).
+const rayan = (await admin("GET", `/api/admin/users?q=${encodeURIComponent(`rayan${stamp}@test.dz`)}`)).data.items[0];
 ok(await admin("PATCH", `/api/admin/users/${rayan.id}`, { status: "Suspendu" }), "suspension");
 r = await clipper("GET", "/api/state"); assert.equal(r.data.user, null);
 step("rôles, protection CSRF et suspension vérifiés");

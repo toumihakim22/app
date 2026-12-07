@@ -534,3 +534,13 @@ Object.assign(I18N.ar, {
   "Clips invalides": "مقاطع غير صالحة",
   "Trop de clips demandés (50 au plus)": "عدد المقاطع المطلوبة كبير جدًا (50 على الأكثر)",
 });
+
+// Comptes de l'équipe, page par page (lib/server/validation.ts : userListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Rôle invalide": "دور غير صالح",
+  "Recherche trop longue (100 caractères maximum)": "البحث طويل جدًا (100 حرف كحد أقصى)",
+  "Pays invalides": "بلدان غير صالحة",
+  "Comptes invalides": "حسابات غير صالحة",
+  "Trop de comptes demandés (50 au plus)": "عدد الحسابات المطلوبة كبير جدًا (50 على الأكثر)",
+});

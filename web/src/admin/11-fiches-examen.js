@@ -119,7 +119,7 @@ function admCampSheet(m) {
       ${admTile(t("Clips reçus"), fmt(st.total), st.pending ? t("{n} à modérer", { n: fmt(st.pending) }) : t("tout est modéré"))}
       ${admTile(t("Vues validées"), compact(st.views), t("sur les clips validés"))}
     </dl>
-    ${!firstPage ? noClip : !firstPage.data ? admClipWaiting(firstPage, { inModal: true }) : firstPage.data.items.length ? clipRows(firstPage.data.items, firstPage.data.total) : noClip}`;
+    ${!firstPage ? noClip : !firstPage.data ? admPageWaiting(firstPage, { inModal: true }) : firstPage.data.items.length ? clipRows(firstPage.data.items, firstPage.data.total) : noClip}`;
 
   const top = closed ? "" : `<div class="mt-6 flex items-center justify-between gap-6 rounded-tile border border-line p-3.5">
       <div class="min-w-0"><p class="flex items-center gap-1.5 text-sm font-medium text-fg">${icon("star", "size-4 shrink-0 text-fg-subtle")}${t("Top campagne")}</p>

@@ -520,3 +520,13 @@ Object.assign(I18N.en, {
   "Clips invalides": "Invalid clips",
   "Trop de clips demandés (50 au plus)": "Too many clips requested (50 at most)",
 });
+
+// Comptes de l'équipe, page par page (lib/server/validation.ts : userListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable » sont déjà plus haut.
+Object.assign(I18N.en, {
+  "Rôle invalide": "Invalid role",
+  "Recherche trop longue (100 caractères maximum)": "Search too long (100 characters maximum)",
+  "Pays invalides": "Invalid countries",
+  "Comptes invalides": "Invalid accounts",
+  "Trop de comptes demandés (50 au plus)": "Too many accounts requested (50 at most)",
+});

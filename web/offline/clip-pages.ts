@@ -5,6 +5,7 @@ import { newestFirst, type PubRow, type Store } from "./db";
 import { dailyGains, HIGH_RISK_SCORE, ownershipPayable, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
 import { CLIP_PAGE_SIZE } from "../../lib/server/validation";
 import type { ClipListQuery } from "../../lib/server/services/clip-pages";
+import { adminUserViews } from "./user-pages";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -77,7 +78,7 @@ export function adminWorkingSet(db: Store) {
   return [...rows, ...batchSiblings(db, rows)];
 }
 
-/** Une page de clips pour l'équipe → { items, related, total, page, pageSize, counts } (adminClipPage du serveur). */
+/** Une page de clips pour l'équipe → { items, related, users, total, page, pageSize, counts } (adminClipPage du serveur). */
 export function adminClipPage(db: Store, q: ClipListQuery) {
   const view = publicationViews(db, true);
   const scoped = q.ids ? db.publications : db.publications.filter((p) => (!q.user || p.userId === q.user) && (!q.campaign || p.campaignId === q.campaign));
@@ -95,5 +96,6 @@ export function adminClipPage(db: Store, q: ClipListQuery) {
     page = Math.min(Math.max(0, q.page ?? 0), Math.max(1, Math.ceil(total / CLIP_PAGE_SIZE)) - 1);
     items = sorted.slice(page * CLIP_PAGE_SIZE, (page + 1) * CLIP_PAGE_SIZE);
   }
-  return { items: items.map(view), related: batchSiblings(db, items).map(view), total, page, pageSize: CLIP_PAGE_SIZE, counts };
+  const related = batchSiblings(db, items), authorIds = new Set([...items, ...related].map((p) => p.userId));
+  return { items: items.map(view), related: related.map(view), users: adminUserViews(db, newestFirst(db.users.filter((u) => authorIds.has(u.id)))), total, page, pageSize: CLIP_PAGE_SIZE, counts };
 }

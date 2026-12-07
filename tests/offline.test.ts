@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { offlineApi } from "../web/offline/server";
-import { insertPublication, insertTransaction, load, newId, newRef, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
+import { insertPublication, insertTransaction, insertUser, load, newId, newRef, save, STORAGE_FULL, STORAGE_KEY } from "../web/offline/db";
 import { closeWeek } from "../web/offline/leaderboard";
 import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
@@ -1701,6 +1701,81 @@ test("clips de l'équipe page par page : compteurs de l'état, clips des recours
   // Paramètres refusés.
   for (const q of ["status=Payée", "sort=vues", "page=-1", "page=1.5", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `c${i}`).join(",")}`]) {
     assert.equal((await call("GET", `/api/admin/clips?${q}`)).status, 400, q);
+  }
+});
+
+test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'état nomme, filtres, recherche, comptes par identifiant", async () => {
+  type Account = { id: string; role: string; name: string; email: string; joined: string; status: string; referredBy: string | null; referrals?: number; socialAccounts?: unknown[] };
+  type Named = { userId?: string; decidedBy?: string | null; clipperId?: string; messages?: { senderId: string }[]; winners?: Named[] };
+  const ids = (rows: { id: string }[]) => rows.map((u) => u.id).sort();
+  await offlineApi.reset();
+  // Réservés à l'équipe.
+  assert.equal((await call("GET", "/api/admin/users")).status, 401);
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("GET", "/api/admin/users")).status, 403);
+  assert.ok(!("userCounts" in (await state())));
+  // 55 clippers inscrits sans activité (le plus récent en dernier) : 5 au Maroc, le dernier suspendu.
+  const db = await load();
+  for (let i = 0; i < 55; i++) {
+    insertUser(db, { id: newId(), role: "clipper", email: `lot${i}@test.dz`, passwordHash: "x", name: `Lot pagination ${i}`, country: i < 5 ? "Maroc" : "Algérie", status: i === 54 ? "Suspendu" : "Actif", createdAt: Date.now() - (55 - i) * 60_000 });
+  }
+  save(db);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  const s = await state(), all = (await load()).users;
+  const n = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
+
+  // Compteurs de l'état : comptes par rôle et clippers suspendus.
+  assert.deepEqual(s.userCounts, {
+    total: all.length, clippers: n((u) => u.role === "clipper"), agencies: n((u) => u.role === "agence"), admins: n((u) => u.role === "admin"),
+    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"),
+  });
+  // Comptes de l'état : toutes les agences et l'équipe, chaque compte que ses données nomment (opérations, recours et leur
+  // décideur, clips, conversations, classement) et leurs parrains ; pas les autres clippers (ceux du lot).
+  const lb = s.leaderboard;
+  const named = [
+    ...s.transactions.map((x: Named) => x.userId), ...s.appeals.flatMap((a: Named) => [a.userId, a.decidedBy]), ...s.publications.map((p: Named) => p.userId),
+    ...s.threads.flatMap((th: Named) => [th.clipperId, ...th.messages!.map((m) => m.senderId)]),
+    ...[...lb.top, ...(lb.last?.winners ?? []), ...(lb.history ?? []).flatMap((w: Named) => w.winners!)].map((r: Named) => r.userId),
+  ].filter((id): id is string => !!id);
+  assert.ok(named.length > 0);
+  const base = new Set([...all.filter((u) => u.role !== "clipper").map((u) => u.id), ...named]);
+  const expected = new Set([...base, ...all.flatMap((u) => (base.has(u.id) && u.referredBy ? [u.referredBy] : []))]);
+  assert.deepEqual(ids(s.users), [...expected].sort());
+  assert.ok(!s.users.some((u: Account) => u.name.startsWith("Lot pagination")));
+
+  const get = async (q: string) => {
+    const r = await call("GET", `/api/admin/users?${q}`);
+    assert.equal(r.status, 200, q);
+    return r.data as { items: Account[]; related: Account[]; total: number; page: number; pageSize: number };
+  };
+  // Pages de 50, du plus récent au plus ancien ; page au-delà de la dernière ramenée à la dernière.
+  const lot = await get("q=lot%20pagination"), last = await get("q=lot%20pagination&page=9");
+  assert.deepEqual([lot.total, lot.page, lot.pageSize, lot.items.length, lot.items[0].name], [55, 0, 50, 50, "Lot pagination 54"]);
+  assert.deepEqual([last.page, last.items.map((u) => u.name)], [1, [4, 3, 2, 1, 0].map((i) => `Lot pagination ${i}`)]);
+  // Recherche dans l'email (majuscules ignorées), rôle et statut ; pays dans la langue de l'interface (countries).
+  const yacine = all.find((u) => u.email === "yacine@clipboost.dz")!;
+  assert.deepEqual(ids((await get("q=YACINE%40CLIPBOOST")).items), [yacine.id]);
+  assert.equal((await get("role=agence")).total, s.userCounts.agencies);
+  assert.deepEqual((await get("role=clipper&status=Suspendu")).items.map((u) => u.name), ["Lot pagination 54"]);
+  assert.equal((await get("q=morocco")).total, 0);
+  assert.equal((await get("q=morocco&countries=Maroc")).total, 5);
+  // Par identifiant (inconnus ignorés) : un filleul de Yacine, Yacine dans related ; Yacine compte ses filleuls ; profil
+  // complet, comptes sociaux et filleuls pour un clipper seulement.
+  const amira = all.find((u) => u.email === "amira@clipboost.dz")!, agency = all.find((u) => u.role === "agence")!;
+  const one = await get(`ids=${amira.id},inconnu`);
+  assert.deepEqual([ids(one.items), ids(one.related), one.total], [[amira.id], [yacine.id], 1]);
+  const both = new Map((await get(`ids=${yacine.id},${agency.id}`)).items.map((u) => [u.id, u]));
+  assert.deepEqual([both.get(yacine.id)!.referrals, both.get(yacine.id)!.email], [n((u) => u.referredBy === yacine.id), "yacine@clipboost.dz"]);
+  assert.ok(Array.isArray(both.get(yacine.id)!.socialAccounts));
+  assert.ok(!("referrals" in both.get(agency.id)!) && !("socialAccounts" in both.get(agency.id)!));
+  // Pages de clips : leurs auteurs, profil complet.
+  const clips = (await call("GET", "/api/admin/clips")).data;
+  assert.deepEqual(ids(clips.users), [...new Set([...clips.items, ...clips.related].map((p: { userId: string }) => p.userId))].sort());
+  assert.ok(clips.users.every((u: Account) => typeof u.email === "string"));
+
+  // Paramètres refusés.
+  for (const q of ["role=chef", "status=Banni", "page=-1", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `u${i}`).join(",")}`, `q=${"a".repeat(101)}`, `countries=${Array.from({ length: 31 }, (_, i) => `P${i}`).join(",")}`]) {
+    assert.equal((await call("GET", `/api/admin/users?${q}`)).status, 400, q);
   }
 });
 

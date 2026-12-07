@@ -10,6 +10,7 @@ import type { PublicationStatus } from "../db/schema";
 import { HIGH_RISK_SCORE } from "../rules";
 import { CLIP_PAGE_SIZE } from "../validation";
 import { isOwnershipPayable } from "./ownership";
+import { adminUserViews } from "./user-pages";
 
 export { CLIP_PAGE_SIZE };
 type PublicationRow = typeof schema.publications.$inferSelect;
@@ -97,11 +98,12 @@ export type ClipListQuery = { status?: PublicationStatus; sort?: "recent" | "ris
 const COUNT_OF: Record<PublicationStatus, "pending" | "validated" | "refused"> = { "En attente": "pending", "Validée": "validated", "Refusée": "refused" };
 
 /**
- * Une page de clips pour l'équipe → { items, related, total, page, pageSize, counts }.
+ * Une page de clips pour l'équipe → { items, related, users, total, page, pageSize, counts }.
  * Filtres : statut, clipper (user) ou campagne ; counts : compteurs de cette portée, tous statuts confondus ; total : clips
  * qui répondent aux filtres. Tri : les plus récents, ou le risque le plus élevé (score décroissant, puis les plus récents).
  * Une page au-delà de la dernière donne la dernière. ids : ces clips seulement, quel que soit leur statut (counts : tous
- * les clips). related : les autres plateformes de leurs envois, absentes de la page.
+ * les clips). related : les autres plateformes de leurs envois, absentes de la page ; users : leurs auteurs (comptes vus
+ * par l'équipe, adminUserViews), que l'état n'envoie plus tous.
  */
 export async function adminClipPage(q: ClipListQuery) {
   const db = await getDb();
@@ -119,5 +121,7 @@ export async function adminClipPage(q: ClipListQuery) {
     items = await db.select().from(P).where(and(scope, q.status ? eq(P.status, q.status) : undefined))
       .orderBy(...order).limit(CLIP_PAGE_SIZE).offset(page * CLIP_PAGE_SIZE);
   }
-  return { items: items.map(view), related: (await batchSiblings(db, items)).map(view), total, page, pageSize: CLIP_PAGE_SIZE, counts };
+  const related = await batchSiblings(db, items), authorIds = [...new Set([...items, ...related].map((p) => p.userId))];
+  const authors = authorIds.length ? await db.select().from(schema.users).where(inArray(schema.users.id, authorIds)).orderBy(desc(schema.users.createdAt), desc(schema.users.id)) : [];
+  return { items: items.map(view), related: related.map(view), users: await adminUserViews(db, authors), total, page, pageSize: CLIP_PAGE_SIZE, counts };
 }

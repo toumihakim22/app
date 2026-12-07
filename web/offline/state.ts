@@ -1,11 +1,11 @@
 // Données renvoyées par GET /api/state : même forme que lib/server/services/state.ts.
-import { getSettings, newestFirst, type SocialRow, type Store, type UserRow } from "./db";
+import { getSettings, newestFirst, type Store, type UserRow } from "./db";
 import { balances } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
-import { PLATFORMS } from "../../lib/server/gradients";
 import { isTeamCampaign, messageThreads, platformAccounting, type Tally } from "../../lib/server/rules";
 import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingUnderThreshold, publicationViews } from "./clip-pages";
+import { adminUserViews, adminUserWorkingSet, fullUser, publicUser, socialOf, userCounts } from "./user-pages";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { academyState } from "./academy";
@@ -14,33 +14,10 @@ import { lastJobRun, simulatedPlatforms, TRACK_EVERY_HOURS, VIEWS_JOB } from "./
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const time = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
-/** verified : le badge bleu de vérification (agences). */
-function publicUser(u: UserRow) {
-  return {
-    id: u.id, role: u.role, name: u.name, avatar: u.avatar, verified: u.verification === "verified", country: u.country, status: u.status, level: u.level,
-    joined: day(u.createdAt), handle: u.handles.tiktok || u.handles.instagram || u.handles.youtube || u.handles.facebook || "",
-  };
-}
-
 /** Profil public d'une agence (organisatrice de campagnes) : aucune donnée privée (email, contact, crédit). */
 function publicAgency(u: UserRow) {
   return { id: u.id, name: u.name, avatar: u.avatar, cover: u.cover, verified: u.verification === "verified", country: u.country, bio: u.bio, joined: day(u.createdAt) };
 }
-
-/** emailVerified : adresse confirmée (code à l'inscription, ou fournisseur Google, Apple, Discord). referralCode, referredBy : parrainage. */
-function fullUser(u: UserRow) {
-  return {
-    ...publicUser(u), email: u.email, contact: u.contact, credit: u.credit, bio: u.bio, handles: u.handles, payoutMethod: u.payoutMethod, payoutAccount: u.payoutAccount,
-    cover: u.cover, verification: u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
-    referralCode: u.referralCode, referredBy: u.referredBy,
-  };
-}
-
-/** Compte social tel que l'app le reçoit (socialView, lib/server/services/social.ts). */
-const socialView = (a: SocialRow) => ({
-  id: a.id, platform: a.platform, handle: a.handle, code: a.code, status: a.status,
-  verifiedAt: a.verifiedAt === null ? null : new Date(a.verifiedAt).toISOString(), checkedAt: a.checkedAt === null ? null : new Date(a.checkedAt).toISOString(),
-});
 
 /** Série quotidienne sur 30 jours (jours UTC, comme le serveur). */
 function daily30(rows: { at: number; v: number }[]) {
@@ -73,9 +50,11 @@ export function stateFor(db: Store, user: UserRow) {
   const threadCampaigns = new Set(isAdmin ? campaignRows.filter((c) => isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null)).map((c) => c.id) : campaignIds);
   const msgRows = db.messages.filter((m) => threadCampaigns.has(m.campaignId) && (!isClipper || m.clipperId === user.id));
 
-  // Utilisateurs visibles : tous pour l'admin, les auteurs des clips et des conversations pour une agence, soi-même pour un clipper.
+  // Utilisateurs visibles : les auteurs des clips et des conversations pour une agence, soi-même pour un clipper. L'équipe
+  // reçoit plus bas les comptes que ses données nomment (adminUserWorkingSet) ; sa liste des comptes arrive page par page
+  // (GET /api/admin/users, user-pages.ts), comme sur le serveur.
   const authors = new Set([...pubRows.map((p) => p.userId), ...(isAgency ? msgRows.map((m) => m.clipperId) : [])]);
-  const userRows = isAdmin ? newestFirst(db.users) : db.users.filter((u) => u.id === user.id || authors.has(u.id));
+  const userRows = isAdmin ? [] : db.users.filter((u) => u.id === user.id || authors.has(u.id));
 
   // Clipper : les agences qui organisent les campagnes visibles (page « Agences » de l'espace Clipper).
   const ownerIds = new Set(isClipper ? campaignRows.flatMap((c) => (c.ownerId ? [c.ownerId] : [])) : []);
@@ -91,8 +70,6 @@ export function stateFor(db: Store, user: UserRow) {
   const activityRows = isAdmin ? newestFirst(db.activity).slice(0, 30) : [];
 
   const mine = isClipper ? db.members.filter((m) => m.userId === user.id) : [];
-  // Comptes sociaux : les siens pour un clipper, ceux de chaque clipper pour l'admin ; dans l'ordre des plateformes.
-  const socialOf = (id: string) => db.social.filter((a) => a.userId === id).sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)).map(socialView);
   const since = Date.now() - 30 * 86_400_000;
 
   // Admin : dernier relevé des vues (même forme que le serveur).
@@ -100,7 +77,17 @@ export function stateFor(db: Store, user: UserRow) {
   // Recours contre un clip refusé : les siens pour un clipper, tous pour l'admin (avec l'auteur de la décision) ; aucun pour une agence.
   const appealRows = newestFirst(db.appeals.filter((a) => isAdmin || (isClipper && a.userId === user.id)));
   // Équipe : clips des recours et des retraits à risque (adminWorkingSet), compteurs de tous les clips et de chaque campagne.
+  const adminClips = isAdmin ? adminWorkingSet(db) : [];
   const clipStats = isAdmin ? campaignClipStats(db) : null;
+  // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
+  const leaderboard = isClipper || isAdmin ? leaderboardState(db, user, settings.weeklyPrizes) : null;
+  // Équipe : comptes que ses données nomment (opérations, recours et leur décideur, clips, conversations, classement), avec
+  // toutes les agences, les admins et les parrains (adminUserWorkingSet).
+  const lbPeople = leaderboard ? [...leaderboard.top, ...(leaderboard.last?.winners ?? []), ...(leaderboard.history ?? []).flatMap((w) => w.winners)] : [];
+  const adminUsers = isAdmin ? adminUserViews(db, adminUserWorkingSet(db, [
+    ...txRows.map((t) => t.userId), ...appealRows.flatMap((a) => [a.userId, a.decidedBy ?? ""]), ...adminClips.map((p) => p.userId),
+    ...msgRows.flatMap((m) => [m.clipperId, m.senderId]), ...lbPeople.map((r) => r.userId),
+  ])) : [];
 
   // Séries des graphiques.
   let series: { daily: number[]; label: string };
@@ -112,8 +99,8 @@ export function stateFor(db: Store, user: UserRow) {
     series = { daily: daily30(gains.map((t) => ({ at: t.createdAt, v: t.amount }))), label: isAgency ? "Budget consommé par jour (DA)" : "Gains par jour (DA)" };
   }
 
-  // Soldes : pour chaque clipper visible par l'admin, et pour soi-même.
-  const balanceTargets = isAdmin ? userRows.filter((u) => u.role === "clipper") : user.role === "clipper" ? [user] : [];
+  // Soldes : pour soi-même (clipper) ; ceux des clippers vus par l'équipe avec leur compte (adminUserViews).
+  const balanceTargets = user.role === "clipper" ? [user] : [];
   const balanceOf = new Map(balanceTargets.map((u) => [u.id, balances(db, u.id)]));
 
   // Notifications antérieures aux liens (ancienne copie du navigateur) : lien déduit du texte (voir inferLink).
@@ -126,13 +113,15 @@ export function stateFor(db: Store, user: UserRow) {
     me: {
       ...fullUser(user), hasPassword: user.passwordHash !== "", providers: OAUTH_PROVIDERS.filter((p) => linked.has(p)),
       favorites: mine.filter((m) => m.favorite).map((m) => m.campaignId), joinedCampaigns: mine.filter((m) => m.joined).map((m) => m.campaignId), ...(balanceOf.get(user.id) ?? {}),
-      ...(isClipper ? { socialAccounts: socialOf(user.id) } : {}),
+      ...(isClipper ? { socialAccounts: socialOf(db, user.id) } : {}),
     },
     settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
-    users: userRows.map((u) => ({
-      ...(isAdmin ? fullUser(u) : u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
-      ...(u.role === "clipper" && (isAdmin || u.id === user.id) ? { socialAccounts: socialOf(u.id) } : {}),
+    users: isAdmin ? adminUsers : userRows.map((u) => ({
+      ...(u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
+      ...(u.role === "clipper" && u.id === user.id ? { socialAccounts: socialOf(db, u.id) } : {}),
     })),
+    // Équipe : nombre de comptes par rôle et de clippers suspendus.
+    ...(isAdmin ? { userCounts: userCounts(db) } : {}),
     campaigns: campaignRows.map((c) => ({
       id: c.id, ownerId: c.ownerId, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent,
       minPayout: c.minPayout, maxPayout: c.maxPayout, capScope: c.capScope, commissionRate: c.commissionRate, reserved: c.reserved, status: c.status, top: c.top,
@@ -144,7 +133,7 @@ export function stateFor(db: Store, user: UserRow) {
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
     // Score de risque, signaux, historique et propriété de la vidéo (ownershipToConfirm : à confirmer par l'équipe) : pour
     // l'admin seulement (publicationViews).
-    publications: (isAdmin ? adminWorkingSet(db) : pubRows).map(publicationViews(db, isAdmin)),
+    publications: (isAdmin ? adminClips : pubRows).map(publicationViews(db, isAdmin)),
     // Équipe : nombre de clips par statut, vues des clips validés, clips en attente sous le seuil de paiement.
     ...(isAdmin ? { clipCounts: { ...clipCounts(db.publications), under: pendingUnderThreshold(db) } } : {}),
     appeals: appealRows.map((a) => ({
@@ -159,8 +148,7 @@ export function stateFor(db: Store, user: UserRow) {
     series,
     // Paiement en ligne des recharges : toujours simulé hors ligne (page de paiement simulée de l'app).
     ...(isAdmin || isAgency ? { payments: { simulated: true } } : {}),
-    // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
-    ...(isClipper || isAdmin ? { leaderboard: leaderboardState(db, user, settings.weeklyPrizes) } : {}),
+    ...(leaderboard ? { leaderboard } : {}),
     // Parrainage (clipper) : son code, ses filleuls (nom, inscription, premier retrait) et les primes reçues.
     ...(isClipper ? { referral: referralState(db, user) } : {}),
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.

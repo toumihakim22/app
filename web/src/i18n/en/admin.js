@@ -977,8 +977,12 @@ Object.assign(I18N.en, {
   "Écriture enregistrée au registre": "Entry recorded in the ledger",
 });
 
-// Clips de l'équipe, page par page (web/src/admin/01-commun.js : admClipWaiting).
+// Clips et comptes de l'équipe, page par page (web/src/admin/01-commun.js : admPageWaiting).
 Object.assign(I18N.en, {
   "Chargement des clips…": "Loading clips…",
   "Clips indisponibles": "Clips unavailable",
+  "Chargement des comptes…": "Loading accounts…",
+  "Comptes indisponibles": "Accounts unavailable",
+  "Chargement du compte…": "Loading account…",
+  "Compte indisponible": "Account unavailable",
 });
