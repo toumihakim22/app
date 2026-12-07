@@ -249,7 +249,8 @@ export function newId(size = 16) {
   return out;
 }
 
-export const newRef = () => `T-${newId(6).toUpperCase()}`;
+/** Référence d'une transaction : 8 caractères, comme le serveur (lib/server/ids.ts). */
+export const newRef = () => `T-${newId(8).toUpperCase()}`;
 
 /** Code de vérification « CB-XXXX » libre (même format que le serveur, lib/server/rules.ts). */
 export function newSocialCode(db: Store) {

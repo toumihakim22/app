@@ -440,7 +440,7 @@ function passwordStrength(pwd) {
   let score = 0;
   if (pwd.length >= 8) score++;
   if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++;
-  if (/\d/.test(pwd)) score++;
+  if (/\p{Nd}/u.test(pwd)) score++;
   if (/[^A-Za-z0-9]/.test(pwd) || pwd.length >= 12) score++;
   return score;
 }
@@ -655,7 +655,8 @@ async function authSubmitForm(form, data) {
       if (!isEmail(f.email)) err.email = t("Adresse email invalide.");
       if (!f.country) err.country = t("Choisissez votre pays.");
       const pwd = data.password || "";
-      if (pwd.length < 8 || !/[a-zA-Z]/.test(pwd) || !/\d/.test(pwd)) err.password = t("8 caractères minimum, avec une lettre et un chiffre.");
+      // Même règle que le serveur (strongEnough, lib/server/rules.ts) : lettre et chiffre de toute écriture.
+      if (pwd.length < 8 || !/\p{L}/u.test(pwd) || !/\p{Nd}/u.test(pwd)) err.password = t("8 caractères minimum, avec une lettre et un chiffre.");
       else if (data.confirm !== pwd) err.confirm = t("Les mots de passe ne correspondent pas.");
       if (!f.terms) err.terms = t("Vous devez accepter les conditions.");
       a.form = f; a.fieldErrors = err;
