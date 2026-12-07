@@ -1,7 +1,8 @@
 // Emails des codes (inscription, mot de passe oublié) avec Resend : l'API de Resend est remplacée par un faux serveur
 // (fetch de ce processus) qui enregistre chaque appel et répond ce que le test prévoit. Envoi réussi, erreur passagère
 // réessayée une fois sans doublon (même clé d'idempotence), refus de Resend et quota atteints sans second essai, aucun
-// faux succès (503, code jamais reçu effacé), production sans clé refusée, un seul code par minute et par boîte mail.
+// faux succès (503, code jamais reçu effacé), production sans clé refusée, un seul code par minute et par boîte mail,
+// email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié).
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -153,4 +154,43 @@ test("un code par minute et par boîte mail : double clic, « Renvoyer le code �
     fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email: address }), 429, CODE_JUST_SENT);
   }
   assert.equal(sent.filter((s) => s.body.to === unknown).length, 0);
+});
+
+test("email du code dans la langue de l'interface (fr, en, ar) ; mot de passe oublié : à défaut, la langue du compte", async () => {
+  // Inscription en anglais puis en arabe : objet et texte traduits (expiration en toutes lettres), code reçu valable.
+  const cases = [
+    ["en", /^Your .+ verification code$/, /^Your code: (\d{6})\n\nIt expires in 10 minutes\. If you did not make this request, you can ignore this email\.$/],
+    ["ar", /^رمز التحقق الخاص بك على /, /^رمزك: (\d{6})\n\nتنتهي صلاحيته بعد 10 دقائق\. إذا لم تطلب هذا الرمز، فتجاهل هذه الرسالة\.$/],
+  ] as const;
+  for (const [locale, subject, text] of cases) {
+    const email = newEmail(), c = client({ ip: ip() });
+    sent.length = 0;
+    replies = [delivered];
+    ok(await c("POST", "/api/auth/signup", { ...signupBody(email), locale }), `inscription (${locale})`);
+    assert.match(sent[0].body.subject, subject, locale);
+    const code = text.exec(sent[0].body.text)?.[1];
+    assert.ok(code, `texte (${locale}) : ${sent[0].body.text}`);
+    ok(await c("POST", "/api/auth/verify", { email, code }), `code reçu (${locale})`);
+  }
+  // Langue absente ou inconnue : email en français, jamais un refus de l'inscription.
+  for (const locale of [undefined, "de", 3]) {
+    sent.length = 0;
+    replies = [delivered];
+    ok(await client({ ip: ip() })("POST", "/api/auth/signup", { ...signupBody(newEmail()), locale }), `langue ${String(locale)}`);
+    assert.match(sent[0].body.subject, /^Votre code de vérification /);
+    assert.ok(codeIn(sent[0]), String(locale));
+  }
+  // Mot de passe oublié : la langue de l'interface, sinon celle mémorisée sur le compte.
+  const email = await account();
+  await (await getDb()).update(schema.users).set({ locale: "ar" }).where(eq(schema.users.email, email));
+  sent.length = 0;
+  replies = [delivered];
+  ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), "sans langue : celle du compte");
+  assert.match(sent[0].body.subject, /^إعادة تعيين كلمة المرور على /);
+  await minuteLater(email);
+  replies = [delivered];
+  ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email, locale: "en" }), "langue de l'interface");
+  assert.match(sent[1].body.subject, /^Reset your .+ password$/);
+  const code = /^Your code: (\d{6})\n/.exec(sent[1].body.text)?.[1] ?? "";
+  ok(await client({ ip: ip() })("POST", "/api/auth/reset", { email, code, password: `${PASSWORD}-nouveau` }), "code de réinitialisation reçu");
 });

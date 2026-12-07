@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
-import type { SignupPayload } from "../db/schema";
+import type { Locale, SignupPayload } from "../db/schema";
 import { createSession, endOtherSessions, forgetOtherDevices, openSession, type User } from "../auth";
 import { EmailError, sendEmail } from "../email";
 import { logActivity } from "../events";
@@ -33,15 +33,39 @@ async function limitCodes(email: string) {
   await rateLimit("emailCode", mailboxKey(email));
 }
 
-async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null) {
+/** « 10 minutes » en arabe : duel, pluriel de 3 à 10, singulier au-delà. */
+const arMinutes = (n: number) => (n === 1 ? "دقيقة واحدة" : n === 2 ? "دقيقتين" : n <= 10 ? `${n} دقائق` : `${n} دقيقة`);
+/**
+ * Email d'un code dans la langue de l'interface de la personne (constat I4 de l'audit final : les codes partaient en
+ * français pour tout le monde). Langue envoyée avec la demande ; pour le mot de passe oublié, à défaut, celle du compte.
+ */
+export const CODE_EMAIL: Record<Locale, { signup: string; reset: string; text: (code: string, minutes: number) => string }> = {
+  fr: {
+    signup: `Votre code de vérification ${BRAND_NAME}`,
+    reset: `Réinitialisation de votre mot de passe ${BRAND_NAME}`,
+    text: (code, minutes) => `Votre code : ${code}\n\nIl expire dans ${minutes} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`,
+  },
+  en: {
+    signup: `Your ${BRAND_NAME} verification code`,
+    reset: `Reset your ${BRAND_NAME} password`,
+    text: (code, minutes) => `Your code: ${code}\n\nIt expires in ${minutes} minutes. If you did not make this request, you can ignore this email.`,
+  },
+  ar: {
+    signup: `رمز التحقق الخاص بك على ${BRAND_NAME}`,
+    reset: `إعادة تعيين كلمة المرور على ${BRAND_NAME}`,
+    text: (code, minutes) => `رمزك: ${code}\n\nتنتهي صلاحيته بعد ${arMinutes(minutes)}. إذا لم تطلب هذا الرمز، فتجاهل هذه الرسالة.`,
+  },
+};
+
+async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr") {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const values = { email, purpose, codeHash: hashCode(email, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
   const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
-  const subject = purpose === "signup" ? `Votre code de vérification ${BRAND_NAME}` : `Réinitialisation de votre mot de passe ${BRAND_NAME}`;
+  const texts = CODE_EMAIL[locale] ?? CODE_EMAIL.fr;
   try {
-    await sendEmail(email, subject, `Votre code : ${code}\n\nIl expire dans ${CODE_MINUTES} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`, { idempotencyKey: `code-${randomUUID()}` });
+    await sendEmail(email, texts[purpose], texts.text(code, CODE_MINUTES), { idempotencyKey: `code-${randomUUID()}` });
   } catch (err) {
     // Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un nouveau »), et l'erreur remonte
     // (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. L'échec est suivi (GET /api/health), sans
@@ -75,7 +99,7 @@ async function emailTaken(email: string) {
 }
 
 /** ref : code de parrainage du lien d'inscription, gardé avec la demande et vérifié à la création du compte (verifySignup). */
-export async function requestSignup(input: { role: "clipper" | "agence"; name: string; contact?: string; email: string; country: string; password: string; ref?: string }) {
+export async function requestSignup(input: { role: "clipper" | "agence"; name: string; contact?: string; email: string; country: string; password: string; ref?: string; locale?: Locale }) {
   const settings = await getSettings();
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");
   const email = normalizeEmail(input.email);
@@ -83,7 +107,7 @@ export async function requestSignup(input: { role: "clipper" | "agence"; name: s
   if (!strongEnough(input.password)) throw badRequest(WEAK_PASSWORD);
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
   await limitCodes(email);
-  const devCode = await issueCode(email, "signup", payload);
+  const devCode = await issueCode(email, "signup", payload, input.locale);
   return { email, devCode };
 }
 
@@ -160,12 +184,14 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
   return user;
 }
 
-export async function requestPasswordReset(emailInput: string) {
+/** locale : langue de l'interface (email du code) ; à défaut, la langue mémorisée sur le compte. */
+export async function requestPasswordReset(emailInput: string, locale?: Locale) {
   const email = normalizeEmail(emailInput);
   // Réponse identique que le compte existe ou non : les limites des codes de la boîte mail sont comptées avant de le savoir.
   await limitCodes(email);
-  if (!(await emailTaken(email))) return { devCode: undefined };
-  return { devCode: await issueCode(email, "reset", null) };
+  const [user] = await (await getDb()).select({ locale: schema.users.locale }).from(schema.users).where(eq(schema.users.email, email));
+  if (!user) return { devCode: undefined };
+  return { devCode: await issueCode(email, "reset", null, locale ?? user.locale) };
 }
 
 export async function resetPassword(emailInput: string, code: string, password: string) {

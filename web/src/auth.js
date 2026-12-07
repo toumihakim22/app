@@ -672,6 +672,8 @@ function signupPayload() {
     name: f.role === "agence" ? f.agency : `${f.first} ${f.last}`,
     contact: f.role === "agence" ? f.contact : undefined,
     ref: authSignupRef(f.role),
+    // Langue de l'interface : celle de l'email du code.
+    locale: LANG,
   };
 }
 
@@ -741,7 +743,7 @@ async function authSubmitForm(form, data) {
     if (form === "forgot") {
       a.email = (data.email || "").trim().toLowerCase();
       if (!isEmail(a.email)) { a.error = t("Saisissez une adresse email valide."); return render(); }
-      const res = await api("POST", "/api/auth/forgot", { email: a.email });
+      const res = await api("POST", "/api/auth/forgot", { email: a.email, locale: LANG });
       a.devCode = res.devCode || ""; a.step = "code";
       return render();
     }
@@ -777,7 +779,7 @@ async function resendCode() {
   authSending = true;
   try {
     const res = state.route.view === "mot-de-passe"
-      ? await api("POST", "/api/auth/forgot", { email: state.auth.email })
+      ? await api("POST", "/api/auth/forgot", { email: state.auth.email, locale: LANG })
       : await api("POST", "/api/auth/signup", signupPayload());
     state.auth.devCode = res.devCode || ""; state.auth.error = "";
     render();

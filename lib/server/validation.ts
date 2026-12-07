@@ -23,6 +23,13 @@ export const code = z.string().trim().regex(/^\d{6}$/, "Le code contient 6 chiff
  */
 const referralRef = z.unknown().transform((v) => normalizeReferralCode(v) ?? undefined).optional();
 
+export const LOCALES = ["fr", "en", "ar"] as const;
+/**
+ * Langue de l'interface envoyée avec une inscription ou un mot de passe oublié : langue de l'email du code (constat I4 de
+ * l'audit final). Facultative, et une valeur inconnue est ignorée (email en français) au lieu de bloquer la demande.
+ */
+const emailLocale = z.enum(LOCALES).optional().catch(undefined);
+
 export const signupSchema = z.object({
   role: z.enum(["clipper", "agence"]),
   name: text("Nom", 80),
@@ -30,10 +37,11 @@ export const signupSchema = z.object({
   email, country: text("Pays", 60), password,
   terms: z.literal(true, { error: "Vous devez accepter les conditions d'utilisation" }),
   ref: referralRef,
+  locale: emailLocale,
 });
 export const verifySchema = z.object({ email, code });
 export const loginSchema = z.object({ email, password });
-export const forgotSchema = z.object({ email });
+export const forgotSchema = z.object({ email, locale: emailLocale });
 export const resetSchema = z.object({ email, code, password });
 // Code de la double authentification de l'équipe (6 chiffres de son application) ; secret : à l'activation, la clé
 // proposée par le serveur (lib/server/services/two-factor.ts), renvoyée avec le premier code.
@@ -52,7 +60,6 @@ export const MEDIA_URL = /^\/api\/media\/[a-z0-9]{16}$/;
 export const MAX_IMAGE_CHARS = 2_000_000; // environ 1,5 Mo une fois décodée
 export const imageRef = z.union([z.literal(""), z.null(), z.string().max(MAX_IMAGE_CHARS, "Image trop lourde (1,5 Mo maximum)")
   .refine((v) => IMAGE_DATA_URL.test(v) || MEDIA_URL.test(v), "Image invalide (JPEG, PNG ou WebP)")]);
-export const LOCALES = ["fr", "en", "ar"] as const;
 
 export const profileSchema = z.object({
   name: text("Nom", 80).optional(),
