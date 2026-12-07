@@ -5,7 +5,7 @@ import { forgotSchema } from "@/lib/server/validation";
 
 export const POST = route(async (req) => {
   await rateLimit("forgot", clientIp(req));
-  const { email } = await body(req, forgotSchema);
-  const { devCode } = await requestPasswordReset(email);
+  const { email, locale } = await body(req, forgotSchema);
+  const { devCode } = await requestPasswordReset(email, locale);
   return json({ ok: true, devCode });
 });
