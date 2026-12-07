@@ -11,7 +11,7 @@ import { ApiError } from "../lib/server/http";
 import { PLATFORM_ENV } from "../lib/server/platforms";
 import { simulatePayment, startOnlineTopUp } from "../lib/server/services/payments";
 import { verifySocialAccount } from "../lib/server/services/social";
-import { simulatedPlatforms, trackViews, unconfiguredPlatforms } from "../lib/server/services/tracking";
+import { simulatedPlatforms, trackViews, unavailablePlatforms, unconfiguredPlatforms } from "../lib/server/services/tracking";
 import { addCampaign, addPublication, addSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
 after(tempPglite("clipboost-simulation-"));
@@ -31,7 +31,8 @@ test("hors développement : vérification refusée (503), relevé sans vue inven
 
   for (const NODE_ENV of ["production", undefined]) {
     setEnv({ NODE_ENV });
-    assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms()], [[], ["TikTok", "Instagram", "YouTube", "Facebook"]]);
+    // TikTok n'a aucune API branchée (aucune clé à ajouter) : alerte à part dans la modération.
+    assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms()], [[], ["Instagram", "YouTube", "Facebook"], ["TikTok"]]);
 
     // Vérification : erreur explicite, le compte reste en attente (tentative datée).
     await assert.rejects(verifySocialAccount(clipper, tiktok.id), isApiError(503, "Vérification TikTok impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée. Votre compte reste en attente."));
@@ -67,7 +68,7 @@ test("hors développement : vérification refusée (503), relevé sans vue inven
 
   // Dans les tests, la simulation reste permise : compte vérifié sans lecture, vues simulées enregistrées.
   setEnv({ NODE_ENV: "test" });
-  assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms()], [["TikTok", "Instagram", "YouTube", "Facebook"], []]);
+  assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms()], [["TikTok", "Instagram", "YouTube", "Facebook"], [], []]);
   assert.deepEqual(await verifySocialAccount(clipper, tiktok.id), { simulated: true });
   const run = await trackViews("script");
   assert.deepEqual([run.updated, run.simulated, run.failed, run.unconfigured], [2, 2, 0, 0]);
