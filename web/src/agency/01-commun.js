@@ -122,8 +122,11 @@ const agRechargeAmount = (x) =>
 // Paiement en ligne en cours : « Paiement en ligne en attente » ; compact (liste mobile) : « En attente » avec l'horloge.
 const agRechargeStatus = (x, compact = false) => (x.status === "En cours" && agOnline(x) ? badge(compact ? t("En attente") : t("Paiement en ligne en attente"), "warning", { ic: "clock" })
   : statusBadge(x.status === "En cours" ? "En attente" : x.status));
-// Moyen d'une recharge : « Virement bancaire », « Carte CIB »… ; carte internationale : « Carte Visa •••• 4242 »
-// (marque et 4 derniers chiffres ajoutés au libellé par l'API). La valeur (français) sert de clé, le libellé est traduit.
+// Moyen d'une recharge : « Virement bancaire », « Carte CIB »… ; ancienne recharge par carte internationale : « Carte
+// Visa •••• 4242 » (marque et 4 derniers chiffres ajoutés au libellé par l'API). La valeur (français) sert de clé, le
+// libellé est traduit. La carte Visa / Mastercard n'est plus proposée (aucun prestataire ne la débite) : AG_CARD ne sert
+// qu'à afficher les recharges annoncées avant son retrait.
+const AG_CARD = "carte Visa / Mastercard";
 const agMethod = (x) => {
   const card = x.method === AG_CARD && /· (Visa|Mastercard) •••• (\d{4})$/.exec(x.label || "");
   if (card) return t("Carte {brand} {number}", { brand: card[1], number: `<span class="whitespace-nowrap" dir="ltr">••••${NB}${card[2]}</span>` });

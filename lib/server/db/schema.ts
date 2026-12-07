@@ -98,8 +98,37 @@ export const sessions = pgTable("sessions", {
   id: id(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /**
+   * Code de la double authentification vérifié (POST /api/auth/2fa). Obligatoire pour un compte de l'équipe : sans lui, sa
+   * session attend le code et ne donne accès à rien (lib/server/auth.ts, currentUser).
+   */
+  secondFactor: boolean("second_factor").notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [index("sessions_user_idx").on(t.userId)]);
+
+/**
+ * Double authentification d'un compte de l'équipe (codes TOTP, lib/server/totp.ts) : clé partagée avec son application
+ * d'authentification, enregistrée quand le premier code est juste ; pas de temps du dernier code accepté (un code ne
+ * sert qu'une fois).
+ */
+export const twoFactor = pgTable("two_factor", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  lastStep: integer("last_step").notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * Appareils connus : navigateurs qui se sont déjà connectés à ce compte (cookie cb_device, lib/server/auth.ts). Empreinte
+ * SHA-256 du jeton, jamais le jeton. Un appareil connu n'est pas bloqué par les essais d'un tiers sur le même compte
+ * (limite loginEmail) ; il a sa propre limite (loginDevice).
+ */
+export const knownDevices = pgTable("known_devices", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [index("known_devices_user_idx").on(t.userId)]);
 
 /** ref : code de parrainage reçu avec l'inscription (vérifié à la création du compte, ignoré s'il n'est pas valable). */
 export type SignupPayload = { role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null };
