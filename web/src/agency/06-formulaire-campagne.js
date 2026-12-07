@@ -1,4 +1,4 @@
-// Espace Agence (6/8) : formulaire de campagne (partagé avec l'espace Admin) et carte Visa / Mastercard.
+// Espace Agence (6/8) : formulaire de campagne (partagé avec l'espace Admin).
 // Les fichiers de web/src/agency/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Formulaire de campagne (partagé avec admin.js) ----------
@@ -176,59 +176,3 @@ function campaignPayload(data) {
     image: data.image || "",
   };
 }
-
-// ---------- Paiement par carte Visa / Mastercard ----------
-// Le numéro complet ne quitte jamais le navigateur : seuls la marque et les 4 derniers chiffres sont envoyés.
-const AG_CARD = "carte Visa / Mastercard";
-const agDigits = (v) => String(v || "").replace(/\D/g, "");
-// Marque d'après les premiers chiffres : Visa 4… ; Mastercard 51–55 ou 2221–2720.
-function agCardBrand(d) {
-  if (/^4/.test(d)) return "Visa";
-  if (/^5[1-5]/.test(d)) return "Mastercard";
-  const p = +d.slice(0, 4);
-  return d.length >= 4 && p >= 2221 && p <= 2720 ? "Mastercard" : "";
-}
-// Clé de Luhn (chiffre de contrôle des numéros de carte).
-function agLuhn(d) {
-  let sum = 0;
-  for (let i = 0; i < d.length; i++) {
-    let n = +d[d.length - 1 - i];
-    if (i % 2) { n *= 2; if (n > 9) n -= 9; }
-    sum += n;
-  }
-  return sum % 10 === 0;
-}
-// Contrôles de la carte ; renvoie [champ, message] ou null.
-function agCardError(d) {
-  const digits = agDigits(d.cardNumber), brand = agCardBrand(digits);
-  if (String(d.cardName || "").trim().length < 2) return ["cardName", t("Indiquez le nom du titulaire, tel qu'il est inscrit sur la carte.")];
-  if (!digits) return ["cardNumber", t("Indiquez le numéro de la carte.")];
-  if (!brand) return ["cardNumber", t("Seules les cartes Visa et Mastercard sont acceptées.")];
-  const lengths = brand === "Visa" ? [13, 16, 19] : [16];
-  if (!lengths.includes(digits.length) || !agLuhn(digits)) return ["cardNumber", t("Numéro de carte invalide : vérifiez-le.")];
-  const exp = /^(\d{2})\/(\d{2})$/.exec(String(d.cardExp || "").trim()), month = exp ? +exp[1] : 0;
-  if (!exp || month < 1 || month > 12) return ["cardExp", t("Date d'expiration invalide (MM/AA).")];
-  const now = new Date(), year = 2000 + +exp[2];
-  if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) return ["cardExp", t("Cette carte a expiré.")];
-  if (!/^\d{3}$/.test(String(d.cardCvc || "").trim())) return ["cardCvc", t("Le code de sécurité compte 3 chiffres (au dos de la carte).")];
-  return null;
-}
-const agBrandMark = (b) => `<span class="inline-flex h-5 items-center rounded-[4px] border border-line-strong bg-surface px-1.5 text-[10px] font-bold uppercase tracking-wider text-fg">${b}</span>`;
-// Mise en forme pendant la saisie (numéro par groupes de 4, MM/AA, 3 chiffres), curseur gardé après le même chiffre.
-function agFormatField(el, format) {
-  const v = el.value, next = format(v);
-  if (next === v) return;
-  const pos = el.selectionStart ?? v.length, atEnd = pos >= v.length, before = agDigits(v.slice(0, pos)).length;
-  el.value = next;
-  let i = 0;
-  if (atEnd) i = next.length;
-  else for (let seen = 0; i < next.length && seen < before; i++) if (/\d/.test(next[i])) seen++;
-  try { el.setSelectionRange(i, i); } catch (err) {}
-}
-document.addEventListener("input", (e) => {
-  const el = e.target;
-  if (!el || !el.matches) return;
-  if (el.matches("[data-card-number]")) agFormatField(el, (v) => agDigits(v).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 "));
-  else if (el.matches("[data-card-exp]")) agFormatField(el, (v) => { let d = agDigits(v); if (/^[2-9]/.test(d)) d = `0${d}`; d = d.slice(0, 4); return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; });
-  else if (el.matches("[data-card-cvc]")) agFormatField(el, (v) => agDigits(v).slice(0, 3));
-});

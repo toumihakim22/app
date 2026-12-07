@@ -99,27 +99,29 @@ test("retrait à risque (clip validé à risque élevé, compte suspendu) : pay�
   }
 });
 
-test("recharge par virement ou carte Visa / Mastercard : créditée à la confirmation de l'équipe ; facture pour l'agence et l'équipe", async () => {
+test("recharge par virement : créditée à la confirmation de l'équipe ; carte Visa / Mastercard refusée ; facture pour l'agence et l'équipe", async () => {
   const team = await admin(), agency = await signup("agence"), clipper = await signup("clipper");
   const credit = (c: Actor, body: object) => c("POST", "/api/credit", body);
   fails(await credit(clipper, { amount: 50_000, method: "virement bancaire" }), 403);
   fails(await credit(agency, { amount: 5_000, method: "virement bancaire" }), 400, "Recharge minimum : 10 000 DA");
   fails(await credit(agency, { amount: 50_000, method: "chèque" }), 400, "Moyen de paiement inconnu");
   fails(await credit(agency, { amount: 50_000, method: "carte CIB" }), 400, "Carte Edahabia ou CIB : utilisez le paiement en ligne");
-  fails(await credit(agency, { amount: 50_000, method: "carte Visa / Mastercard" }), 400, "Indiquez votre carte Visa ou Mastercard");
-  const card = ok(await credit(agency, { amount: 20_000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }), "carte annoncée").data.ref as string;
+  // Carte Visa / Mastercard : moyen retiré (aucun prestataire ne la débite), avec ou sans carte indiquée.
+  fails(await credit(agency, { amount: 50_000, method: "carte Visa / Mastercard" }), 400, "Moyen de paiement inconnu");
+  fails(await credit(agency, { amount: 20_000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }), 400, "Moyen de paiement inconnu");
+  const unpaid = ok(await credit(agency, { amount: 20_000, method: "virement bancaire" }), "virement annoncé, jamais reçu").data.ref as string;
   const wire = ok(await credit(agency, { amount: 50_000, method: "virement bancaire" }), "virement annoncé").data.ref as string;
   let s = await state(agency);
   assert.equal(s.me.credit, 0);
-  assert.equal(s.transactions.find((t: Tx) => t.ref === card).label, "Recharge par carte Visa / Mastercard · Visa •••• 4242");
+  assert.equal(s.transactions.find((t: Tx) => t.ref === wire).label, "Recharge par virement bancaire");
   assert.ok((await state(team)).notifications.some((n: Note) => n.text.endsWith(`par virement bancaire (réf. ${wire}).`)), "équipe prévenue avec la référence");
 
-  const t = await txOf(team, agency.id, "recharge", wire), c = await txOf(team, agency.id, "recharge", card);
+  const t = await txOf(team, agency.id, "recharge", wire), c = await txOf(team, agency.id, "recharge", unpaid);
   fails(await review(agency, t.id, { approve: true, expectedAmount: 50_000 }), 403);
   fails(await review(team, t.id, { approve: true, expectedAmount: 5_000 }), 409, "Le montant de cette opération est de 50 000 DA, et non 5 000 DA");
   ok(await review(team, t.id, { approve: true, expectedAmount: 50_000 }), "virement reçu");
   fails(await review(team, t.id, { approve: true, expectedAmount: 50_000 }), 400, "Cette transaction a déjà été traitée");
-  ok(await review(team, c.id, { approve: false }), "paiement par carte non reçu");
+  ok(await review(team, c.id, { approve: false }), "virement non reçu");
   s = await state(agency);
   assert.equal(s.me.credit, 50_000);
   assert.ok(s.notifications.some((n: Note) => n.text === "Votre recharge de 50 000 DA a été validée."));

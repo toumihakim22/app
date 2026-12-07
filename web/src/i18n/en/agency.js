@@ -251,15 +251,6 @@ Object.assign(I18N.en, {
   "Règles": "Rules",
   "Une règle par ligne, affichée aux clippers.": "One rule per line, shown to clippers.",
 
-  // Carte Visa / Mastercard
-  "Indiquez le nom du titulaire, tel qu'il est inscrit sur la carte.": "Enter the cardholder's name as it appears on the card.",
-  "Indiquez le numéro de la carte.": "Enter the card number.",
-  "Seules les cartes Visa et Mastercard sont acceptées.": "Only Visa and Mastercard cards are accepted.",
-  "Numéro de carte invalide : vérifiez-le.": "Invalid card number: please check it.",
-  "Date d'expiration invalide (MM/AA).": "Invalid expiry date (MM/YY).",
-  "Cette carte a expiré.": "This card has expired.",
-  "Le code de sécurité compte 3 chiffres (au dos de la carte).": "The security code has 3 digits (on the back of the card).",
-
   // Ajout de budget et recharge
   "Ajouter {amount} au budget": "Add {amount} to the budget",
   "Ajouter au budget": "Add to the budget",
@@ -328,15 +319,6 @@ Object.assign(I18N.en, {
   "Commission {brand} de {rate} % en plus, prélevée sur votre crédit.": "Plus a {rate}% {brand} commission, charged to your credit.",
   "La campagne n'est pas encore approuvée : rien n'est prélevé pour l'instant. Le budget et la commission seront débités à l'approbation.": "The campaign isn't approved yet: nothing is charged for now. The budget and commission will be charged on approval.",
   "Moyen de paiement": "Payment method",
-  "Carte bancaire": "Bank card",
-  "Titulaire de la carte": "Cardholder",
-  "Nom inscrit sur la carte": "Name on the card",
-  "Numéro de carte": "Card number",
-  "Expiration": "Expiry date",
-  "MM/AA": "MM/YY",
-  "Code de sécurité": "Security code",
-  "3 chiffres, au dos de la carte.": "3 digits, on the back of the card.",
-  "Le numéro complet de votre carte ne quitte jamais votre navigateur : seuls la marque et les 4 derniers chiffres sont transmis. Comme pour les autres moyens, le crédit est ajouté après confirmation du paiement par l'équipe {brand}.": "Your full card number never leaves your browser: only the card brand and the last 4 digits are sent. As with the other methods, credit is added once the {brand} team confirms the payment.",
   "Votre agence est déjà vérifiée : le badge bleu s'affiche à côté de son nom.": "Your agency is already verified: the blue badge appears next to its name.",
   "Votre demande est déjà en cours d'examen par l'équipe {brand}.": "Your request is already being reviewed by the {brand} team.",
   "Le badge s'affiche à côté du nom de l'agence : sur sa page, sur ses campagnes et dans la liste des agences.": "The badge appears next to the agency's name: on its page, on its campaigns and in the agency list.",
@@ -370,7 +352,6 @@ Object.assign(I18N.en, {
   "Indiquez le montant à ajouter.": "Enter the amount to add.",
   "{amount} ajoutés au budget": "{amount} added to the budget",
   "Recharge minimum : {amount}.": "Minimum top-up: {amount}.",
-  "Demande envoyée · {brand} •••• {last4} · référence {ref}": "Request sent · {brand} •••• {last4} · reference {ref}",
   "Demande envoyée · référence {ref} à indiquer dans votre paiement": "Request sent · include reference {ref} with your payment",
   "Demande de badge envoyée à l'équipe {brand}": "Badge request sent to the {brand} team",
   "Indiquez le nom de l'agence.": "Enter the agency name.",
@@ -384,7 +365,6 @@ Object.assign(I18N.en, {
   "Indiquez la référence reçue dans le libellé du virement.": "Include the reference you receive in the transfer description.",
   "Carte Algérie Poste, paiement en ligne.": "Algérie Poste card, online payment.",
   "Carte bancaire interbancaire, paiement en ligne.": "Algerian interbank card, online payment.",
-  "Carte bancaire internationale.": "International bank card.",
 
   // Pluriels : plural(n, "singulier", "pluriel")
   "campagnes ont été refusées par l'équipe {brand}.": { one: "campaign was rejected by the {brand} team.", other: "campaigns were rejected by the {brand} team." },
@@ -396,14 +376,14 @@ Object.assign(I18N.en, {
   "jours actifs": { one: "active day", other: "active days" },
 
   // Paiement en ligne (Edahabia, CIB) : fenêtre de recharge, Budget, page de paiement simulée
-  "Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement ou carte Visa / Mastercard : crédit ajouté à la confirmation de l'équipe {brand}.": "Edahabia or CIB card: online payment, credit added right away. Bank transfer or Visa / Mastercard: credit added once the {brand} team confirms it.",
+  "Carte Edahabia ou CIB : paiement en ligne, crédit ajouté aussitôt. Virement bancaire : crédit ajouté à la confirmation de l'équipe {brand}.": "Edahabia or CIB card: online payment, credit added right away. Bank transfer: credit added once the {brand} team confirms it.",
   "Crédit après paiement": "Credit after payment",
   "Payer {amount} en ligne": "Pay {amount} online",
   "Payer en ligne": "Pay online",
   "Vous saisissez votre carte sur la page de paiement sécurisée de Chargily Pay ; le crédit est ajouté dès que le paiement est confirmé.": "You enter your card on Chargily Pay's secure payment page; the credit is added as soon as the payment is confirmed.",
   "Mode simulé": "Simulated mode",
   "Aucune carte n'est débitée : vous choisissez l'issue du paiement sur la page suivante.": "No card is charged: you choose the payment outcome on the next page.",
-  "Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement ou carte Visa / Mastercard : dès que l'équipe {brand} confirme la réception de votre paiement.": "Edahabia or CIB card: the credit is added as soon as the online payment is confirmed. Bank transfer or Visa / Mastercard: as soon as the {brand} team confirms receipt of your payment.",
+  "Carte Edahabia ou CIB : le crédit est ajouté dès que le paiement en ligne est confirmé. Virement bancaire : dès que l'équipe {brand} confirme la réception de votre paiement.": "Edahabia or CIB card: the credit is added as soon as the online payment is confirmed. Bank transfer: as soon as the {brand} team confirms receipt of your payment.",
   "{amount} par {method} · référence {ref}": "{amount} by {method} · reference {ref}",
   "Le crédit est ajouté dès que Chargily Pay confirme le paiement.": "The credit is added as soon as Chargily Pay confirms the payment.",
   "Reprendre le paiement": "Resume payment",

@@ -94,14 +94,12 @@ assert.equal(linkOf(r, /a été approuvée et est en ligne/), `#/agence/campagne
 assert.equal(r.data.campaigns.find((c: { id: string }) => c.id === campaignId).reviewNote, null);
 step("recharge confirmée, campagne approuvée, 115 000 DA prélevés, notifications liées");
 
-// 3 bis. Recharge par carte Visa / Mastercard : carte obligatoire, ajoutée au libellé, en cours jusqu'à la confirmation.
-assert.equal((await agency("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard" })).status, 400);
-r = await agency("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }); ok(r, "recharge par carte");
-const cardTx = (await agency("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === r.data.ref);
-assert.equal(cardTx.status, "En cours"); assert.equal(cardTx.method, "carte Visa / Mastercard"); assert.equal(cardTx.label, "Recharge par carte Visa / Mastercard · Visa •••• 4242");
-ok(await admin("POST", `/api/transactions/${cardTx.id}/review`, { approve: false }), "recharge par carte refusée");
+// 3 bis. Recharge par carte Visa / Mastercard : moyen retiré (aucun prestataire ne la débitait), refusé avec ou sans carte.
+for (const body of [{ amount: 50000, method: "carte Visa / Mastercard" }, { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }]) {
+  r = await agency("POST", "/api/credit", body); assert.equal(r.status, 400); assert.equal(r.data.error, "Moyen de paiement inconnu");
+}
 assert.equal((await agency("GET", "/api/state")).data.me.credit, 5000);
-step("recharge par carte en attente de confirmation");
+step("recharge par carte Visa / Mastercard refusée");
 
 // 3 bis bis. Paiement en ligne Edahabia / CIB, en mode simulé (serveur lancé sans CHARGILY_SECRET_KEY) : la page simulée
 // règle le paiement ; l'équipe ne peut pas le confirmer à la main ; sans clé, le webhook est refusé.

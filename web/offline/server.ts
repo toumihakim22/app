@@ -284,8 +284,8 @@ const routes: Record<string, Record<string, Handler>> = {
   "/api/credit": {
     POST: (req) => {
       const user = svc.requireUser(req.db, "agence");
-      const { amount, method, card } = body(req, creditSchema);
-      return ok({ ref: svc.requestCredit(req, user, amount, method, card) }, 201);
+      const { amount, method } = body(req, creditSchema);
+      return ok({ ref: svc.requestCredit(req, user, amount, method) }, 201);
     },
   },
   // Paiement en ligne des recharges (Edahabia, CIB) : toujours simulé hors ligne, la page de paiement simulée de l'app.
