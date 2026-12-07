@@ -17,12 +17,36 @@ export const chargilyConfigured = () => chargilyKey() !== "";
 
 /** Adresse de l'API : mode test pour une clé « test_sk_… », sinon mode réel. */
 export const chargilyApi = (key = chargilyKey()) => (key.startsWith("test_") ? "https://pay.chargily.net/test/api/v2" : "https://pay.chargily.net/api/v2");
+/** Mode de la clé : false pour une clé de test (« test_… »), true pour une clé réelle (« live_… »), null sinon. */
+export const chargilyLivemode = (key = chargilyKey()): boolean | null => (key.startsWith("test_") ? false : key.startsWith("live_") ? true : null);
+/** Seule devise des recharges (en DA). */
+export const CHARGILY_CURRENCY = "dzd";
 
 /** Échec d'un appel à Chargily (réseau, délai, clé refusée, données refusées) ; le détail va dans les journaux. */
 export class ChargilyError extends Error {}
 
-/** État d'un paiement chez Chargily (checkout). */
-export type Checkout = { id: string; status: string; amount: number | null; checkoutUrl: string | null };
+/**
+ * État d'un paiement chez Chargily (checkout) : statut, montant et devise (null s'ils manquent), mode (true réel, false
+ * test, null inconnu) et transaction ClipBoost de ses métadonnées.
+ */
+export type Checkout = {
+  id: string; status: string; amount: number | null; currency: string | null; livemode: boolean | null; transactionId: string | null;
+  checkoutUrl: string | null;
+};
+
+/** Vrai ou faux, en booléen ou en texte (« true », « false » : Chargily écrit parfois le mode ainsi) ; null sinon. */
+const flag = (v: unknown): boolean | null => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
+/** Transaction ClipBoost des métadonnées d'un paiement (metadata.transaction_id), null sans elle. */
+const metaTransaction = (meta: unknown) => {
+  const id = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as { transaction_id?: unknown }).transaction_id : undefined;
+  return typeof id === "string" ? id : null;
+};
+const currencyOf = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().toLowerCase() : null);
+/** Montant en DA : nombre, ou texte d'un nombre (« 2500 », « 2500.00 ») ; null s'il manque ou n'est pas un nombre. */
+const amountOf = (v: unknown) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
 
 async function call(method: "GET" | "POST", path: string, payload?: unknown): Promise<Checkout> {
   const key = chargilyKey();
@@ -45,7 +69,8 @@ async function call(method: "GET" | "POST", path: string, payload?: unknown): Pr
   }
   if (!res.ok || typeof data.id !== "string") throw new ChargilyError(`Chargily ${method} ${path} : ${res.status} ${typeof data.message === "string" ? data.message : ""}`.trim());
   return {
-    id: data.id, status: String(data.status ?? ""), amount: typeof data.amount === "number" ? data.amount : null,
+    id: data.id, status: String(data.status ?? ""), amount: amountOf(data.amount),
+    currency: currencyOf(data.currency), livemode: flag(data.livemode), transactionId: metaTransaction(data.metadata),
     checkoutUrl: typeof data.checkout_url === "string" ? data.checkout_url : null,
   };
 }
@@ -58,7 +83,7 @@ export type CheckoutInput = {
 /** Crée la page de paiement (POST /checkouts) ; la transaction ClipBoost est rappelée dans les métadonnées. */
 export async function createCheckout(input: CheckoutInput): Promise<{ id: string; checkoutUrl: string }> {
   const c = await call("POST", "/checkouts", {
-    amount: input.amount, currency: "dzd", payment_method: CHARGILY_METHODS[input.method],
+    amount: input.amount, currency: CHARGILY_CURRENCY, payment_method: CHARGILY_METHODS[input.method],
     success_url: input.successUrl, failure_url: input.failureUrl, webhook_endpoint: input.webhookUrl,
     locale: ["fr", "en", "ar"].includes(input.locale) ? input.locale : "fr", description: input.description,
     metadata: { transaction_id: input.transactionId },
@@ -90,15 +115,21 @@ export function verifySignature(raw: string, signature: string | null | undefine
 /** Signature d'un corps (tests, essais avec une clé de test). */
 export const signPayload = (raw: string, key = chargilyKey()) => createHmac("sha256", key).update(raw, "utf8").digest("hex");
 
-/** Événement d'un webhook utile à ClipBoost : paiement (checkout), son issue, son montant et la transaction des métadonnées. */
-export type ChargilyEvent = { type: string; checkoutId: string; paid: boolean | null; amount: number | null; transactionId: string | null };
+/**
+ * Événement d'un webhook utile à ClipBoost : identifiant de l'événement (null s'il manque), type, paiement (checkout),
+ * son issue, son montant et sa devise, le mode (true réel, false test, null inconnu) et la transaction des métadonnées.
+ */
+export type ChargilyEvent = {
+  id: string | null; type: string; checkoutId: string; paid: boolean | null; amount: number | null; currency: string | null;
+  livemode: boolean | null; transactionId: string | null;
+};
 
 /**
  * Lecture d'un webhook (corps déjà vérifié) : « checkout.paid » → payé ; « checkout.failed », « checkout.canceled »,
  * « checkout.expired » → non payé ; autre type → paid null (ignoré). null si le corps n'est pas un événement de paiement.
  */
 export function parseEvent(raw: string): ChargilyEvent | null {
-  let e: { type?: unknown; data?: { id?: unknown; amount?: unknown; metadata?: unknown } };
+  let e: { id?: unknown; type?: unknown; livemode?: unknown; data?: { id?: unknown; amount?: unknown; currency?: unknown; livemode?: unknown; metadata?: unknown } };
   try {
     e = JSON.parse(raw);
   } catch {
@@ -106,9 +137,9 @@ export function parseEvent(raw: string): ChargilyEvent | null {
   }
   if (!e || typeof e.type !== "string" || !e.data || typeof e.data.id !== "string") return null;
   const paid = e.type === "checkout.paid" ? true : ["checkout.failed", "checkout.canceled", "checkout.expired"].includes(e.type) ? false : null;
-  const meta = e.data.metadata as { transaction_id?: unknown } | null | undefined;
   return {
-    type: e.type, checkoutId: e.data.id, paid, amount: typeof e.data.amount === "number" ? e.data.amount : null,
-    transactionId: meta && typeof meta === "object" && typeof meta.transaction_id === "string" ? meta.transaction_id : null,
+    id: typeof e.id === "string" && e.id ? e.id : null, type: e.type, checkoutId: e.data.id, paid,
+    amount: amountOf(e.data.amount), currency: currencyOf(e.data.currency),
+    livemode: flag(e.livemode ?? e.data.livemode), transactionId: metaTransaction(e.data.metadata),
   };
 }
