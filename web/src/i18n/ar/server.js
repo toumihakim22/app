@@ -103,8 +103,6 @@ Object.assign(I18N.ar, {
   "Montant du paiement inattendu": "مبلغ الدفع غير متوقع",
   "Paiement en ligne : confirmé automatiquement par Chargily": "دفع إلكتروني: تؤكده Chargily تلقائيًا",
   "Moyen de paiement inconnu": "وسيلة دفع غير معروفة",
-  "Carte invalide": "بطاقة غير صالحة",
-  "Indiquez votre carte Visa ou Mastercard": "أدخل بيانات بطاقتك Visa أو Mastercard",
   "Image invalide": "صورة غير صالحة",
   "Image invalide (JPEG, PNG ou WebP)": "صورة غير صالحة (JPEG أو PNG أو WebP)",
   "Image trop lourde (1,5 Mo maximum)": "حجم الصورة كبير جدًا (1.5 ميغابايت كحد أقصى)",
