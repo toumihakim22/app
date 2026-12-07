@@ -52,13 +52,22 @@ export async function admin(): Promise<Actor & { totpSecret: string }> {
 }
 
 export const state = async (c: Client) => ok(await c("GET", "/api/state"), "état").data;
+/**
+ * Clip vu par l'équipe, demandé par son identifiant (GET /api/admin/clips?ids=…) : l'état ne lui envoie plus tous les
+ * clips (audit final, constat C3). undefined s'il n'existe pas.
+ */
+export const teamClip = async (team: Client, id: string) => ok(await team("GET", `/api/admin/clips?ids=${encodeURIComponent(id)}`), "clip de l'équipe").data.items[0];
 
-/** Opération d'un compte vue par l'équipe (retrait, recharge), par sa référence ou la plus récente de ce type. */
+/**
+ * Opération d'un compte vue par l'équipe (retrait, recharge), par sa référence ou la première de sa liste (les demandes en
+ * cours d'abord, puis les plus récentes) : demandée par page (GET /api/admin/transactions), l'état de l'équipe n'envoyant
+ * que les opérations en cours (audit final, constat C3).
+ */
 export async function txOf(team: Actor, userId: string, type: string, ref?: string) {
-  const s = await state(team);
-  const t = s.transactions.find((x: { userId: string; type: string; ref: string }) => x.userId === userId && x.type === type && (!ref || x.ref === ref));
+  const page = ok(await team("GET", `/api/admin/transactions?type=${type}&user=${encodeURIComponent(userId)}`), "opérations du compte").data;
+  const t = page.items.find((x: { userId: string; type: string; ref: string }) => x.userId === userId && x.type === type && (!ref || x.ref === ref));
   assert.ok(t, `opération ${type} introuvable`);
-  return t as { id: string; ref: string; amount: number; fee: number; status: string };
+  return t as { id: string; ref: string; amount: number; fee: number; status: string; firstWithdrawal?: boolean };
 }
 
 /** Crédit d'agence : virement annoncé par l'agence, confirmé par l'équipe avec le montant affiché. */

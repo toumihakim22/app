@@ -17,18 +17,20 @@ function handleAdminAction(action, el) {
     case "adm-mod-status": state.adm.modStatus = v; return render();
     case "adm-msg-filter": state.adm.msgFilter = v; return render();
     case "adm-mod-sort": state.adm.modSort = v === "risk" ? "risk" : "recent"; return render();
+    // Page de clips ou de comptes en erreur (modération, utilisateurs, fiches) : redemandée au serveur.
+    case "adm-page-retry": return admPageRetry(v);
     // Relevé des vues de tous les clips suivis, sans attendre le prochain passage automatique.
     case "adm-track-views": return act("POST", "/api/admin/track-views", null, (r) => (r.failed
       ? t("Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.", { clips: plural(r.updated, "clip", "clips"), total: fmt(r.total), failed: fmt(r.failed) })
       : t("Relevé terminé : {clips} sur {total} mis à jour.", { clips: plural(r.updated, "clip", "clips"), total: fmt(r.total) })));
-    case "adm-pay-tab": state.adm.payTab = v; return render();
+    case "adm-pay-tab": Object.assign(state.adm, { payTab: v, payAt: "" }); return render();
     // Export CSV : la modale propose le type de l'onglet ouvert, modifiable, avec statut et période.
     case "adm-export": state.modal = { type: "adm-export", kind: state.adm.payTab === "recharges" ? "recharge" : "retrait" }; return render();
     case "adm-period": state.period = Number(v) === 7 ? 7 : 30; return render();
     // Carte « À traiter », lien vers Paiements : le lien ouvre la page (changement d'adresse), on y présélectionne la file.
     case "adm-focus":
       // Que des recours à examiner : la carte ouvre l'onglet « Recours ».
-      if (v === "moderation") state.adm.modStatus = !pendingPubs().length && admPendingAppeals().length ? "Recours" : "En attente";
+      if (v === "moderation") state.adm.modStatus = !admClipCounts().pending && admPendingAppeals().length ? "Recours" : "En attente";
       if (v === "campagnes" && db.campaigns.some((c) => c.status === "En attente")) Object.assign(state.adm, { campQ: "", campStatus: "En attente" });
       if (v === "retraits") state.adm.payTab = pendingWithdrawals().length || !pendingRecharges().length ? "retraits" : "recharges";
       if (v === "recharges") state.adm.payTab = "recharges";

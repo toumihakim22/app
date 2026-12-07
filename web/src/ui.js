@@ -447,6 +447,8 @@ function progress(spent, budget, { label = true, aria = t("Budget utilisé") } =
 // la liste restent ceux de la liste entière.
 // pageTarget : ligne visée par l'adresse (lien d'une notification, onRoute de web/src/main.js), le temps d'un rendu ; la
 // liste qui la contient s'ouvre à sa page, pour que la ligne soit affichée et mise en évidence.
+// Une liste dont le serveur envoie les pages (clips de l'équipe, web/src/admin/01-commun.js) lit sa page avec pageOf et
+// pose la même barre (pagerNav).
 const PAGE_ROWS = 50;
 let pageTarget = "";
 const pageKey = (key) => { const i = key.indexOf(":"); return i < 0 ? [key, ""] : [key.slice(0, i), key.slice(i + 1)]; };
@@ -454,20 +456,29 @@ function pageSet(key, page) {
   const [name, filters] = pageKey(key);
   state.pages[name] = { filters, page: Math.max(0, Math.floor(Number(page)) || 0) };
 }
+// Page demandée de la liste (0 : la première), remise à la première quand ses filtres changent.
+function pageOf(key) {
+  const [name, filters] = pageKey(key);
+  if (!state.pages[name] || state.pages[name].filters !== filters) state.pages[name] = { filters, page: 0 };
+  return state.pages[name].page;
+}
+// Barre de pages d'une liste de `total` éléments dont la page `page` (`shown` éléments) est affichée ; vide jusqu'à PAGE_ROWS.
+// busy : une autre page est demandée au serveur (la page affichée reste à l'écran jusqu'à son arrivée, aria-busy).
+function pagerNav(key, page, total, shown, busy = false) {
+  if (total <= PAGE_ROWS) return "";
+  const pages = Math.ceil(total / PAGE_ROWS);
+  const go = (dir, to, label, off) => `<button type="button" data-action="list-page" data-key="${esc(key)}" data-value="${to}" data-dir="${dir}" class="${btn("secondary", "sm")}"${off ? " disabled" : ""}>${label}</button>`;
+  return `<nav data-pager="${esc(key)}" data-page="${page}"${busy ? ' aria-busy="true"' : ""} class="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="${esc(t("Pages de la liste"))}">
+      <p class="flex flex-wrap items-center gap-x-2 text-small tabular-nums text-fg-subtle" role="status">${t("{first} à {last} sur {total}", { first: fmt(page * PAGE_ROWS + 1), last: fmt(page * PAGE_ROWS + shown), total: fmt(total) })}${busy ? `<span class="inline-flex items-center gap-1">${icon("refresh", "size-3.5 animate-spin")}${t("Mise à jour…")}</span>` : ""}</p>
+      <div class="flex gap-2">${go("prev", page - 1, `${icon("chevronRight", "size-4 rotate-180 rtl:rotate-0")}${t("Précédents")}`, page <= 0)}${go("next", page + 1, `${t("Suivants")}${icon("chevronRight", "size-4 rtl:-scale-x-100")}`, page >= pages - 1)}</div></nav>`;
+}
 function paged(list, key) {
   const at = pageTarget ? list.findIndex((x) => x && x.id === pageTarget) : -1;
   if (at >= 0) pageSet(key, Math.floor(at / PAGE_ROWS));
-  const [name, filters] = pageKey(key);
-  if (!state.pages[name] || state.pages[name].filters !== filters) state.pages[name] = { filters, page: 0 };
   const pages = Math.max(1, Math.ceil(list.length / PAGE_ROWS));
-  const page = Math.min(state.pages[name].page, pages - 1);
+  const page = Math.min(pageOf(key), pages - 1);
   const items = list.slice(page * PAGE_ROWS, (page + 1) * PAGE_ROWS);
-  if (list.length <= PAGE_ROWS) return { items, pager: "" };
-  const go = (dir, to, label, off) => `<button type="button" data-action="list-page" data-key="${esc(key)}" data-value="${to}" data-dir="${dir}" class="${btn("secondary", "sm")}"${off ? " disabled" : ""}>${label}</button>`;
-  const pager = `<nav data-pager="${esc(key)}" class="mt-3 flex flex-wrap items-center justify-between gap-3" aria-label="${esc(t("Pages de la liste"))}">
-      <p class="text-small tabular-nums text-fg-subtle" role="status">${t("{first} à {last} sur {total}", { first: fmt(page * PAGE_ROWS + 1), last: fmt(page * PAGE_ROWS + items.length), total: fmt(list.length) })}</p>
-      <div class="flex gap-2">${go("prev", page - 1, `${icon("chevronRight", "size-4 rotate-180 rtl:rotate-0")}${t("Précédents")}`, page <= 0)}${go("next", page + 1, `${t("Suivants")}${icon("chevronRight", "size-4 rtl:-scale-x-100")}`, page >= pages - 1)}</div></nav>`;
-  return { items, pager };
+  return { items, pager: pagerNav(key, page, list.length, items.length) };
 }
 
 // ---------- Couvertures de campagne (catégorie → teinte, voir .cover dans app/theme.css) ----------

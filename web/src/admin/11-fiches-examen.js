@@ -43,7 +43,6 @@ function admCampSheet(m) {
   const funded = !pending && !refused, closed = c.status === "Terminée" || refused;
   const cost = admFunding(c.budget, c.commissionRate), fee = cost - c.budget, credit = o ? o.credit || 0 : 0;
   const short = pending && o ? Math.max(0, cost - credit) : 0;
-  const clips = db.publications.filter((p) => p.campaign === c.id);
   const edit = pending ? admCampEdit(c, o) : null;
   const commissionLabel = t("Commission {brand} ({rate} %)", { rate: c.commissionRate });
 
@@ -103,22 +102,24 @@ function admCampSheet(m) {
   }
   const budget = `${admH3(t("Budget et financement"))}${money_}`;
 
-  // Clips reçus (campagne en ligne ou terminée) : chacun ouvre sa fiche par-dessus celle-ci.
-  const toModerate = clips.filter((p) => p.status === "En attente").length;
-  const clipList = !funded ? "" : `${admH3(t("Clips"))}
-    <dl class="mt-2 grid grid-cols-3 gap-2">
-      ${admTile(t("Clippers"), fmt(c.clippers), t("ont rejoint"))}
-      ${admTile(t("Clips reçus"), fmt(clips.length), toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("tout est modéré"))}
-      ${admTile(t("Vues validées"), compact(admSum(clips.filter((p) => p.status === "Validée"), (p) => p.views)), t("sur les clips validés"))}
-    </dl>
-    ${clips.length ? `<ul class="mt-3 divide-y divide-line overflow-hidden rounded-tile border border-line">${clips.slice(0, 5).map((p) => {
+  // Clips reçus (campagne en ligne ou terminée) : compteurs envoyés avec l'état (admClipStats), les 5 plus récents
+  // demandés au serveur (première page de ses clips) ; chacun ouvre sa fiche par-dessus celle-ci.
+  const st = admClipStats(c), firstPage = funded && st.total ? admClips({ campaign: c.id }) : null;
+  const clipRows = (clips, total) => `<ul class="mt-3 divide-y divide-line overflow-hidden rounded-tile border border-line">${clips.slice(0, 5).map((p) => {
       const cu = userById(p.userId);
       return `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors duration-150 hover:bg-subtle ${FOCUS_INSET}">
         <span class="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-fg-muted" aria-hidden="true">${icon(PLATFORM_ICON[p.platform] || "film", "size-4")}</span>
         <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-fg">${bidi(p.title)}</span><span class="block truncate text-xs tabular-nums text-fg-subtle">${esc(cu ? cu.name : t("Compte supprimé"))} · ${plural(p.views, "vue", "vues")} · ${date(p.date)}</span></span>
         ${statusBadge(p.status)}</button></li>`;
-    }).join("")}</ul>${clips.length > 5 ? `<p class="mt-2 text-xs text-fg-subtle">${t("{count} dans la modération.", { count: plural(clips.length - 5, "autre clip", "autres clips") })}</p>` : ""}`
-      : `<p class="mt-3 rounded-tile border border-dashed border-line-strong px-4 py-5 text-center text-small text-fg-muted">${t("Aucun clip reçu pour l'instant.")}</p>`}`;
+    }).join("")}</ul>${total > 5 ? `<p class="mt-2 text-xs text-fg-subtle">${t("{count} dans la modération.", { count: plural(total - 5, "autre clip", "autres clips") })}</p>` : ""}`;
+  const noClip = `<p class="mt-3 rounded-tile border border-dashed border-line-strong px-4 py-5 text-center text-small text-fg-muted">${t("Aucun clip reçu pour l'instant.")}</p>`;
+  const clipList = !funded ? "" : `${admH3(t("Clips"))}
+    <dl class="mt-2 grid grid-cols-3 gap-2">
+      ${admTile(t("Clippers"), fmt(c.clippers), t("ont rejoint"))}
+      ${admTile(t("Clips reçus"), fmt(st.total), st.pending ? t("{n} à modérer", { n: fmt(st.pending) }) : t("tout est modéré"))}
+      ${admTile(t("Vues validées"), compact(st.views), t("sur les clips validés"))}
+    </dl>
+    ${!firstPage ? noClip : !firstPage.data ? admPageWaiting(firstPage, { inModal: true }) : firstPage.data.items.length ? clipRows(firstPage.data.items, firstPage.data.total) : noClip}`;
 
   const top = closed ? "" : `<div class="mt-6 flex items-center justify-between gap-6 rounded-tile border border-line p-3.5">
       <div class="min-w-0"><p class="flex items-center gap-1.5 text-sm font-medium text-fg">${icon("star", "size-4 shrink-0 text-fg-subtle")}${t("Top campagne")}</p>
@@ -172,7 +173,8 @@ function admClipPeople(p, c) {
 // même envoi, motif d'un refus ; décision (valider, refuser).
 function admClipSheet(m) {
   const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
-  if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+  if (!p) return admClipFetch(m.id) || admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+  if (!c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   const pending = p.status === "En attente", validated = p.status === "Validée", appeal = admAppealOf(p);
   const seuil = viewsFor(c, c.minPayout), cap = viewsFor(c, c.maxPayout);
   // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond choisi par l'agence

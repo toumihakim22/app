@@ -220,13 +220,11 @@ function admAppealTable(list) {
     rows.map((r) => r.tr).join(""), rows.map((r) => r.li).join(""));
 }
 
+// Clips par onglet : pages demandées au serveur (admClipList), compteurs des onglets envoyés avec l'état (admClipCounts).
+// Tri par risque : score décroissant, puis les plus récents.
 function aModeration() {
-  const f = state.adm, s = db.settings, all = db.publications;
-  const n = (st) => all.filter((p) => p.status === st).length;
+  const f = state.adm, s = db.settings, cc = admClipCounts();
   const appealTab = f.modStatus === "Recours", pendingAppeals = admPendingAppeals().length;
-  const filtered = all.filter((p) => f.modStatus === "Toutes" || p.status === f.modStatus);
-  // Tri par risque : score décroissant, l'ordre d'arrivée départage (tri stable).
-  const list = f.modSort === "risk" ? [...filtered].sort((a, b) => (b.riskScore || 0) - (a.riskScore || 0)) : filtered;
   // Règles longues repliées : un résumé d'une ligne, le détail au clic.
   const rules = alertBox("info", `<details class="group">
       <summary class="flex cursor-pointer list-none items-center gap-1.5 font-medium [&::-webkit-details-marker]:hidden">${t("Gains crédités : seuil, plafond et rétention")}${icon("chevronDown", "size-4 shrink-0 transition-transform duration-150 group-open:rotate-180")}</summary>
@@ -248,7 +246,8 @@ function aModeration() {
   return `${pageHeader(t("Modération des clips"), t("Ouvrez chaque clip pour vérifier sa vidéo et ses vues, puis validez ceux qui respectent les règles de la campagne."))}
     <div class="mt-6">${rules}</div>
     ${db.tracking ? `<div class="mt-4">${admTrackingCard()}</div>` : ""}
-    ${admToolbar(`<div class="min-w-0">${segmented("adm-mod-status", f.modStatus, [["En attente", t("En attente"), n("En attente")], ["Validée", t("Validées"), n("Validée")], ["Refusée", t("Refusées"), n("Refusée")], ["Recours", t("Recours"), pendingAppeals], ["Toutes", t("Toutes"), all.length]], t("Statut"), { scroll: true })}</div>`,
+    ${admToolbar(`<div class="min-w-0">${segmented("adm-mod-status", f.modStatus, [["En attente", t("En attente"), cc.pending], ["Validée", t("Validées"), cc.validated], ["Refusée", t("Refusées"), cc.refused], ["Recours", t("Recours"), pendingAppeals], ["Toutes", t("Toutes"), cc.total]], t("Statut"), { scroll: true })}</div>`,
       `<div class="shrink-0">${segmented("adm-mod-sort", f.modSort === "risk" ? "risk" : "recent", [["recent", t("Plus récents")], ["risk", t("Risque le plus élevé")]], t("Trier les clips"))}</div>`)}
-    <div class="mt-4">${appealTab ? appealsBody : list.length ? admPaged(list, `adm-mod:${f.modStatus}:${f.modSort}`, (items) => admPubTable(publicationsTable(items, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags }))) : empty}</div>`;
+    <div class="mt-4">${appealTab ? appealsBody : admClipList(`adm-mod:${f.modStatus}:${f.modSort}`, { status: f.modStatus === "Toutes" ? "" : f.modStatus, sort: f.modSort === "risk" ? "risk" : "" },
+      (items) => admPubTable(publicationsTable(items, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags })), empty)}</div>`;
 }

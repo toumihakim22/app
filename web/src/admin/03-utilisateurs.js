@@ -46,18 +46,24 @@ function admBadgeRequests(list) {
     </section>`;
 }
 
+// Liste des comptes, page par page (GET /api/admin/users ; « Pages de l'équipe », 01-commun.js) : rôle, statut et recherche
+// (nom, email, pays) appliqués par le serveur ; nombre de comptes de chaque rôle envoyé avec l'état (admUserCounts). La
+// recherche trouve aussi le pays dans la langue affichée (« Algeria », « الجزائر ») : les pays dont le nom traduit la
+// contient sont envoyés avec elle (countries). D'autres filtres demandés : la liste affichée reste (« Mise à jour… »)
+// jusqu'à l'arrivée de leur page, sans retomber sur le chargement à chaque lettre tapée.
 function aUtilisateurs() {
-  const f = state.adm, q = f.userQ.trim().toLowerCase();
-  const byRole = (r) => db.users.filter((u) => !ADM_ROLES[r] || u.role === ADM_ROLES[r]);
-  // La recherche trouve aussi le pays dans la langue affichée (« Algeria », « الجزائر »).
-  const list = byRole(f.userRole).filter((u) => (f.userStatus === "Tous" || u.status === f.userStatus) && (!q || `${u.name} ${u.email} ${u.country} ${u.country ? t(u.country) : ""}`.toLowerCase().includes(q)));
-  const roles = Object.keys(ADM_ROLES).map((r) => [r, t(r === "Tous les rôles" ? "Tous" : r), byRole(r).length]);
+  const f = state.adm, q = f.userQ.trim(), ql = q.toLowerCase(), uc = admUserCounts();
+  const counts = { "Tous les rôles": uc.total, Clippers: uc.clippers, Agences: uc.agencies, Admins: uc.admins };
+  const roles = Object.keys(ADM_ROLES).map((r) => [r, t(r === "Tous les rôles" ? "Tous" : r), counts[r] || 0]);
   const statuses = [["Tous", t("Tous les statuts")], ["Actif", t("Actifs")], ["Suspendu", t("Suspendus")]];
   const requests = admPendingBadges();
   const nameLine = (u, cls) => `<div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}</div>`;
 
-  const pg = paged(list, `adm-users:${f.userRole}:${f.userStatus}:${q}`);
-  const rows = pg.items.map((u) => {
+  const key = `adm-users:${f.userRole}:${f.userStatus}:${ql}`;
+  const countries = ql ? COUNTRIES.filter((c) => t(c) !== c && t(c).toLowerCase().includes(ql)) : [];
+  const { e, d } = admPageView(admUserUrl({ role: ADM_ROLES[f.userRole], status: f.userStatus === "Tous" ? "" : f.userStatus, q, countries, page: pageOf(key) }), "adm-users");
+  const busy = !e.data && e.loading;
+  const rows = (d ? d.items : []).map((u) => {
     const money_ = u.role === "admin" ? admDash : `${money(admBalance(u))}<span class="${TBL.tdSub} font-normal">${admBalanceLabel(u)}</span>`;
     return {
       tr: `<tr data-row="${u.id}" class="${TBL.tr}">
@@ -85,9 +91,9 @@ function aUtilisateurs() {
     ${requests.length ? `<h2 class="mt-8 text-heading text-fg">${t("Tous les comptes")}</h2>` : ""}
     ${admToolbar(`<div class="flex min-w-0 gap-2 xl:contents">${searchInput("adm-user-q", f.userQ, t("Nom, email, pays"), t("Rechercher un utilisateur"), "min-w-0 flex-1 xl:max-w-xs")}${select("adm-user-status", f.userStatus, [["Tous", t("Tous statuts")], ...statuses.slice(1)], { label: t("Statut"), cls: "w-36 shrink-0 sm:hidden" })}</div>`,
       `<div class="flex min-w-0 items-center gap-2">${segmented("adm-user-role", f.userRole, roles, t("Rôle"), { scroll: true })}<span class="hidden sm:contents">${segmented("adm-user-status", f.userStatus, statuses, t("Statut"))}</span></div>`)}
-    ${admCountLine(list.length, db.users.length, "compte", "comptes")}
-    <div class="mt-3">${list.length ? `${table}${pg.pager}`
-      : emptyState("search", t("Aucun utilisateur ne correspond"), t("Essayez un autre nom, un autre rôle ou effacez les filtres."), `<button type="button" data-action="adm-user-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)}</div>`;
+    ${!d ? `<div class="mt-4">${admPageWaiting(e)}</div>` : `${admCountLine(d.total, uc.total, "compte", "comptes", busy ? `<span class="inline-flex items-center gap-1">${icon("refresh", "size-3.5 animate-spin")}${t("Mise à jour…")}</span>` : "")}
+    <div class="mt-3"${busy ? ' aria-busy="true"' : ""}>${d.total ? `${table}${pagerNav(key, d.page, d.total, d.items.length, busy)}`
+      : emptyState("search", t("Aucun utilisateur ne correspond"), t("Essayez un autre nom, un autre rôle ou effacez les filtres."), `<button type="button" data-action="adm-user-clear" class="${btn("secondary")}">${t("Effacer les filtres")}</button>`)}${admPageFailed(e)}</div>`}`;
 }
 
 // ---------- Fiche d'un utilisateur (#/admin/utilisateur/<id>) ----------
@@ -127,10 +133,10 @@ function admVerifCard(u) {
   return card(`${cardHeader(t("Badge de vérification"), t("Le badge bleu certifie l'identité de l'agence."), ADM_VERIF_TAG[v]())}${body}`);
 }
 
-// Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence) : une demande en cours mène à
-// Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération (texte du serveur) traduit par tServer.
-function admTxList(all, key) {
-  const pg = paged(all, key), list = pg.items;
+// Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence), une page reçue du serveur
+// (admTxList) : une demande en cours mène à Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération
+// (texte du serveur) traduit par tServer.
+function admTxRows(list) {
   return `<ul class="divide-y divide-line overflow-hidden ${CARD}">${list.map((tx) => {
     const card_ = tx.type === "recharge" ? admCardOf(tx) : null, out = tx.type === "retrait";
     const how = !card_ && !out ? admMethod(tx.method) : "";
@@ -143,15 +149,22 @@ function admTxList(all, key) {
         ${tx.status === "En cours" ? (admOnlinePay(tx) ? admOnlineWaiting() : `<a href="#/admin/retraits/${encodeURIComponent(tx.id)}" class="${btn("link", "", "text-xs")}">${t("À traiter")}</a>`) : statusBadge(tx.status)}</div>
       ${txDocBtn(tx, { compact: true })}
     </li>`;
-  }).join("")}</ul>${pg.pager}`;
+  }).join("")}</ul>`;
 }
 
+// Le compte est demandé au serveur par son identifiant (admUsers), qu'il soit déjà dans db.users ou non (fiche ouverte par
+// une adresse, compte hors de l'état) : sa page est ainsi redemandée avec l'état après chaque action (admPagesToReload).
 function aUtilisateur() {
-  const u = userById(state.route.item || "");
+  const id = state.route.item || "", e = id ? admUsers({ ids: [id] }) : null, u = userById(id);
   const crumb = (name) => `<nav aria-label="${esc(t("Fil d'Ariane"))}"><ol class="flex min-w-0 items-center gap-1.5 text-small">
       <li class="shrink-0"><a href="#/admin/utilisateurs" class="${HIT} inline-flex items-center gap-1 rounded-sm font-medium text-fg-muted transition-colors duration-150 hover:text-fg ${FOCUS}">${icon("arrowLeft", "size-4 sm:hidden rtl:-scale-x-100")}${t("Utilisateurs")}</a></li>
       <li class="hidden shrink-0 text-fg-subtle sm:block" aria-hidden="true">${icon("chevronRight", "size-3.5 rtl:-scale-x-100")}</li>
       <li class="hidden min-w-0 truncate text-fg-subtle sm:block" aria-current="page">${bidi(name)}</li></ol></nav>`;
+  if (!u && e && !e.data) {
+    return `${crumb(t("Utilisateur"))}
+      <h1 class="sr-only">${t("Utilisateur")}</h1>
+      <div class="mt-6">${admPageWaiting(e, { one: true })}</div>`;
+  }
   if (!u) {
     return `${crumb(t("Compte introuvable"))}
       <h1 class="sr-only">${t("Compte introuvable")}</h1>
@@ -159,8 +172,8 @@ function aUtilisateur() {
   }
   const agency = u.role === "agence", clipper = u.role === "clipper", admin = u.role === "admin", self = u.id === state.session;
   const camps = agency ? db.campaigns.filter((c) => c.ownerId === u.id) : [];
-  const pubs = clipper ? db.publications.filter((p) => p.userId === u.id) : [];
-  const txs = db.transactions.filter((tx) => tx.userId === u.id && tx.type === (agency ? "recharge" : "retrait"));
+  // Ses retraits (clipper) ou ses recharges (agence) : page par page (admTxList), les demandes en cours d'abord.
+  const txKey = `adm-user-tx:${u.id}`, txParams = { user: u.id, type: agency ? "recharge" : "retrait" };
 
   // En-tête : couverture (agence), photo, nom et badge, rôle et statut, coordonnées.
   const tags = [
@@ -183,7 +196,7 @@ function aUtilisateur() {
     fact(agency ? t("Inscrite le") : t("Inscrit le"), `<span class="tabular-nums">${date(u.joined)}</span>`),
     // Parrainage d'un clipper : son parrain (lien vers sa fiche), ses filleuls et son code.
     clipper ? fact(t("Parrainé par"), u.referredBy ? admUserLink(userById(u.referredBy) || { id: u.referredBy, name: "" }) : `<span class="text-fg-subtle">${t("Personne")}</span>`) : "",
-    clipper ? fact(t("Filleuls"), `<span class="tabular-nums">${fmt(db.users.filter((x) => x.referredBy === u.id).length)}</span>${u.referralCode ? `<span class="text-fg-subtle">·</span>${code(u.referralCode)}` : ""}`) : "",
+    clipper ? fact(t("Filleuls"), `<span class="tabular-nums">${fmt(u.referrals || 0)}</span>${u.referralCode ? `<span class="text-fg-subtle">·</span>${code(u.referralCode)}` : ""}`) : "",
     u.locale && LOCALES[u.locale] ? fact(t("Langue"), `<span lang="${u.locale}" dir="${LOCALES[u.locale].dir}">${esc(LOCALES[u.locale].label)}</span>`) : "",
   ].filter(Boolean).join("");
   const header = `<section class="mt-4 overflow-hidden ${CARD}">
@@ -208,14 +221,15 @@ function aUtilisateur() {
   }
 
   if (agency) {
-    const running = camps.filter((c) => c.status === "Active" || c.status === "En pause"), clips = db.publications.filter((p) => camps.some((c) => c.id === p.campaign));
-    const waiting = camps.filter((c) => c.status === "En attente").length, toModerate = clips.filter((p) => p.status === "En attente").length;
-    const toConfirm = admSum(txs.filter((tx) => tx.status === "En cours" && !admOnlinePay(tx)), (tx) => tx.amount);
+    // Clips reçus sur ses campagnes : compteurs de chaque campagne envoyés avec l'état (admClipStats).
+    const running = camps.filter((c) => c.status === "Active" || c.status === "En pause"), received = admSum(camps, (c) => admClipStats(c).total);
+    const waiting = camps.filter((c) => c.status === "En attente").length, toModerate = admSum(camps, (c) => admClipStats(c).pending);
+    const toConfirm = admSum(pendingRecharges().filter((tx) => tx.userId === u.id), (tx) => tx.amount);
     const kpis = [
       kpi({ label: t("Crédit disponible"), value: bigMoney(u.credit || 0), sub: toConfirm ? t("{amount} de recharge à confirmer", { amount: da(toConfirm) }) : t("pour financer ses campagnes") }),
       kpi({ label: t("Campagnes en cours"), value: kpiValue(fmt(running.length)), sub: waiting ? t("{n} en attente de vérification", { n: fmt(waiting) }) : t("sur {count}", { count: plural(camps.length, "campagne", "campagnes") }) }),
       kpi({ label: t("Budget consommé"), value: bigMoney(admSum(camps, (c) => c.spent)), sub: t("sur {amount} engagés", { amount: da(admSum(running, (c) => c.budget)) }) }),
-      kpi({ label: t("Clips reçus"), value: kpiValue(fmt(clips.length)), sub: toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("Tout est modéré") }),
+      kpi({ label: t("Clips reçus"), value: kpiValue(fmt(received)), sub: toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("Tout est modéré") }),
     ];
     return `${crumb(u.name)}${header}
       <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
@@ -223,17 +237,17 @@ function aUtilisateur() {
       ${sectionHeader(t("Campagnes de l'agence"))}
       ${camps.length ? admPaged(camps, `adm-user-camps:${u.id}`, (items) => admCampTable(items, { owner: false })) : emptyState("target", t("Aucune campagne"), t("Les campagnes créées par cette agence apparaîtront ici."))}
       ${sectionHeader(t("Recharges de crédit"))}
-      ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici."))}`;
+      ${admTxList(txKey, txParams, admTxRows, emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici.")))}`;
   }
 
-  // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits.
-  const count = (s) => pubs.filter((p) => p.status === s).length;
-  const views = admSum(pubs.filter((p) => p.status === "Validée"), (p) => p.views), acc = admAccountValue(u.payoutAccount);
+  // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits. Ses clips
+  // arrivent page par page (admClipList) ; leurs compteurs avec chaque page (tirets jusqu'à la première).
+  const clipKey = `adm-user-clips:${u.id}`, counts = (admClipView(clipKey, { user: u.id }).d || {}).counts, acc = admAccountValue(u.payoutAccount);
   const kpis = [
     kpi({ label: t("Gains totaux"), value: bigMoney(totalEarned(u)), sub: t("depuis l'inscription") }),
     kpi({ label: t("Solde retirable"), value: bigMoney(balance(u)), sub: pendingAmount(u) ? t("{amount} en rétention", { amount: da(pendingAmount(u)) }) : t("aucun gain en rétention") }),
-    kpi({ label: t("Clips soumis"), value: kpiValue(fmt(pubs.length)), sub: t("{validated} · {pending} en attente", { validated: plural(count("Validée"), "validé", "validés"), pending: fmt(count("En attente")) }) }),
-    kpi({ label: t("Vues validées"), value: kpiValue(compact(views)), sub: count("Refusée") ? plural(count("Refusée"), "clip refusé", "clips refusés") : t("aucun clip refusé") }),
+    kpi({ label: t("Clips soumis"), value: kpiValue(counts ? fmt(counts.total) : "—"), sub: counts ? t("{validated} · {pending} en attente", { validated: plural(counts.validated, "validé", "validés"), pending: fmt(counts.pending) }) : "" }),
+    kpi({ label: t("Vues validées"), value: kpiValue(counts ? compact(counts.views) : "—"), sub: !counts ? "" : counts.refused ? plural(counts.refused, "clip refusé", "clips refusés") : t("aucun clip refusé") }),
   ];
   const payout = card(`${cardHeader(t("Moyen de retrait"), t("Compte sur lequel ses retraits sont virés."))}
       <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">${u.payoutMethod
@@ -263,7 +277,7 @@ function aUtilisateur() {
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
-    ${pubs.length ? admPaged(pubs, `adm-user-clips:${u.id}`, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl")) : emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici."))}
+    ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
     ${sectionHeader(t("Retraits"))}
-    ${txs.length ? admTxList(txs, `adm-user-tx:${u.id}`) : emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici."))}`;
+    ${admTxList(txKey, txParams, admTxRows, emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici.")))}`;
 }

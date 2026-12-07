@@ -95,14 +95,20 @@ async function downloadFile(path, fallback) {
 /** Facture (recharge) ou reçu (retrait) PDF d'une transaction validée. */
 const downloadDocument = (x) => downloadFile(`/api/transactions/${encodeURIComponent(x.id)}/document`, `${x.document || x.ref}.pdf`);
 
-/** Recharge toutes les données visibles par l'utilisateur connecté. */
+/**
+ * Recharge toutes les données visibles par l'utilisateur connecté. Équipe : les pages de clips et de comptes affichées
+ * (listes, fiches ouvertes) sont redemandées en même temps et remplacées avec l'état, pour que la page réaffichée soit à
+ * jour (admPagesToReload, admPagesAdopt, web/src/admin/01-commun.js) ; une page qui échoue est redemandée à l'affichage.
+ */
 async function refresh() {
-  const s = await api("GET", "/api/state");
+  const pages = db.me && db.me.role === "admin" ? admPagesToReload() : [];
+  const [s, ...lists] = await Promise.all([api("GET", "/api/state"), ...pages.map((url) => api("GET", url).catch(() => null))]);
   if (!s.user) {
     db = emptyDb();
     Object.assign(db.settings, s.public.settings);
     db.oauth = s.public.oauth || [];
     state.session = null;
+    admPagesReset();
     await langReady();
     return;
   }
@@ -112,6 +118,8 @@ async function refresh() {
   if (!s.users.some((u) => u.id === s.me.id)) s.users.push(s.me);
   s.oauth = s.oauth || [];
   db = s;
+  if (s.me.role === "admin") admPagesAdopt(pages, lists);
+  else admPagesReset();
   state.session = s.me.id;
   adoptAccountLang(s.me.locale);
   // Dictionnaire de la langue affichée chargé avant l'affichage (web/src/i18n.js).

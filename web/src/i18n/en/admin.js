@@ -977,3 +977,15 @@ Object.assign(I18N.en, {
   "Indiquez le motif (3 caractères minimum).": "Enter the reason (3 characters minimum).",
   "Écriture enregistrée au registre": "Entry recorded in the ledger",
 });
+
+// Clips, comptes et opérations de l'équipe, page par page (web/src/admin/01-commun.js : admPageWaiting).
+Object.assign(I18N.en, {
+  "Chargement des clips…": "Loading clips…",
+  "Clips indisponibles": "Clips unavailable",
+  "Chargement des comptes…": "Loading accounts…",
+  "Comptes indisponibles": "Accounts unavailable",
+  "Chargement du compte…": "Loading account…",
+  "Compte indisponible": "Account unavailable",
+  "Chargement des opérations…": "Loading transactions…",
+  "Opérations indisponibles": "Transactions unavailable",
+});
