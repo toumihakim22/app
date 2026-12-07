@@ -96,19 +96,11 @@ function handleAgencySubmit(form, data) {
   if (form === "ag-credit") {
     const amount = agNum(data.amount), method = AG_METHODS.some(([v]) => v === data.method) ? data.method : AG_METHODS[0][0];
     if (amount < 10000) return agInvalid(form, "amount", t("Recharge minimum : {amount}.", { amount: da(10000) }));
-    let card = null;
-    if (method === AG_CARD) {
-      const err = agCardError(data);
-      if (err) return agInvalid(form, ...err);
-      const digits = agDigits(data.cardNumber);
-      card = { brand: agCardBrand(digits), last4: digits.slice(-4) };
-    }
     // Edahabia, CIB : paiement en ligne. La page de paiement de Chargily (ou la page simulée de l'app) s'ouvre.
     if (AG_ONLINE.includes(method)) return act("POST", "/api/credit/checkout", { amount, method }, null, (r) => { state.modal = null; agGoPay(r.checkoutUrl); });
     // Recharge empilée (depuis un formulaire de campagne, un ajout de budget ou une fiche) : ce qui était ouvert revient.
-    return act("POST", "/api/credit", card ? { amount, method, card } : { amount, method },
-      (r) => (card ? t("Demande envoyée · {brand} •••• {last4} · référence {ref}", { brand: card.brand, last4: card.last4, ref: r.ref })
-        : t("Demande envoyée · référence {ref} à indiquer dans votre paiement", { ref: r.ref })),
+    return act("POST", "/api/credit", { amount, method },
+      (r) => t("Demande envoyée · référence {ref} à indiquer dans votre paiement", { ref: r.ref }),
       () => closeStacked());
   }
   if (form === "ag-verify") {

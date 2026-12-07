@@ -558,12 +558,14 @@ test("propriété de la vidéo d'un clip : refus, vérifiée, vérification manu
 
 // Règles communes au serveur et à la version autonome (avant : une copie dans chacun, lib/server/password.ts,
 // web/offline/password.ts, services/social.ts, web/offline/services.ts) : mêmes réponses qu'avant la mise en commun.
-test("mot de passe : au moins 8 caractères, une lettre de a à z et un chiffre", () => {
+test("mot de passe : au moins 8 caractères, une lettre et un chiffre de toute écriture", () => {
   const cases: [string, boolean][] = [
     ["", false], ["abc", false], ["abcdefgh", false], ["12345678", false], ["abcdefg1", true], ["ABCDEFG1", true], ["abc 1234", true], ["Abcdef7", false],
     ["        1a", true], ["a1a1a1a1", true], ["motdepasse2026", true],
-    // Lettres hors de a à z (arabe, accents) : non comptées comme lettre, règle inchangée.
-    ["ٌكلمةسر12", false], ["éééééé12", false],
+    // Lettres arabes ou accentuées, chiffres arabes (٠ à ٩) : comptés depuis l'audit final (M4).
+    ["ٌكلمةسر12", true], ["éééééé12", true], ["كلمةسر١٢", true], ["Mot2passé", true],
+    // Toujours une lettre et un chiffre : pas de chiffre, pas de lettre, ou trop court.
+    ["كلمةسرسرية", false], ["١٢٣٤٥٦٧٨", false], ["!!!!!!12", false], ["éé١٢", false],
   ];
   assert.deepEqual(cases.map(([p]) => strongEnough(p)), cases.map(([, ok]) => ok));
 });

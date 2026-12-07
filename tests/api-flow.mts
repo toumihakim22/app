@@ -1,6 +1,8 @@
 // Parcours complet de l'API contre un serveur lancé (BASE_URL, par défaut http://localhost:3100).
 // Usage : npm run dev puis `npx tsx tests/api-flow.mts`. Nécessite les données d'exemple (npm run db:seed:demo).
+// Compte de l'équipe : double authentification activée au premier parcours, puis ADMIN_TOTP_SECRET (voir secondFactor).
 import assert from "node:assert/strict";
+import { totpCode, totpStep } from "../lib/server/totp";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 const ADMIN = { email: process.env.ADMIN_EMAIL ?? "admin@clipboost.dz", password: process.env.ADMIN_PASSWORD ?? "AdminClip2026" };
@@ -17,6 +19,14 @@ function client() {
 }
 const ok = (r: { status: number; data: { error?: string } }, label: string) => assert.ok(r.status < 300, `${label} : ${r.status} ${r.data.error ?? ""}`);
 const step = (s: string) => console.log("✓", s);
+// Code de la double authentification après le mot de passe de l'équipe. Première connexion : la clé proposée est activée
+// et affichée, à donner aux parcours suivants dans ADMIN_TOTP_SECRET (ou remise à zéro par npm run admin:2fa-reset).
+async function secondFactor(call: ReturnType<typeof client>, login: { twoFactor?: "code" | "setup"; secret?: string }) {
+  const setup = login.twoFactor === "setup", key = setup ? login.secret : process.env.ADMIN_TOTP_SECRET;
+  assert.ok(key, "Code de la double authentification demandé : clé du compte dans ADMIN_TOTP_SECRET, ou npm run admin:2fa-reset avant le parcours");
+  ok(await call("POST", "/api/auth/2fa", { code: totpCode(key, totpStep(Date.now())), secret: setup ? key : undefined }), "code de la double authentification");
+  if (setup) console.log(`  double authentification activée pour ${ADMIN.email} ; parcours suivants : ADMIN_TOTP_SECRET=${key}`);
+}
 
 const stamp = Date.now();
 // Image PNG de 1 × 1 pixel (photo de profil, couverture).
@@ -72,7 +82,9 @@ step("campagne créée (en attente, plafond par clip par défaut), règles véri
 // 3. Admin : approbation impossible sans crédit, puis recharge confirmée, puis approbation (budget + 15 %). Chaque
 // validation porte le montant affiché dans la confirmation de l'équipe, contrôlé par le serveur.
 const admin = client();
-ok(await admin("POST", "/api/auth/login", ADMIN), "connexion admin");
+r = await admin("POST", "/api/auth/login", ADMIN); ok(r, "connexion admin");
+assert.equal((await admin("GET", "/api/state")).data.user, null, "aucun accès de l'équipe avant le code");
+await secondFactor(admin, r.data);
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" });
 assert.equal(r.status, 400); assert.equal(r.data.error, "Confirmez le montant débité à l'agence");
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 });
@@ -101,14 +113,12 @@ assert.equal(linkOf(r, /a été approuvée et est en ligne/), `#/agence/campagne
 assert.equal(r.data.campaigns.find((c: { id: string }) => c.id === campaignId).reviewNote, null);
 step("recharge confirmée, campagne approuvée, 115 000 DA prélevés, notifications liées");
 
-// 3 bis. Recharge par carte Visa / Mastercard : carte obligatoire, ajoutée au libellé, en cours jusqu'à la confirmation.
-assert.equal((await agency("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard" })).status, 400);
-r = await agency("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }); ok(r, "recharge par carte");
-const cardTx = (await agency("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === r.data.ref);
-assert.equal(cardTx.status, "En cours"); assert.equal(cardTx.method, "carte Visa / Mastercard"); assert.equal(cardTx.label, "Recharge par carte Visa / Mastercard · Visa •••• 4242");
-ok(await admin("POST", `/api/transactions/${cardTx.id}/review`, { approve: false }), "recharge par carte refusée");
+// 3 bis. Recharge par carte Visa / Mastercard : moyen retiré (aucun prestataire ne la débitait), refusé avec ou sans carte.
+for (const body of [{ amount: 50000, method: "carte Visa / Mastercard" }, { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }]) {
+  r = await agency("POST", "/api/credit", body); assert.equal(r.status, 400); assert.equal(r.data.error, "Moyen de paiement inconnu");
+}
 assert.equal((await agency("GET", "/api/state")).data.me.credit, 5000);
-step("recharge par carte en attente de confirmation");
+step("recharge par carte Visa / Mastercard refusée");
 
 // 3 bis bis. Paiement en ligne Edahabia / CIB, en mode simulé (serveur lancé sans CHARGILY_SECRET_KEY) : la page simulée
 // règle le paiement ; l'équipe ne peut pas le confirmer à la main ; sans clé, le webhook est refusé.

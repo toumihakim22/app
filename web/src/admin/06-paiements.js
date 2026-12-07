@@ -26,7 +26,8 @@ const admPayItem = (u, sub, badgeHtml, details, moneyHtml, actions, id) => `<li 
     <div class="grid content-start gap-3 sm:pt-1">${moneyHtml}${actions ? `<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-col-reverse">${actions}</div>` : ""}</div>
   </li>`;
 const admPayer = (u, tx) => `<div class="flex min-w-0 items-center gap-2.5">${avatar(u, "sm")}<div class="min-w-0"><p class="flex min-w-0 font-medium text-fg">${admUserLink(u)}</p><span class="${TBL.tdSub} tabular-nums">${admWhen(tx)}</span></div></div>`;
-// Moyen d'une recharge : la carte (marque et 4 derniers chiffres) pour un paiement Visa / Mastercard, sinon le moyen.
+// Moyen d'une recharge : la carte (marque et 4 derniers chiffres) pour une ancienne recharge par Visa / Mastercard (moyen
+// retiré, aucun prestataire ne la débitait), sinon le moyen.
 const admRechargeMethod = (tx) => {
   const card_ = admCardOf(tx);
   if (card_) return `<span class="flex flex-wrap items-center gap-1.5">${badge(card_.brand, "idle", { ic: "card" })}${admCardNumber(card_)}</span>`;
@@ -61,7 +62,7 @@ function admWithdrawals(list) {
     rows.map((r) => r.tr).join(""), rows.map((r) => r.li).join(""));
 }
 
-// Recharges : tableau à partir de xl (5 colonnes), cartes en dessous. Carte Visa / Mastercard : marque et •••• 4242.
+// Recharges : tableau à partir de xl (5 colonnes), cartes en dessous. Ancienne recharge par carte Visa / Mastercard : marque et •••• 4242.
 function admRecharges(list) {
   const rows = list.map((tx) => {
     const u = admUser(tx.userId), pending = tx.status === "En cours", card_ = admCardOf(tx), online = admOnlinePay(tx);
@@ -116,7 +117,7 @@ function aRetraits() {
     `<button type="button" role="tab" id="adm-tab-${v}" aria-controls="adm-pay-panel" aria-selected="${tab === v}" data-action="adm-pay-tab" data-value="${v}" class="${TAB}"><span class="sm:hidden">${short}</span><span class="hidden sm:inline">${long}</span>${n ? countBadge(n, "queue") : ""}</button>`).join("")}</div>`;
   const intro = tab === "retraits"
     ? [t("Approuvez après avoir effectué le virement vers le compte indiqué."), pw.length ? t("{count} · {amount} à virer", { count: plural(pw.length, "demande", "demandes"), amount: da(admSum(pw, admNet)) }) : ""]
-    : [t("Confirmez à réception du paiement (virement, carte Visa ou Mastercard) : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily."), pr.length ? t("{count} · {amount} annoncés", { count: plural(pr.length, "recharge", "recharges"), amount: da(admSum(pr, (tx) => tx.amount)) }) : ""];
+    : [t("Confirmez à réception du virement : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily."), pr.length ? t("{count} · {amount} annoncés", { count: plural(pr.length, "recharge", "recharges"), amount: da(admSum(pr, (tx) => tx.amount)) }) : ""];
   // Liste page par page (admTxList) : les demandes à traiter d'abord, puis l'historique, les plus récentes d'abord.
   const body = waiting ? admPageWaiting(waiting) : tab === "retraits"
     ? admTxList("adm-pay:retraits", { type: "retrait" }, admWithdrawals, emptyState("wallet", t("Aucune demande de retrait"), t("Les demandes des clippers apparaîtront ici.")))

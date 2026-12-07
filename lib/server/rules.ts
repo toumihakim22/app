@@ -131,8 +131,12 @@ export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${te
 
 // ---------- Mots de passe (services/accounts.ts et version autonome) ----------
 
-/** Au moins 8 caractères, avec une lettre (a à z, majuscule ou minuscule) et un chiffre. */
-export const strongEnough = (password: string) => password.length >= 8 && /[a-zA-Z]/.test(password) && /\d/.test(password);
+/**
+ * Au moins 8 caractères, dont une lettre et un chiffre, de n'importe quelle écriture : lettres latines, accentuées ou
+ * arabes, chiffres de 0 à 9 ou chiffres arabes (٠ à ٩). Avant l'audit final (M4), seules les lettres de a à z et les
+ * chiffres de 0 à 9 comptaient : un mot de passe écrit en arabe était refusé.
+ */
+export const strongEnough = (password: string) => password.length >= 8 && /\p{L}/u.test(password) && /\p{Nd}/u.test(password);
 /** Inscription et nouveau mot de passe après un oubli. */
 export const WEAK_PASSWORD = "Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre";
 /** Changement du mot de passe depuis le profil. */

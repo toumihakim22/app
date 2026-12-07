@@ -270,7 +270,7 @@ Object.assign(I18N.en, {
   "Type de paiement": "Payment type",
   "Approuvez après avoir effectué le virement vers le compte indiqué.": "Approve once you've sent the transfer to the account shown.",
   "{count} · {amount} à virer": "{count} · {amount} to transfer",
-  "Confirmez à réception du paiement (virement, carte Visa ou Mastercard) : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily.": "Confirm once the payment is received (bank transfer, Visa or Mastercard card): the amount is then added to the agency's credit. Online Edahabia or CIB card payments are confirmed automatically by Chargily.",
+  "Confirmez à réception du virement : le montant est alors ajouté au crédit de l'agence. Les paiements en ligne par carte Edahabia ou CIB sont confirmés automatiquement par Chargily.": "Confirm once the bank transfer is received: the amount is then added to the agency's credit. Online Edahabia or CIB card payments are confirmed automatically by Chargily.",
   "{count} · {amount} annoncés": "{count} · {amount} declared",
   "Aucune demande de retrait": "No withdrawal requests",
   "Les demandes des clippers apparaîtront ici.": "Clipper requests will appear here.",

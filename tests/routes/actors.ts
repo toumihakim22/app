@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { getDb, schema } from "../../lib/server/db";
 import { newId } from "../../lib/server/ids";
 import { hashPassword } from "../../lib/server/password";
+import { totpCode, totpStep } from "../../lib/server/totp";
 import { client, statusOf, type ApiResult, type Client } from "./harness";
 
 export const PASSWORD = "Essai2026pass";
@@ -36,14 +37,18 @@ export async function signup(role: "clipper" | "agence", { ref, email }: { ref?:
   return Object.assign(c, { id: me.id as string, email, displayName: name });
 }
 
-/** Compte de l'équipe, inséré en base puis connecté par la route de connexion. */
-export async function admin(): Promise<Actor> {
+/**
+ * Compte de l'équipe, inséré en base puis connecté par la route de connexion : première connexion, la double
+ * authentification est activée avec la clé proposée et le code qu'en tirerait l'application (`totpSecret`).
+ */
+export async function admin(): Promise<Actor & { totpSecret: string }> {
   const db = await getDb();
   const id = newId(), email = `equipe${++n}@test.dz`, name = "Équipe";
   await db.insert(schema.users).values({ id, role: "admin", email, name, passwordHash: await hashPassword(PASSWORD) });
   const c = client({ ip: nextIp() });
-  ok(await c("POST", "/api/auth/login", { email, password: PASSWORD }), "connexion de l'équipe");
-  return Object.assign(c, { id, email, displayName: name });
+  const { secret } = ok(await c("POST", "/api/auth/login", { email, password: PASSWORD }), "connexion de l'équipe").data;
+  ok(await c("POST", "/api/auth/2fa", { code: totpCode(secret, totpStep(Date.now())), secret }), "double authentification activée");
+  return Object.assign(c, { id, email, displayName: name, totpSecret: secret as string });
 }
 
 export const state = async (c: Client) => ok(await c("GET", "/api/state"), "état").data;

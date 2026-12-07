@@ -646,12 +646,12 @@ export function requestWithdrawal({ db }: Ctx, user: UserRow, amount: number, in
 }
 
 /**
- * Une agence annonce une recharge de son crédit (virement ou carte Visa / Mastercard ; Edahabia et CIB se paient en ligne,
- * payments.ts). Le crédit est ajouté quand l'équipe confirme la réception. Carte : la marque et les 4 derniers chiffres dans le libellé.
+ * Une agence annonce une recharge de son crédit par virement (Edahabia et CIB se paient en ligne, payments.ts). Le crédit
+ * est ajouté quand l'équipe confirme la réception. Carte Visa / Mastercard : moyen retiré (lib/server/validation.ts).
  */
-export function requestCredit({ db }: Ctx, user: UserRow, amount: number, method: string, card?: { brand: string; last4: string }) {
+export function requestCredit({ db }: Ctx, user: UserRow, amount: number, method: string) {
   const id = newId(), ref = newRef();
-  const label = `Recharge par ${method}${method === "carte Visa / Mastercard" && card ? ` · ${card.brand} •••• ${card.last4}` : ""}`;
+  const label = `Recharge par ${method}`;
   insertTransaction(db, { id, ref, userId: user.id, type: "recharge", amount, status: "En cours", method, label });
   notifyRole(db, "admin", "🏦", `${user.name} annonce une recharge de ${fmt(amount)} par ${method} (réf. ${ref}).`, link.adminPayment(id));
   return ref;
@@ -671,7 +671,7 @@ export function validateRecharge(db: Store, t: TxRow, actorId: string | null) {
 
 /**
  * L'équipe traite un retrait (validé : reçu, et prime de parrainage au premier retrait d'un filleul) ou confirme une
- * recharge annoncée (virement, carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
+ * recharge annoncée (virement ; ancienne recharge par carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
  * la confirme (ici, la page de paiement simulée). Validation : montant confirmé (`expectedAmount`) égal à celui de
  * l'opération, et retrait à risque (withdrawalRisks) payé seulement avec `confirmRisk` (409 sinon), trace au journal.
  */

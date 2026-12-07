@@ -124,7 +124,7 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   const campaign = { title: "Défi Sahara", category: "Sport", rate: 150, budget: 200000, minPayout: 300, maxPayout: 20000, platforms: ["TikTok"], rules: [] };
   const { data: { id: campaignId } } = await call("POST", "/api/campaigns", campaign);
   const { data: { ref } } = await call("POST", "/api/credit", { amount: 250000, method: "virement bancaire" });
-  assert.match(ref, /^T-[0-9A-Z]{6}$/);
+  assert.match(ref, /^T-[0-9A-Z]{8}$/);
 
   await login("admin@clipboost.dz", "AdminClip2026");
   const recharge = (await call("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === ref);
@@ -351,7 +351,7 @@ test("badge de vérification : demande de l'agence, décision de l'équipe", asy
   assert.equal((await state()).notifications[0].link, "#/agence/profil");
 });
 
-test("profil : photo, couverture, langue ; recharge par carte Visa / Mastercard", async () => {
+test("profil : photo, couverture, langue ; recharge par virement, carte Visa / Mastercard refusée", async () => {
   await login("agence@clipboost.dz");
   assert.equal((await call("PATCH", "/api/me", { avatar: PNG, cover: PNG, locale: "ar" })).status, 200);
   let me = (await state()).me;
@@ -367,10 +367,11 @@ test("profil : photo, couverture, langue ; recharge par carte Visa / Mastercard"
   assert.deepEqual([me.avatar, me.cover], [PNG, null]);
 
   await login("djurdjura@clipboost.dz");
-  assert.equal((await call("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard" })).status, 400);
-  const { data: { ref } } = await call("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } });
+  // Carte Visa / Mastercard : moyen retiré, comme sur le serveur (même schéma de validation).
+  assert.deepEqual(await call("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }), { status: 400, data: { error: "Moyen de paiement inconnu" } });
+  const { data: { ref } } = await call("POST", "/api/credit", { amount: 50000, method: "virement bancaire" });
   const tx = (await state()).transactions.find((t: { ref: string }) => t.ref === ref);
-  assert.deepEqual([tx.label, tx.method, tx.status], ["Recharge par carte Visa / Mastercard · Visa •••• 4242", "carte Visa / Mastercard", "En cours"]);
+  assert.deepEqual([tx.label, tx.method, tx.status], ["Recharge par virement bancaire", "virement bancaire", "En cours"]);
 });
 
 test("connexion Google, Apple ou Discord simulée et mot de passe défini ensuite", async () => {
