@@ -83,10 +83,12 @@ function admWithdrawalRisk(userId) {
 }
 
 // Validation d'un clip : gain crédité sur le solde du clipper, alertes (risque, propriété, campagne, seuil), puis les cases
-// exigées aussi par le serveur (validateClip) : propriété vérifiée à la main, risque élevé examiné.
+// exigées aussi par le serveur (validateClip) : propriété vérifiée à la main, risque élevé examiné. Comme les autres
+// modales d'un clip (refus, relevé, propriété) : clip absent de db.publications (pages rechargées sans lui), demandé au
+// serveur (admClipFetch).
 function admValidateModal(m, cancel) {
   const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
-  if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+  if (!p || !c) return (!p && admClipFetch(m.id)) || admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   if (p.status !== "En attente") return admGone(t("Clip déjà traité"), t("Ce clip a déjà été validé ou refusé."));
   const u = admUser(p.userId), { est, blocked } = admClipCheck(p, c), risky = admIsHighRisk(p.riskScore), own = !!p.ownershipToConfirm;
   const fromSheet = m.back && m.back.type === "adm-clip" && m.back.id === p.id;
@@ -114,7 +116,8 @@ function admValidateModal(m, cancel) {
 // Retrait (payer ou rejeter) et recharge annoncée (confirmer ou rejeter) : moyen et compte, référence, montants, alertes.
 // Le montant affiché est renvoyé au serveur ; payer un retrait à risque demande une case (confirmRisk), exigée aussi par
 // le serveur (reviewTransaction). Un retrait se vire sur le compte enregistré avec sa demande (tx.payoutAccount), pas sur
-// celui du profil : une alerte signale un compte changé depuis.
+// celui du profil : une alerte signale un compte changé depuis. Premier retrait d'un filleul : indiqué par le serveur
+// (tx.firstWithdrawal : aucun retrait validé, l'historique des opérations n'étant plus dans les données).
 function admTxModal(m, cancel) {
   const tx = db.transactions.find((x) => x.id === m.id);
   if (!tx) return admGone(t("Opération introuvable"), t("Cette opération n'existe plus."));
@@ -126,7 +129,7 @@ function admTxModal(m, cancel) {
     const acc = admAccountValue(tx.payoutAccount), current = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
     const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
-    const first = !db.transactions.some((x) => x.userId === u.id && x.type === "retrait" && x.status === "Validé");
+    const first = !!tx.firstWithdrawal;
     const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${bidi(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,
@@ -226,7 +229,7 @@ function adminModal() {
   // refuse sans cette confirmation (confirmClipOwnership).
   if (m.type === "adm-ownership") {
     const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
-    if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+    if (!p || !c) return (!p && admClipFetch(m.id)) || admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
     return modalShell({
       title: t("Confirmer la propriété de la vidéo"), description: `${admQuoted(p.title)} · ${bidi(admUser(p.userId).name)}`, form: "adm-ownership",
       body: admOwnershipCheck(p, c),
@@ -289,7 +292,7 @@ function adminModal() {
     const c = campaignById(m.id);
     if (!c) return admGone(t("Campagne introuvable"), t("Cette campagne n'existe plus."));
     const o = c.ownerId ? userById(c.ownerId) : null, refund = o && c.reserved > 0 ? admEndRefund(c) : 0, unspent = Math.min(refund, Math.max(0, c.budget - c.spent));
-    const waiting = db.publications.filter((p) => p.campaign === c.id && p.status === "En attente").length;
+    const waiting = admClipStats(c).pending;
     return modalShell({
       title: t("Terminer la campagne ?"), description: `${admQuoted(c.title)}${o ? ` · ${bidi(o.name)}` : ""}`,
       body: `<p class="text-sm text-fg-muted">${t("La campagne disparaît de Découvrir et n'accepte plus de nouveaux clips. Les gains déjà crédités aux clippers restent acquis. Cette action est définitive.")}</p>
@@ -326,7 +329,7 @@ function adminModal() {
   // Refus d'un clip : récapitulatif (gain non crédité), alertes de risque, motif (un des motifs proposés, lu par le clipper).
   if (m.type === "reject") {
     const p = db.publications.find((x) => x.id === m.id), c = p && campaignById(p.campaign);
-    if (!p || !c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
+    if (!p || !c) return (!p && admClipFetch(m.id)) || admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
     if (p.status !== "En attente") return admGone(t("Clip déjà traité"), t("Ce clip a déjà été validé ou refusé."));
     const u = admUser(p.userId), { est, under } = admClipCheck(p, c);
     return modalShell({
@@ -342,7 +345,7 @@ function adminModal() {
   }
   if (m.type === "views") {
     const p = db.publications.find((x) => x.id === m.id);
-    if (!p) return "";
+    if (!p) return admClipFetch(m.id);
     const c = campaignById(p.campaign);
     return modalShell({
       title: t("Relever les vues"), description: `${admQuoted(p.title)} · ${bidi(admUser(p.userId).name)}`, form: "adm-views", live: "admViews",

@@ -26,8 +26,16 @@ const ADMIN_NAV = [
   { id: "parametres", label: "Réglages du site", short: "Réglages", icon: "gear" },
 ];
 
-const clippers = () => db.users.filter((u) => u.role === "clipper");
-const pendingPubs = () => db.publications.filter((p) => p.status === "En attente");
+// Nombre de comptes par rôle et de clippers suspendus, envoyés avec l'état (l'équipe ne reçoit plus tous les comptes, voir
+// « Pages de l'équipe » plus bas).
+const admUserCounts = () => db.userCounts || { total: 0, clippers: 0, agencies: 0, admins: 0, suspendedClippers: 0 };
+// Compteurs des clips, envoyés avec l'état (l'équipe ne reçoit plus tous les clips, voir « Clips de l'équipe, page par
+// page » plus bas) : par statut, total, vues des clips validés, clips en attente sous le seuil de paiement (under).
+const admClipCounts = () => db.clipCounts || { pending: 0, validated: 0, refused: 0, total: 0, views: 0, under: 0 };
+// Clips d'une campagne (clipStats, envoyés avec l'état) : reçus, en attente, vues des clips validés.
+const admClipStats = (c) => (c && c.clipStats) || { total: 0, pending: 0, views: 0 };
+// Retraits et recharges en cours : l'état les envoie tous, quel que soit leur âge (la file à traiter) ; l'historique des
+// opérations arrive page par page (voir « Pages de l'équipe » plus bas).
 const pendingWithdrawals = () => db.transactions.filter((tx) => tx.type === "retrait" && tx.status === "En cours");
 // Recharges à confirmer : celles annoncées (virement ; anciennes recharges par carte Visa / Mastercard, moyen retiré). Un
 // paiement en ligne en cours (Chargily) se confirme seul.
@@ -40,7 +48,7 @@ const admAppeals = () => db.appeals || [];
 const admPendingAppeals = () => admAppeals().filter((a) => a.status === "En attente");
 const admAppealOf = (p) => admAppeals().find((a) => a.publicationId === p.id) || null;
 const adminBadge = (id) => ({
-  moderation: pendingPubs().length + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
+  moderation: admClipCounts().pending + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
   campagnes: db.campaigns.filter((c) => c.status === "En attente").length, utilisateurs: admPendingBadges().length,
 }[id] || 0);
 
@@ -76,8 +84,9 @@ const admMethod = (m) => (m ? admCap(t(m)) : "");
 const admUser = (id) => userById(id) || { id: String(id), name: t("Compte supprimé"), email: "", role: "clipper", status: "Suspendu" };
 // Ligne de filtres : recherche, puis une seule rangée défilante sous lg (jamais plus de 2 rangées avant le contenu).
 const admToolbar = (search, filters) => `<div class="mt-6 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">${search}${filters}</div>`;
-const admCountLine = (n, total, one, many) =>
-  `<p class="mt-4 text-small tabular-nums text-fg-subtle">${n === total ? plural(n, one, many) : t("{count} sur {total}", { count: plural(n, one, many), total: fmt(total) })}</p>`;
+// extra : ajouté au bout de la ligne (« Mise à jour… » d'une liste dont le serveur envoie les pages).
+const admCountLine = (n, total, one, many, extra = "") =>
+  `<p class="mt-4 flex flex-wrap items-center gap-x-2 text-small tabular-nums text-fg-subtle">${n === total ? plural(n, one, many) : t("{count} sur {total}", { count: plural(n, one, many), total: fmt(total) })}${extra}</p>`;
 // Saisie numérique « 50 000 » ou « 2,5 » : espaces ignorés, virgule décimale ; vide = NaN.
 const admParse = (v) => { const s = String(v ?? "").replace(/[\s  ]/g, "").replace(",", "."); return s === "" ? NaN : Number(s); };
 // Champ refusé avant l'envoi : bordure d'erreur (aria-invalid), message sous le champ et focus (pas de toast éphémère).
@@ -168,3 +177,219 @@ const admCardOf = (tx) => { const m = /(Visa|Mastercard)\s*•+\s*(\d{4})\s*$/.e
 const admCardNumber = (card) => `<span class="whitespace-nowrap font-mono text-xs text-fg-muted" dir="ltr">••••${NB}${card.last4}</span>`;
 // « Titre » entre guillemets (description des modales) : guillemets de la langue choisie.
 const admQuoted = (title) => t("« {title} »", { title: bidi(title) });
+
+// ---------- Pages de l'équipe : clips, comptes et opérations (GET /api/admin/clips, /api/admin/users et
+// /api/admin/transactions ; audit final, constat C3) ----------
+// L'état (/api/state) n'envoie plus tous les clips, tous les comptes ni l'historique des opérations à l'équipe : leurs
+// compteurs (admClipCounts, admClipStats, db.userCounts), les opérations en cours (sa file à traiter) et les seuls clips et
+// comptes dont ses pages ont besoin d'emblée. Clips : recours, clips validés à risque élevé des retraits en cours, autres
+// plateformes de leurs envois. Comptes : agences, équipe, comptes que nomment les opérations en cours, recours, clips,
+// conversations et le classement, et leurs parrains. Chaque liste (modération, vue d'ensemble, utilisateurs, Paiements,
+// fiche d'un compte, fiche d'une campagne) et chaque fiche d'un clip ou d'un compte absent de db demande sa page au
+// serveur pendant le rendu : admPage(adresse) → entrée { url, data, error, loading } ; le rendu affiche le chargement,
+// puis la page est réaffichée à son arrivée si le dernier rendu l'a utilisée (renderSeq, main.js).
+// Les clips reçus (et les autres plateformes de leurs envois, related) rejoignent db.publications et leurs auteurs
+// (users) db.users : fiches, modales de décision, plafond partagé d'un envoi (otherLinksPaid), « Aussi publié sur ». Les
+// comptes reçus (et leurs parrains, related) rejoignent db.users ; les opérations reçues, db.transactions (document à
+// télécharger, modale d'un paiement), et leurs titulaires (users) db.users.
+// Après chaque action, refresh() (data.js) redemande les pages affichées avec l'état (admPagesToReload) et les adopte
+// en même temps que lui (admPagesAdopt) : les autres pages gardées sont oubliées. Une erreur se réessaie au bout de
+// 10 secondes au plus tôt, ou par « Réessayer ».
+const admPageCache = new Map(); // adresse → entrée
+const admPageShown = new Map(); // liste par pages → adresse de la dernière page affichée
+let admPageGen = 0; // incrémenté à chaque adoption : une réponse d'avant est ignorée
+const ADM_USERS_API = "/api/admin/users", ADM_TX_API = "/api/admin/transactions";
+const admIsUserPage = (url) => url.startsWith(ADM_USERS_API);
+const admIsTxPage = (url) => url.startsWith(ADM_TX_API);
+
+// Adresse d'une page : filtres dans un ordre fixe (même page, même adresse) ; ids et pays triés.
+const admPageUrl = (path, q) => { const query = q.toString(); return `${path}${query ? `?${query}` : ""}`; };
+const admSorted = (list) => [...new Set(list)].sort().join(",");
+function admClipUrl({ status, sort, user, campaign, ids, page } = {}) {
+  const q = new URLSearchParams();
+  if (status) q.set("status", status);
+  if (sort && sort !== "recent") q.set("sort", sort);
+  if (user) q.set("user", user);
+  if (campaign) q.set("campaign", campaign);
+  if (ids && ids.length) q.set("ids", admSorted(ids));
+  if (page) q.set("page", String(page));
+  return admPageUrl("/api/admin/clips", q);
+}
+function admUserUrl({ role, status, q: text, countries, ids, page } = {}) {
+  const q = new URLSearchParams();
+  if (role) q.set("role", role);
+  if (status) q.set("status", status);
+  if (text) q.set("q", text);
+  if (countries && countries.length) q.set("countries", admSorted(countries));
+  if (ids && ids.length) q.set("ids", admSorted(ids));
+  if (page) q.set("page", String(page));
+  return admPageUrl(ADM_USERS_API, q);
+}
+// at : la page qui contient cette opération (lien vers une ligne de Paiements), à la place de page.
+function admTxUrl({ type, user, at, ids, page } = {}) {
+  const q = new URLSearchParams();
+  if (type) q.set("type", type);
+  if (user) q.set("user", user);
+  if (at) q.set("at", at);
+  if (ids && ids.length) q.set("ids", admSorted(ids));
+  if (page) q.set("page", String(page));
+  return admPageUrl(ADM_TX_API, q);
+}
+// Comptes reçus ajoutés à db.users (une copie plus récente remplace l'ancienne), sauf le sien (db.me, posé par refresh()).
+function admUsersAdd(list) {
+  const me = db.me && db.me.id, fresh = new Map((list || []).filter((u) => u.id !== me).map((u) => [u.id, u]));
+  if (fresh.size) db.users = db.users.filter((u) => !fresh.has(u.id)).concat([...fresh.values()]);
+}
+// Opérations reçues ajoutées à db.transactions : une copie plus récente prend la place de l'ancienne (même rang, les
+// opérations en cours de l'état gardent leur ordre).
+function admTxAdd(list) {
+  const fresh = new Map((list || []).map((x) => [x.id, x]));
+  if (!fresh.size) return;
+  db.transactions = db.transactions.map((x) => { const y = fresh.get(x.id); if (y) fresh.delete(x.id); return y || x; }).concat([...fresh.values()]);
+}
+// Contenu d'une page ajouté à db : comptes et leurs parrains, opérations et leurs titulaires, ou clips (et autres
+// plateformes de leurs envois) et leurs auteurs.
+function admPageAdd(url, r) {
+  if (admIsUserPage(url)) return admUsersAdd([...(r.items || []), ...(r.related || [])]);
+  if (admIsTxPage(url)) { admTxAdd(r.items); return admUsersAdd(r.users); }
+  const fresh = new Map([...(r.items || []), ...(r.related || [])].map((p) => [p.id, p]));
+  if (fresh.size) db.publications = db.publications.filter((p) => !fresh.has(p.id)).concat([...fresh.values()]);
+  admUsersAdd(r.users);
+}
+function admPageLoad(e) {
+  const gen = admPageGen;
+  e.loading = true;
+  api("GET", e.url)
+    .then((r) => { if (gen !== admPageGen) return; Object.assign(e, { data: r, error: "", failedAt: 0 }); admPageAdd(e.url, r); })
+    .catch((err) => { if (gen !== admPageGen) return; Object.assign(e, { error: err.message || t("Une erreur est survenue, réessayez."), failedAt: Date.now() }); })
+    .then(() => {
+      if (gen !== admPageGen) return;
+      e.loading = false;
+      if (e.seq === renderSeq && state.route.area === "admin") admRerender();
+    });
+}
+// Page de cette adresse (voir plus haut), demandée au serveur si elle n'est pas encore là.
+function admPage(url) {
+  let e = admPageCache.get(url);
+  if (!e) admPageCache.set(url, (e = { url, data: null, error: "", loading: false, failedAt: 0, seq: 0 }));
+  e.seq = renderSeq;
+  if (!e.data && !e.loading && (!e.failedAt || Date.now() - e.failedAt > 10_000)) admPageLoad(e);
+  return e;
+}
+const admClips = (params) => admPage(admClipUrl(params));
+const admUsers = (params) => admPage(admUserUrl(params));
+const admTxs = (params) => admPage(admTxUrl(params));
+// Page reçue autrement que par son adresse (page d'une opération visée par un lien, aRetraits) : gardée sous cette adresse.
+function admPageSeed(url, data) {
+  admPageCache.set(url, { url, data, error: "", loading: false, failedAt: 0, seq: renderSeq });
+}
+// « Réessayer » d'une page en erreur.
+function admPageRetry(url) {
+  const e = admPageCache.get(url);
+  if (e && !e.loading) { e.failedAt = 0; admPageLoad(e); }
+  render();
+}
+// Clips des modales ouvertes (fiche, validation, refus, relevé, propriété), du dessus jusqu'à la première ; comptes des
+// modales de suspension et de badge ; opération de la modale d'un paiement.
+const ADM_CLIP_MODALS = ["adm-clip", "adm-validate", "adm-ownership", "reject", "views"];
+const ADM_USER_MODALS = ["suspend", "adm-verify"];
+const ADM_TX_MODALS = ["adm-tx"];
+function admModalChain() {
+  const list = [];
+  for (let m = state.modal; m; m = m.back) list.push(m);
+  return list;
+}
+// Pages à redemander avec l'état : celles du dernier rendu, les clips, les comptes et les opérations des modales ouvertes
+// et les premiers clips des fiches de campagne ouvertes (même sous une autre fiche).
+function admPagesToReload() {
+  const urls = [...admPageCache.values()].filter((e) => e.seq === renderSeq).map((e) => e.url), chain = admModalChain();
+  const idsOf = (types) => chain.filter((m) => types.includes(m.type) && m.id).map((m) => m.id);
+  if (idsOf(ADM_CLIP_MODALS).length) urls.push(admClipUrl({ ids: idsOf(ADM_CLIP_MODALS) }));
+  if (idsOf(ADM_USER_MODALS).length) urls.push(admUserUrl({ ids: idsOf(ADM_USER_MODALS) }));
+  if (idsOf(ADM_TX_MODALS).length) urls.push(admTxUrl({ ids: idsOf(ADM_TX_MODALS) }));
+  chain.filter((m) => m.type === "adm-camp" && m.id).forEach((m) => urls.push(admClipUrl({ campaign: m.id })));
+  return [...new Set(urls)];
+}
+// Pages reçues avec l'état (refresh) : elles remplacent toutes les pages gardées ; null : échec, redemandée à l'affichage.
+function admPagesAdopt(urls, results) {
+  admPageGen++;
+  admPageCache.clear();
+  urls.forEach((url, i) => {
+    const r = results[i];
+    if (!r) return;
+    admPageCache.set(url, { url, data: r, error: "", loading: false, failedAt: 0, seq: renderSeq });
+    admPageAdd(url, r);
+  });
+}
+// Déconnexion, autre rôle : plus aucune page gardée.
+function admPagesReset() {
+  admPageGen++;
+  admPageCache.clear();
+  admPageShown.clear();
+}
+// Page à afficher d'une liste : celle de cette adresse une fois arrivée ; avant, la dernière page affichée de la liste
+// `shown` (aucune pour une liste qui s'ouvre). shown : la clé « nom:filtres » de la liste (comme paged), qui repart de
+// rien quand ses filtres changent ; ou son seul nom, pour garder la page affichée pendant que d'autres filtres chargent
+// (recherche d'un compte). → { e, d } (e : entrée de la page demandée ; d : réponse affichée, ou null).
+function admPageView(url, shown) {
+  const e = admPage(url);
+  if (e.data) { admPageShown.set(shown, e.url); return { e, d: e.data }; }
+  const prev = admPageCache.get(admPageShown.get(shown) || "");
+  return { e, d: prev && prev.data ? prev.data : null };
+}
+// Page de la liste de clips ou d'opérations `key` (« nom:filtres ») : celle demandée (pageOf) une fois arrivée, avant la
+// dernière affichée.
+const admClipView = (key, params) => admPageView(admClipUrl({ ...params, page: pageOf(key) }), key);
+const admTxView = (key, params) => admPageView(admTxUrl({ ...params, page: pageOf(key) }), key);
+// Page pas encore là : chargement, ou erreur avec « Réessayer ». inModal : dans une fiche (texte simple, état vide sans carte).
+// one : un seul compte demandé (fiche d'un utilisateur).
+function admPageWaiting(e, { inModal = false, one = false } = {}) {
+  const users = admIsUserPage(e.url), txs = admIsTxPage(e.url);
+  if (e.error && !e.loading) {
+    const retry = `<button type="button" data-action="adm-page-retry" data-value="${esc(e.url)}" class="${btn("secondary")}">${t("Réessayer")}</button>`;
+    const title = txs ? t("Opérations indisponibles") : !users ? t("Clips indisponibles") : one ? t("Compte indisponible") : t("Comptes indisponibles");
+    return emptyState("alert", title, esc(tServer(e.error)), retry, inModal ? { inCard: true } : undefined);
+  }
+  const msg = `<p class="text-small text-fg-muted" role="status">${txs ? t("Chargement des opérations…") : !users ? t("Chargement des clips…") : one ? t("Chargement du compte…") : t("Chargement des comptes…")}</p>`;
+  return inModal ? `<div class="mt-3">${msg}</div>` : card(msg);
+}
+// Alerte d'une autre page en erreur, sous la page affichée, avec « Réessayer ».
+const admPageFailed = (e) => (!e.data && !e.loading && e.error
+  ? `<div class="mt-3">${alertBox("warning", `${esc(tServer(e.error))} <button type="button" data-action="adm-page-retry" data-value="${esc(e.url)}" class="${btn("link")}">${t("Réessayer")}</button>`)}</div>` : "");
+// Liste de clips ou d'opérations par pages : draw(éléments de la page) dessine la page affichée, suivie de sa barre de
+// pages ; empty : état vide (aucun élément pour ces filtres). Une autre page demandée : la page affichée reste, barre
+// « Mise à jour… » ; en erreur, une alerte avec « Réessayer » sous la barre.
+function admPagedList({ e, d }, key, draw, empty) {
+  if (!d) return admPageWaiting(e);
+  if (!d.total) return empty;
+  return `${draw(d.items)}${pagerNav(key, d.page, d.total, d.items.length, !e.data && e.loading)}${admPageFailed(e)}`;
+}
+function admClipList(key, params, draw, empty) { return admPagedList(admClipView(key, params), key, draw, empty); }
+function admTxList(key, params, draw, empty) { return admPagedList(admTxView(key, params), key, draw, empty); }
+// Fiche d'un clip absent de db.publications (ouverte par une adresse, ou après un rechargement) : demandé au serveur par
+// son identifiant ; fiche d'attente pendant le chargement ou en erreur. "" quand le serveur a répondu sans lui (supprimé).
+function admClipFetch(id) {
+  const e = admClips({ ids: [id] });
+  if (e.data) return "";
+  return modalShell({
+    title: t("Fiche d'examen du clip"), body: admPageWaiting(e, { inModal: true }),
+    footer: `<button type="button" data-action="close-modal" class="${btn("secondary")}">${t("Fermer")}</button>`,
+  });
+}
+// Réaffichage à l'arrivée d'une page : rien ne rejoue son animation d'entrée (modale, tiroir, panneaux, déjà ouverts),
+// la modale qui reste la même garde son défilement, et la barre de pages qui attendait cette page reprend le focus si
+// personne ne l'a déplacé ailleurs entre-temps (pagerFocus, main.js).
+const ADM_ENTER = ["animate-fade-in", "animate-sheet-in", "sm:animate-modal-in", "animate-drawer-in", "animate-pop-in"];
+function admRerender() {
+  const dlg = topDialog(), title = dlg ? (dlg.querySelector("#modal-title") || {}).textContent : null;
+  const scroller = dlg && dlg.querySelector(".overflow-y-auto"), top = scroller ? scroller.scrollTop : 0;
+  const a = document.activeElement, wait = pagerWait && (!a || a === document.body || !!(a.closest && a.closest("[data-pager]"))) ? pagerWait : null;
+  render();
+  root.querySelectorAll(ADM_ENTER.map((c) => `.${c.replace(":", "\\:")}`).join(",")).forEach((el) => el.classList.remove(...ADM_ENTER));
+  // Ligne visée par l'adresse, arrivée avec sa page (Paiements) : mise en évidence (rowFlash, main.js).
+  if (rowFlash && flashRow(rowFlash)) rowFlash = "";
+  const now = topDialog(), body = now && now.querySelector(".overflow-y-auto");
+  if (body && title !== null && (now.querySelector("#modal-title") || {}).textContent === title) body.scrollTop = top;
+  if (wait) pagerFocus(wait.key, wait.dir);
+  else pagerWait = null;
+}

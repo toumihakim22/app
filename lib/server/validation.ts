@@ -230,6 +230,54 @@ export const financeSchema = z.object({
   group: exportOptional(z.enum(LEDGER_GROUP_NAMES, { error: "Type d'opération invalide" })),
   page: exportOptional(z.coerce.number({ error: "Page invalide" }).int("Page invalide").min(0, "Page invalide").max(100_000, "Page invalide")),
 }).refine((f) => !f.from || !f.to || f.from <= f.to, { message: "La date de début doit précéder la date de fin" });
+/** Clips et comptes par page (GET /api/admin/clips, /api/admin/users) : autant que de lignes par page dans les listes de l'interface (PAGE_ROWS, web/src/ui.js). */
+export const CLIP_PAGE_SIZE = 50;
+export const USER_PAGE_SIZE = 50;
+// Liste séparée par des virgules (identifiants, pays) : éléments sans espaces autour, vides et doublons ignorés.
+const commaList = (max: number, item: z.ZodString, tooMany: string, invalid: string) => z.string().max(max * 65, tooMany)
+  .transform((s) => [...new Set(s.split(",").map((x) => x.trim()).filter(Boolean))])
+  .pipe(z.array(item).min(1, invalid).max(max, tooMany));
+const listPage = exportOptional(z.coerce.number({ error: "Page invalide" }).int("Page invalide").min(0, "Page invalide").max(100_000, "Page invalide"));
+/**
+ * Clips de l'équipe page par page (paramètres de GET /api/admin/clips) : statut (tous sans statut), tri (récents par
+ * défaut, ou risque le plus élevé), clipper (user) ou campagne, page ; ou ids : des clips précis, par leurs identifiants
+ * séparés par des virgules (une page au plus : fiches ouvertes). Un paramètre vide compte comme absent.
+ */
+export const clipListSchema = z.object({
+  status: exportOptional(z.enum(["En attente", "Validée", "Refusée"], { error: "Statut invalide" })),
+  sort: exportOptional(z.enum(["recent", "risk"], { error: "Tri invalide" })),
+  user: exportOptional(z.string().max(64, "Compte introuvable")),
+  campaign: exportOptional(z.string().max(64, "Campagne introuvable")),
+  ids: exportOptional(commaList(CLIP_PAGE_SIZE, z.string().max(64, "Clip introuvable"), "Trop de clips demandés (50 au plus)", "Clips invalides")),
+  page: listPage,
+});
+/**
+ * Comptes de l'équipe page par page (paramètres de GET /api/admin/users) : rôle, statut, recherche (nom, email, pays) et
+ * countries (pays dont le nom traduit contient la recherche, séparés par des virgules), page ; ou ids : des comptes
+ * précis (fiche ouverte par un lien). Un paramètre vide compte comme absent.
+ */
+export const userListSchema = z.object({
+  role: exportOptional(z.enum(["clipper", "agence", "admin"], { error: "Rôle invalide" })),
+  status: exportOptional(z.enum(["Actif", "Suspendu"], { error: "Statut invalide" })),
+  q: exportOptional(z.string().trim().max(100, "Recherche trop longue (100 caractères maximum)").transform((s) => s || undefined)),
+  countries: exportOptional(commaList(30, z.string().max(60, "Pays invalides"), "Pays invalides", "Pays invalides")),
+  ids: exportOptional(commaList(USER_PAGE_SIZE, z.string().max(64, "Compte introuvable"), "Trop de comptes demandés (50 au plus)", "Comptes invalides")),
+  page: listPage,
+});
+export const TX_PAGE_SIZE = 50;
+/**
+ * Opérations de l'équipe page par page (paramètres de GET /api/admin/transactions) : type (retraits ou recharges ; les
+ * deux sans type), compte (user), page ; at : à la place de page, la page qui contient cette opération (lien d'une
+ * notification ou d'une anomalie des Finances) ; ou ids : des opérations précises (modale ouverte). Un paramètre vide
+ * compte comme absent.
+ */
+export const txListSchema = z.object({
+  type: exportOptional(z.enum(["retrait", "recharge"], { error: "Type de transaction invalide" })),
+  user: exportOptional(z.string().max(64, "Compte introuvable")),
+  at: exportOptional(z.string().max(64, "Transaction introuvable")),
+  ids: exportOptional(commaList(TX_PAGE_SIZE, z.string().max(64, "Transaction introuvable"), "Trop de transactions demandées (50 au plus)", "Transactions invalides")),
+  page: listPage,
+});
 /**
  * Écriture de l'équipe au registre (POST /api/admin/finance/entries) : correction du crédit d'une agence (ajout ou retrait)
  * ou frais d'un prestataire de paiement (date facultative, aujourd'hui par défaut), toujours avec un montant et un motif.

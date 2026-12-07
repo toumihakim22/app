@@ -17,7 +17,7 @@ try {
       : `Dernier relevé le ${s.lastRunAt} : le suivant est dû à partir du ${s.dueAt} (--force pour relever tout de suite).`);
     process.exit(0);
   }
-  console.log(`${s.at} : ${s.updated}/${s.total} clips relevés (${s.simulated} en mode simulé), ${s.failed} en erreur${s.unconfigured ? ` (dont ${s.unconfigured} faute de clés d'API)` : ""}${s.deferred ? `, ${s.deferred} reportés au relevé suivant faute de temps` : ""}.`);
+  console.log(`${s.at} : ${s.updated}/${s.total} clips relevés (${s.simulated} en mode simulé), ${s.failed} en erreur${s.unconfigured ? ` (dont ${s.unconfigured} faute de clés d'API ou d'API branchée)` : ""}${s.deferred ? `, ${s.deferred} reportés au relevé suivant faute de temps` : ""}.`);
   if (s.closedWeeks.length) console.log(`Classement clôturé : ${s.closedWeeks.join(", ")}.`);
   process.exit(0);
 } catch (err) {

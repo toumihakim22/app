@@ -65,7 +65,8 @@ const admFinNa = () => `<span class="text-small font-normal text-fg-subtle">${t(
 const admFinCount = (f, one, many) => (f.count ? plural(f.count, one, many) : "");
 
 // Compte d'un mouvement : extérieur (banque, paiement), la plateforme, le crédit d'une agence, la réserve d'une campagne ou
-// les gains d'un clipper (nom isolé, lien vers sa fiche). Tronqué à la largeur disponible, texte entier au survol.
+// les gains d'un clipper (nom isolé, lien vers sa fiche, qui demande le compte au serveur s'il n'est pas dans db.users).
+// Tronqué à la largeur disponible, texte entier au survol.
 const ADM_FIN_ACC = "inline-block min-w-0 max-w-full truncate align-bottom";
 function admFinAccount(a) {
   const plain = (text, full) => `<span class="${ADM_FIN_ACC}" title="${esc(full)}">${text}</span>`;
@@ -79,7 +80,7 @@ function admFinAccount(a) {
   }
   const name = a.name ? bidi(a.name) : esc(t("Compte supprimé")), key = a.type === "agence" ? "Crédit de {name}" : "Gains de {name}";
   const text = t(key, { name }), full = t(key, { name: a.name || t("Compte supprimé") });
-  return a.name && userById(a.id)
+  return a.name
     ? `<a href="#/admin/utilisateur/${encodeURIComponent(a.id)}" title="${esc(full)}" class="${ADM_FIN_ACC} rounded-sm underline-offset-2 hover:underline ${FOCUS}">${text}</a>`
     : plain(text, full);
 }

@@ -529,3 +529,28 @@ I18N_RX.ar.push(
   [/^Frais de prestataire de paiement de ([\d\s]+ DA) enregistrés par (.+)\. Motif : ([\s\S]+)$/, "سجّل $2 رسوم مزوّد دفع بقيمة $1. السبب: $3"],
   [/^Correction impossible : le crédit de l'agence \(([+-]?[\d\s]+ DA)\) deviendrait négatif$/, "التصحيح غير ممكن: سيصبح رصيد الوكالة ($1) سالبًا"],
 );
+
+// Clips de l'équipe, page par page (lib/server/validation.ts : clipListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable », « Campagne introuvable », « Clip introuvable » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Tri invalide": "ترتيب غير صالح",
+  "Clips invalides": "مقاطع غير صالحة",
+  "Trop de clips demandés (50 au plus)": "عدد المقاطع المطلوبة كبير جدًا (50 على الأكثر)",
+});
+
+// Comptes de l'équipe, page par page (lib/server/validation.ts : userListSchema). « Statut invalide », « Page invalide » et
+// « Compte introuvable » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Rôle invalide": "دور غير صالح",
+  "Recherche trop longue (100 caractères maximum)": "البحث طويل جدًا (100 حرف كحد أقصى)",
+  "Pays invalides": "بلدان غير صالحة",
+  "Comptes invalides": "حسابات غير صالحة",
+  "Trop de comptes demandés (50 au plus)": "عدد الحسابات المطلوبة كبير جدًا (50 على الأكثر)",
+});
+
+// Opérations de l'équipe, page par page (lib/server/validation.ts : txListSchema). « Type de transaction invalide »,
+// « Transaction introuvable », « Compte introuvable » et « Page invalide » sont déjà plus haut.
+Object.assign(I18N.ar, {
+  "Transactions invalides": "عمليات غير صالحة",
+  "Trop de transactions demandées (50 au plus)": "عدد العمليات المطلوبة كبير جدًا (50 على الأكثر)",
+});

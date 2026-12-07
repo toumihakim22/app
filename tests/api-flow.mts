@@ -97,6 +97,13 @@ assert.equal(linkOf(st, new RegExp(`^Atlas Média ${stamp} annonce une recharge`
 assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true })).status, 400);
 assert.equal((await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 12000 })).status, 409);
 ok(await admin("POST", `/api/transactions/${recharge.id}/review`, { approve: true, expectedAmount: 120000 }), "recharge confirmée");
+// Réglée, la recharge quitte l'état de l'équipe (opérations en cours seulement) ; elle reste dans son historique, page par
+// page, et le lien de la notification mène à la page qui la contient (at).
+st = await admin("GET", "/api/state");
+assert.ok(!st.data.transactions.some((t: { id: string }) => t.id === recharge.id));
+const atPage = (await admin("GET", `/api/admin/transactions?at=${recharge.id}`)).data;
+assert.deepEqual([atPage.type, atPage.at], ["recharge", recharge.id]);
+assert.equal(atPage.items.find((t: { id: string }) => t.id === recharge.id).status, "Validé");
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 100000 });
 assert.equal(r.status, 409); assert.match(r.data.error, /115 000 DA seront débités/);
 ok(await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 }), "approbation");
@@ -247,14 +254,16 @@ r = await clipper("GET", "/api/state"); assert.equal(r.data.me.pending, 20000);
 step("seuil appliqué, 10 000 DA crédités, plafond de 20 000 DA respecté, gains en rétention");
 
 // 5 bis. Relevé des vues : likes saisis, historique du jour et score de risque (pour l'admin seulement), relevé immédiat,
-// tâche planifiée (sans CRON_SECRET en développement, la route est ouverte).
-type Tracked = { id: string; likes: number | null; checkedAt: string | null; riskScore?: number; riskFlags?: string[]; history?: { day: string; views: number }[] };
+// tâche planifiée (sans CRON_SECRET en développement, la route est ouverte). Les clips de l'équipe arrivent page par page
+// ou par leur identifiant (GET /api/admin/clips), leur historique à part (GET /api/clips/[id]/history).
+type Tracked = { id: string; likes: number | null; checkedAt: string | null; riskScore?: number; riskFlags?: string[] };
+const teamClip = async (id: string): Promise<Tracked> => (await admin("GET", `/api/admin/clips?ids=${id}`)).data.items[0];
 ok(await admin("POST", `/api/clips/${siblingId}/views`, { views: 20000, likes: 30 }), "vues et likes");
 r = await admin("POST", `/api/clips/${siblingId}/views`, { views: 20000, likes: -1 }); assert.equal(r.status, 400);
-let sib: Tracked = (await admin("GET", "/api/state")).data.publications.find((p: Tracked) => p.id === siblingId);
+let sib = await teamClip(siblingId);
 // Clipper inscrit aujourd'hui (compte récent) et 0,15 % de likes : 20 + 35.
 assert.deepEqual([sib.likes, sib.riskScore, sib.riskFlags], [30, 55, ["Beaucoup de vues, peu de likes", "Compte récent"]]);
-assert.deepEqual(sib.history!.map((h) => h.views), [20000]);
+assert.deepEqual((await admin("GET", `/api/clips/${siblingId}/history`)).data.history.map((h: { views: number }) => h.views), [20000]);
 r = await clipper("GET", "/api/state");
 assert.ok(r.data.publications.every((p: Tracked) => !("riskScore" in p) && !("history" in p) && "likes" in p)); assert.equal(r.data.tracking, undefined);
 assert.equal((await clipper("POST", "/api/admin/track-views")).status, 403);
@@ -263,7 +272,7 @@ assert.equal(r.data.by, "admin"); assert.ok(r.data.total >= 1 && r.data.updated 
 st = await admin("GET", "/api/state");
 assert.equal(st.data.tracking.summary.by, "admin"); assert.equal(st.data.tracking.everyHours, 6);
 assert.match(st.data.activity[0].text, /^Vues relevées par .+ : \d+ clips? mis à jour/);
-sib = st.data.publications.find((p: Tracked) => p.id === siblingId);
+sib = await teamClip(siblingId);
 assert.ok(Date.now() - Date.parse(sib.checkedAt!) < 120_000);
 const cronRes = await fetch(`${BASE}/api/cron/views`, { headers: process.env.CRON_SECRET ? { Authorization: `Bearer ${process.env.CRON_SECRET}` } : {} });
 assert.equal(cronRes.status, 200); assert.equal((await cronRes.json()).by, "cron");
@@ -281,8 +290,8 @@ assert.equal((await clipper("POST", `/api/clips/${clipId}/review`, { approve: tr
 assert.equal((await agency("PATCH", "/api/admin/settings", { maintenance: true })).status, 403);
 const csrf = await fetch(`${BASE}/api/campaigns`, { method: "POST", headers: { "Content-Type": "application/json", origin: "https://evil.example" }, body: "{}" });
 assert.equal(csrf.status, 403);
-st = await admin("GET", "/api/state");
-const rayan = st.data.users.find((u: { email?: string }) => u.email === `rayan${stamp}@test.dz`);
+// L'état n'envoie pas tous les comptes à l'équipe : le clipper est cherché dans la liste des comptes (par son email).
+const rayan = (await admin("GET", `/api/admin/users?q=${encodeURIComponent(`rayan${stamp}@test.dz`)}`)).data.items[0];
 ok(await admin("PATCH", `/api/admin/users/${rayan.id}`, { status: "Suspendu" }), "suspension");
 r = await clipper("GET", "/api/state"); assert.equal(r.data.user, null);
 step("rôles, protection CSRF et suspension vérifiés");

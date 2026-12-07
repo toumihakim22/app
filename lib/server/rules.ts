@@ -494,8 +494,10 @@ export function clipRisk(clip: { createdAt: number; views: number; likes: number
   });
 }
 
+/** Score de risque élevé, à partir de 60 (riskLevel) : aussi cherché tel quel en base (clips à risque des retraits, services/clip-pages.ts). */
+export const HIGH_RISK_SCORE = 60;
 /** Niveau d'un score de risque : faible (< 30), moyen (30 à 59), élevé (≥ 60). */
-export const riskLevel = (score: number): "faible" | "moyen" | "élevé" => (score >= 60 ? "élevé" : score >= 30 ? "moyen" : "faible");
+export const riskLevel = (score: number): "faible" | "moyen" | "élevé" => (score >= HIGH_RISK_SCORE ? "élevé" : score >= 30 ? "moyen" : "faible");
 
 // ---------- Confirmations de l'équipe sur les actions sensibles (contrôlées par le serveur) ----------
 // L'interface affiche un récapitulatif (bénéficiaire, montant, compte, alertes de risque) ; le serveur refuse ensuite

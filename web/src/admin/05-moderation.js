@@ -155,7 +155,8 @@ function admOwnershipCheck(p, c, { alert = true } = {}) {
 // Relevé automatique des vues : intervalle, dernier passage et son bilan (clips pas lus faute de temps : lus en premier au
 // relevé suivant), relevé en retard (dernier passage il y a plus de l'intervalle plus 2 heures : la tâche planifiée ne
 // tourne peut-être plus, alerte), plateformes simulées faute de clés d'API (développement), plateformes sans clés d'API
-// hors développement (ni vérification ni relevé : alerte) ; le bouton lance un relevé tout de suite (POST
+// hors développement (ni vérification ni relevé : alerte), plateformes sans API branchée, TikTok (même chose, aucune clé à
+// ajouter : alerte) ; le bouton lance un relevé tout de suite (POST
 // /api/admin/track-views ; 409 pendant un relevé en cours). Vide sans ces données (réservées à l'admin).
 function admTrackingCard() {
   const tr = db.tracking;
@@ -170,6 +171,8 @@ function admTrackingCard() {
     ? `<div class="mt-3">${alertBox("warning", t("Aucun relevé depuis plus de {hours} h : la tâche planifiée ne tourne peut-être plus. Lancez un relevé maintenant et vérifiez la planification chez l'hébergeur.", { hours: fmt(lateAfter) }))}</div>` : "";
   const unconfigured = tr.unconfigured && tr.unconfigured.length
     ? `<div class="mt-3">${alertBox("warning", t("Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.", { platforms: esc(listAnd(tr.unconfigured)) }))}</div>` : "";
+  const unavailable = tr.unavailable && tr.unavailable.length
+    ? `<div class="mt-3">${alertBox("warning", t("Pas d'API branchée pour {platforms} : les comptes ne peuvent pas y être vérifiés et les clips n'y sont pas relevés (aucune clé à ajouter). Aucune vue n'est inventée ni payée.", { platforms: esc(listAnd(tr.unavailable)) }))}</div>` : "";
   return card(`<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="flex min-w-0 items-start gap-3"><span class="grid size-10 shrink-0 place-items-center rounded-tile bg-brand-soft text-brand-fg" aria-hidden="true">${icon("trend", "size-5")}</span>
         <div class="min-w-0"><h2 class="text-section text-fg">${t("Relevé automatique des vues")}</h2>
@@ -180,7 +183,7 @@ function admTrackingCard() {
       ${admTile(t("Dernier relevé"), tr.lastRunAt ? ago(tr.lastRunAt) : admDash, tr.lastRunAt ? by : "")}
       ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash, s.deferred ? t("{count} lus en premier au prochain relevé", { count: fmt(s.deferred) }) : "")}
       ${admTile(t("Erreurs"), tr.lastRunAt ? fmt(s.failed || 0) : admDash, s.failed ? t("Réessayé au prochain relevé") : "")}
-    </dl>${late}${unconfigured}${simulated}`, "p-4 sm:p-5");
+    </dl>${late}${unconfigured}${unavailable}${simulated}`, "p-4 sm:p-5");
 }
 
 // ---------- Modération ----------
@@ -217,13 +220,11 @@ function admAppealTable(list) {
     rows.map((r) => r.tr).join(""), rows.map((r) => r.li).join(""));
 }
 
+// Clips par onglet : pages demandées au serveur (admClipList), compteurs des onglets envoyés avec l'état (admClipCounts).
+// Tri par risque : score décroissant, puis les plus récents.
 function aModeration() {
-  const f = state.adm, s = db.settings, all = db.publications;
-  const n = (st) => all.filter((p) => p.status === st).length;
+  const f = state.adm, s = db.settings, cc = admClipCounts();
   const appealTab = f.modStatus === "Recours", pendingAppeals = admPendingAppeals().length;
-  const filtered = all.filter((p) => f.modStatus === "Toutes" || p.status === f.modStatus);
-  // Tri par risque : score décroissant, l'ordre d'arrivée départage (tri stable).
-  const list = f.modSort === "risk" ? [...filtered].sort((a, b) => (b.riskScore || 0) - (a.riskScore || 0)) : filtered;
   // Règles longues repliées : un résumé d'une ligne, le détail au clic.
   const rules = alertBox("info", `<details class="group">
       <summary class="flex cursor-pointer list-none items-center gap-1.5 font-medium [&::-webkit-details-marker]:hidden">${t("Gains crédités : seuil, plafond et rétention")}${icon("chevronDown", "size-4 shrink-0 transition-transform duration-150 group-open:rotate-180")}</summary>
@@ -245,7 +246,8 @@ function aModeration() {
   return `${pageHeader(t("Modération des clips"), t("Ouvrez chaque clip pour vérifier sa vidéo et ses vues, puis validez ceux qui respectent les règles de la campagne."))}
     <div class="mt-6">${rules}</div>
     ${db.tracking ? `<div class="mt-4">${admTrackingCard()}</div>` : ""}
-    ${admToolbar(`<div class="min-w-0">${segmented("adm-mod-status", f.modStatus, [["En attente", t("En attente"), n("En attente")], ["Validée", t("Validées"), n("Validée")], ["Refusée", t("Refusées"), n("Refusée")], ["Recours", t("Recours"), pendingAppeals], ["Toutes", t("Toutes"), all.length]], t("Statut"), { scroll: true })}</div>`,
+    ${admToolbar(`<div class="min-w-0">${segmented("adm-mod-status", f.modStatus, [["En attente", t("En attente"), cc.pending], ["Validée", t("Validées"), cc.validated], ["Refusée", t("Refusées"), cc.refused], ["Recours", t("Recours"), pendingAppeals], ["Toutes", t("Toutes"), cc.total]], t("Statut"), { scroll: true })}</div>`,
       `<div class="shrink-0">${segmented("adm-mod-sort", f.modSort === "risk" ? "risk" : "recent", [["recent", t("Plus récents")], ["risk", t("Risque le plus élevé")]], t("Trier les clips"))}</div>`)}
-    <div class="mt-4">${appealTab ? appealsBody : list.length ? admPaged(list, `adm-mod:${f.modStatus}:${f.modSort}`, (items) => admPubTable(publicationsTable(items, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags }))) : empty}</div>`;
+    <div class="mt-4">${appealTab ? appealsBody : admClipList(`adm-mod:${f.modStatus}:${f.modSort}`, { status: f.modStatus === "Toutes" ? "" : f.modStatus, sort: f.modSort === "risk" ? "risk" : "" },
+      (items) => admPubTable(publicationsTable(items, { showUser: true, actions: true, amountLabel: f.modStatus === "En attente" ? "Gain estimé" : "Gain", tag: admClipTags })), empty)}</div>`;
 }
