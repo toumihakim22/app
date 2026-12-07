@@ -2,6 +2,7 @@ import { route, json, body, clientIp } from "@/lib/server/http";
 import { knownDevice } from "@/lib/server/auth";
 import { forgive, rateLimit, type LimitName } from "@/lib/server/rate-limit";
 import { login } from "@/lib/server/services/accounts";
+import { twoFactorStep } from "@/lib/server/services/two-factor";
 import { loginSchema } from "@/lib/server/validation";
 
 export const POST = route(async (req) => {
@@ -17,5 +18,6 @@ export const POST = route(async (req) => {
   for (const [name, subject] of limits) await rateLimit(name, subject);
   const user = await login(email, password);
   for (const [name, subject] of limits) await forgive(name, subject);
-  return json({ ok: true, role: user.role });
+  // Compte de l'équipe : session en attente du code de la double authentification (POST /api/auth/2fa).
+  return json({ ok: true, role: user.role, ...(await twoFactorStep(user)) });
 });

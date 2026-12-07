@@ -6,7 +6,9 @@ import type { Role } from "./db/schema";
 import { ApiError, forbidden } from "./http";
 
 const COOKIE = "cb_session";
-const SESSION_DAYS = 30;
+const SESSION_MS = 30 * 86_400_000;
+/** Temps laissé à un compte de l'équipe pour saisir le code de la double authentification après son mot de passe. */
+const PENDING_MS = 10 * 60_000;
 // Appareil connu (voir knownDevice) : cookie envoyé seulement aux routes de connexion, gardé un an après la dernière connexion.
 const DEVICE_COOKIE = "cb_device";
 const DEVICE_DAYS = 365;
@@ -15,11 +17,15 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 
 export type User = typeof schema.users.$inferSelect;
 
-export async function createSession(userId: string) {
+/**
+ * Ouvre une session (cookie cb_session) et rend l'appareil connu du compte. `secondFactor` : code de la double
+ * authentification vérifié (obligatoire pour l'équipe, voir currentUser) ; `ttlMs` : durée de la session, 30 jours par défaut.
+ */
+export async function createSession(userId: string, { secondFactor = false, ttlMs = SESSION_MS } = {}) {
   const db = await getDb();
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  await db.insert(schema.sessions).values({ id: hashToken(token), userId, expiresAt });
+  const expiresAt = new Date(Date.now() + ttlMs);
+  await db.insert(schema.sessions).values({ id: hashToken(token), userId, expiresAt, secondFactor });
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -29,6 +35,13 @@ export async function createSession(userId: string) {
   });
   await rememberDevice(userId);
 }
+
+/**
+ * Session ouverte par le mot de passe (connexion, réinitialisation) : complète pour un clipper ou une agence ; pour
+ * l'équipe, session de 10 minutes qui attend le code de la double authentification (pendingSecondFactor) et ne donne
+ * accès à rien d'autre (currentUser).
+ */
+export const openSession = (user: Pick<User, "id" | "role">) => createSession(user.id, user.role === "admin" ? { ttlMs: PENDING_MS } : {});
 
 /**
  * Appareil déjà connu du compte de cet email : le navigateur de la requête a un cookie cb_device posé par une connexion
@@ -90,12 +103,41 @@ export async function currentUser(): Promise<User | null> {
   if (!token) return null;
   const db = await getDb();
   const [row] = await db
-    .select({ user: schema.users })
+    .select({ user: schema.users, secondFactor: schema.sessions.secondFactor })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
     .where(and(eq(schema.sessions.id, hashToken(token)), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
+  // Compte de l'équipe : rien sans le code de la double authentification (session qui attend le code, ou ouverte avant).
+  if (!row || (row.user.role === "admin" && !row.secondFactor)) return null;
+  return row.user;
+}
+
+/**
+ * Compte de l'équipe dont la session attend le code de la double authentification : mot de passe vérifié il y a moins
+ * de 10 minutes, code pas encore saisi. null sinon (aucune session, session complète, autre rôle, délai écoulé, session
+ * ouverte avant la double authentification).
+ */
+export async function pendingSecondFactor(): Promise<User | null> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return null;
+  const db = await getDb(), S = schema.sessions;
+  const [row] = await db
+    .select({ user: schema.users })
+    .from(S)
+    .innerJoin(schema.users, eq(S.userId, schema.users.id))
+    .where(and(
+      eq(S.id, hashToken(token)), eq(S.secondFactor, false), eq(schema.users.role, "admin"),
+      gt(S.createdAt, new Date(Date.now() - PENDING_MS)), gt(S.expiresAt, new Date()),
+    ))
+    .limit(1);
   return row?.user ?? null;
+}
+
+/** Code de la double authentification vérifié : la session qui l'attendait est remplacée par une session complète (nouveau jeton). */
+export async function completeSecondFactor(userId: string) {
+  await destroySession();
+  await createSession(userId, { secondFactor: true });
 }
 
 /** Utilisateur connecté et actif, avec l'un des rôles demandés. */

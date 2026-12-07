@@ -2,8 +2,9 @@
 // limite tient même si l'hébergeur lance plusieurs instances ou redémarre le serveur, ce que la table en mémoire de
 // chaque instance ne garantissait pas. Fenêtre fixe : la première requête d'un sujet ouvre une fenêtre de `windowMs`,
 // chaque requête de la fenêtre est comptée (réussie ou non) et, au-delà de `max`, refusée (429, en-tête Retry-After)
-// jusqu'à la fin de la fenêtre. La connexion rend ses essais réussis (forgive) : seuls ses échecs comptent. L'heure de
-// référence est celle de PostgreSQL : toutes les instances partagent la même.
+// jusqu'à la fin de la fenêtre. La connexion et le code de la double authentification rendent leurs essais réussis
+// (forgive) : seuls leurs échecs comptent. L'heure de référence est celle de PostgreSQL : toutes les instances partagent
+// la même.
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
@@ -23,6 +24,8 @@ export const LIMITS = {
   loginEmail: [30, HOUR], // email (appareil inconnu du compte)
   loginDevice: [10, 15 * MIN], // appareil connu du compte (cookie cb_device), à la place de loginEmail
   loginIp: [100, 15 * MIN], // adresse IP
+  twoFactor: [5, HOUR], // compte de l'équipe : codes de la double authentification (échecs seulement)
+  twoFactorIp: [20, 15 * MIN], // adresse IP : codes de la double authentification (échecs seulement)
   oauth: [30, 15 * MIN], // adresse IP
   signup: [10, 15 * MIN], // adresse IP
   emailCode: [5, HOUR], // boîte mail : codes d'inscription et de mot de passe oublié envoyés
