@@ -1,8 +1,8 @@
 // Lecture de la bio et des statistiques d'un clip par les API des plateformes (lib/server/platforms.ts), sans réseau : fetch est remplacé par des
-// réponses types de chaque API (forme des corps JSON et codes d'erreur documentés par TikTok, Meta et Google).
+// réponses types de chaque API (forme des corps JSON et codes d'erreur documentés par Meta et Google). TikTok n'a aucune API branchée.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
+import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
 import { simulationAllowed } from "../lib/server/simulation";
 import { videoKeyOf } from "../lib/server/rules";
 import { setEnv } from "./fixtures";
@@ -47,7 +47,7 @@ test("hors développement et tests, plateforme sans clés : PlatformNotConfigure
     setEnv({ VERCEL_ENV: undefined, ...env });
     assert.equal(simulationAllowed(), false, JSON.stringify(env));
     for (const p of ["TikTok", "Instagram", "YouTube", "Facebook"]) {
-      await assert.rejects(fetchProfileBio(p, "compte"), (err: unknown) => err instanceof PlatformNotConfigured && err instanceof PlatformError && err.platform === p && err.message.includes(PLATFORM_ENV[p][0]));
+      await assert.rejects(fetchProfileBio(p, "compte"), (err: unknown) => err instanceof PlatformNotConfigured && err instanceof PlatformError && err.platform === p && err.message.includes(PLATFORM_ENV[p][0] ?? "aucune API branchée"));
       await assert.rejects(fetchClipStats(p, yt), PlatformNotConfigured);
     }
   }
@@ -56,9 +56,9 @@ test("hors développement et tests, plateforme sans clés : PlatformNotConfigure
   await assert.rejects(fetchProfileBio("Instagram", "compte"), PlatformNotConfigured);
   assert.deepEqual(platformsWithoutKeys(), ["TikTok", "Instagram", "YouTube", "Facebook"]);
   assert.equal(calls.length, 0);
-  // Avec ses clés, la plateforme est interrogée normalement en production.
+  // Avec ses clés, la plateforme est interrogée normalement en production ; TikTok n'a pas d'API, aucune clé ne l'active.
   setKeys();
-  assert.deepEqual(platformsWithoutKeys(), []);
+  assert.deepEqual(platformsWithoutKeys(), ["TikTok"]);
   assert.deepEqual(await fetchProfileBio("YouTube", "compte"), { status: "found", bio: "CB-AB12", externalId: null });
   assert.equal(calls.length, 1);
   // Développement et tests : simulation permise.
@@ -93,24 +93,29 @@ test("YouTube, Instagram, Facebook : bio lue, compte introuvable, erreur de l'AP
   await assert.rejects(fetchProfileBio("Facebook", "panne"), PlatformError);
 });
 
-test("TikTok : jeton d'application réutilisé, bio lue, compte inexistant, jeton refusé", async () => {
+// Audit final, C1 : l'API Research de TikTok, réservée à des chercheurs indépendants de tout intérêt commercial, est retirée.
+test("TikTok : aucune API appelée, même avec les clés des autres plateformes et les anciennes variables de l'API Research", async () => {
   setKeys();
-  let tokens = 0;
-  const calls = mockFetch((url, init) => {
-    if (url.endsWith("/oauth/token/")) { tokens++; return [200, { access_token: `jeton-${tokens}`, expires_in: 7200, token_type: "Bearer" }]; }
-    const { username } = JSON.parse(String(init?.body));
-    if (username === "absent") return [400, { data: {}, error: { code: "invalid_params", message: "The user does not exist or is private" } }];
-    if (username === "expire") return [401, { error: { code: "access_token_invalid", message: "The access token is invalid" } }];
-    return [200, { data: { bio_description: "Clips · CB-7F3K" }, error: { code: "ok", message: "" } }];
-  });
-  assert.deepEqual(await fetchProfileBio("TikTok", "yacine.clips"), { status: "found", bio: "Clips · CB-7F3K" });
-  assert.match(calls[1], /research\/user\/info\/\?fields=bio_description$/);
-  assert.deepEqual(await fetchProfileBio("TikTok", "absent"), { status: "not_found" });
-  assert.equal(tokens, 1);
-  // Jeton refusé : erreur, puis un nouveau jeton à l'appel suivant.
-  await assert.rejects(fetchProfileBio("TikTok", "expire"), PlatformError);
-  await fetchProfileBio("TikTok", "yacine.clips");
-  assert.equal(tokens, 2);
+  setEnv({ TIKTOK_CLIENT_KEY: "ancienne-cle", TIKTOK_CLIENT_SECRET: "ancien-secret" });
+  const calls = mockFetch(() => [200, { access_token: "jeton", expires_in: 7200, data: { bio_description: "Clips · CB-7F3K", videos: [{ id: 7351234567890123456, view_count: 15300, like_count: 940 }] } }]);
+  const tk = "https://www.tiktok.com/@yacine.clips/video/7351234567890123456", account = { handle: "yacine.clips", externalId: null };
+  try {
+    assert.equal(platformConfigured("TikTok"), false);
+    assert.deepEqual([platformsWithoutApi(), platformsWithoutKeys()], [["TikTok"], ["TikTok"]]);
+    // Développement et tests : simulé, comme une plateforme sans clés.
+    assert.deepEqual(await fetchProfileBio("TikTok", "yacine.clips"), { status: "simulated" });
+    assert.deepEqual(await fetchClipStats("TikTok", tk), { status: "simulated" });
+    assert.deepEqual(await fetchVideoInfo("TikTok", tk, account), { status: "simulated" });
+    // Déploiement de production : vérification et relevé refusés, propriété à vérifier par l'équipe.
+    setEnv({ VERCEL_ENV: "production" });
+    await assert.rejects(fetchProfileBio("TikTok", "yacine.clips"), (e) => e instanceof PlatformNotConfigured && e.message === "TikTok : aucune API branchée, appel refusé (mode simulé interdit hors développement)");
+    await assert.rejects(fetchClipStats("TikTok", tk), PlatformNotConfigured);
+    assert.deepEqual(await fetchVideoInfo("TikTok", tk, account), { status: "unsupported" });
+    assert.equal(await fetchAccountId("TikTok", "yacine.clips"), null);
+    assert.equal(calls.length, 0);
+  } finally {
+    setEnv({ TIKTOK_CLIENT_KEY: undefined, TIKTOK_CLIENT_SECRET: undefined });
+  }
 });
 
 test("réseau injoignable : PlatformError qui ne cite que l'hôte (jamais la clé)", async () => {
@@ -161,18 +166,9 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   assert.equal(none.length, 0);
 
   setKeys();
-  const bodies: unknown[] = [];
-  const calls = mockFetch((url, init) => {
+  const calls = mockFetch((url) => {
     if (url.includes("googleapis.com")) return url.includes("id=AAAAAAAAAAA") ? [200, { items: [] }] : url.includes("id=BBBBBBBBBBB") ? [403, { error: { code: 403, message: "quotaExceeded" } }]
       : [200, { items: [{ id: "dQw4w9WgXcQ", statistics: { viewCount: "48200", likeCount: "2110", commentCount: "35" } }] }];
-    if (url.endsWith("/oauth/token/")) return [200, { access_token: "jeton", expires_in: 7200 }];
-    if (url.includes("research/video/query")) {
-      const body = JSON.parse(String(init?.body));
-      bodies.push(body);
-      // Réponse invalide : une autre vidéo que celle demandée.
-      if (body.query.and[0].field_values[0] === "7000000000000000001") return [200, { data: { videos: [{ id: 7351234567890123456, view_count: 99000, like_count: 1 }], has_more: false }, error: { code: "ok" } }];
-      return [200, { data: { videos: [{ id: 7351234567890123456, view_count: 15300, like_count: 940 }], has_more: false }, error: { code: "ok" } }];
-    }
     if (url.includes("business_discovery")) return [200, { business_discovery: { media: { data: [
       { permalink: "https://www.instagram.com/p/AUTRE123/", like_count: 3, view_count: 10 },
       { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", like_count: 512 },
@@ -186,12 +182,10 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   assert.match(calls.at(-1)!, /youtube\/v3\/videos\?part=statistics&id=dQw4w9WgXcQ&key=test-youtube_api_key$/);
   assert.deepEqual(await fetchClipStats("YouTube", "https://youtu.be/AAAAAAAAAAA"), { status: "not_found" });
   await assert.rejects(fetchClipStats("YouTube", "https://youtu.be/BBBBBBBBBBB"), (e) => e instanceof PlatformError && /YouTube : 403/.test(e.message));
-  // TikTok : vidéo cherchée par son identifiant parmi celles créées dans les 30 jours avant l'envoi.
-  assert.deepEqual(await fetchClipStats("TikTok", tk, { submittedAt: new Date("2026-03-10T12:00:00Z") }), { status: "found", views: 15300, likes: 940 });
-  assert.match(decodeURIComponent(calls.at(-1)!), /research\/video\/query\/\?fields=id,view_count,like_count$/);
-  assert.deepEqual(bodies[0], { query: { and: [{ operation: "EQ", field_name: "video_id", field_values: ["7351234567890123456"] }] }, start_date: "20260210", end_date: "20260311", max_count: 1 });
-  // Une vidéo renvoyée qui n'est pas celle du lien : introuvable (jamais ses vues).
-  assert.deepEqual(await fetchClipStats("TikTok", "https://www.tiktok.com/@yacine.clips/video/7000000000000000001"), { status: "not_found" });
+  // TikTok : aucune API branchée, simulé dans les tests même quand les autres plateformes ont leurs clés, sans appel.
+  const beforeTikTok = calls.length;
+  assert.deepEqual(await fetchClipStats("TikTok", tk), { status: "simulated" });
+  assert.equal(calls.length, beforeTikTok);
   // Instagram : par le compte vérifié du clipper ; publication sans view_count (compte non professionnel) : introuvable.
   assert.deepEqual(await fetchClipStats("Instagram", "https://www.instagram.com/reel/D9vues_OK/", { handle: "amira.style" }), { status: "found", views: 8100, likes: 77 });
   assert.match(decodeURIComponent(calls.at(-1)!), /business_discovery\.username\(amira\.style\)\{media\.limit\(50\)\{permalink,like_count,view_count\}\}/);
@@ -201,7 +195,7 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   assert.deepEqual(await fetchClipStats("Facebook", "https://www.facebook.com/watch?v=1111111111111"), { status: "not_found" });
   // Lien sans identifiant de vidéo : introuvable, sans appel.
   const before = calls.length;
-  assert.deepEqual(await fetchClipStats("TikTok", "https://vm.tiktok.com/ZMabc123/"), { status: "not_found" });
+  assert.deepEqual(await fetchClipStats("Facebook", "https://fb.watch/abcDEF123/"), { status: "not_found" });
   assert.equal(calls.length, before);
 });
 
@@ -267,9 +261,10 @@ test("propriété de la vidéo d'un clip : auteur et date lus par l'API, compar�
   assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=2222222222222", page), { status: "found", owner: false, publishedAt: at });
   assert.deepEqual(await fetchVideoInfo("Facebook", fb, { handle: "dzsketchs", externalId: null }), { status: "found", owner: null, publishedAt: at });
   assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=1111111111111", page), { status: "not_found" });
-  // TikTok, même avec ses clés : non pris en charge, l'API Research (non commerciale) n'est jamais appelée.
+  // TikTok : aucune API branchée, simulé dans les tests même quand les autres plateformes ont leurs clés (refusé ailleurs,
+  // plus haut) ; jamais d'appel.
   const before = calls.length;
-  assert.deepEqual(await fetchVideoInfo("TikTok", tk, chaine), { status: "unsupported" });
+  assert.deepEqual(await fetchVideoInfo("TikTok", tk, chaine), { status: "simulated" });
   // Lien sans identifiant de vidéo : introuvable, sans appel.
   assert.deepEqual(await fetchVideoInfo("YouTube", "https://www.youtube.com/@yacineclips", chaine), { status: "not_found" });
   assert.equal(calls.length, before);

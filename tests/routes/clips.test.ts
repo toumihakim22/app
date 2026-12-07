@@ -162,14 +162,14 @@ test("propriété non vérifiée par l'API : l'équipe la confirme pour valider 
   const team = await admin(), agency = await signup("agence");
   const live = await liveCampaign(agency, team, { platforms: ["TikTok"] });
   const clipper = await verifiedClipper(["TikTok"]);
-  // Clés TikTok présentes (comme en production) : aucune API TikTok ne permet ce contrôle, vérification par l'équipe.
-  setEnv({ TIKTOK_CLIENT_KEY: "cle-essai", TIKTOK_CLIENT_SECRET: "secret-essai" });
+  // Déploiement de production : aucune API TikTok branchée, ce contrôle est fait par l'équipe (rien n'est simulé).
+  setEnv({ VERCEL_ENV: "production" });
   let a: string, b: string;
   try {
     [a] = await submitClip(clipper, live, ["TikTok"]);
     [b] = await submitClip(clipper, live, ["TikTok"]);
   } finally {
-    setEnv({ TIKTOK_CLIENT_KEY: undefined, TIKTOK_CLIENT_SECRET: undefined });
+    setEnv({ VERCEL_ENV: undefined });
   }
   const manual = await pubOf(team, a);
   assert.equal(manual?.ownership, "manual");

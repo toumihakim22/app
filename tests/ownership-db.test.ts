@@ -160,14 +160,20 @@ test("services : vidéo d'un autre compte ou publiée avant la mise en ligne ref
   const ig = (await send("Reel", ["Instagram", "https://www.instagram.com/reel/C5xYz_12AbC/"])).id;
   assert.equal((await row(ig)).ownership, "verified");
 
-  // Vérification manuelle, jamais une réussite : API en panne (notée dans les journaux), date inconnue, TikTok (aucune API
-  // autorisée pour ce contrôle : l'API Research n'est pas appelée).
+  // Vérification manuelle, jamais une réussite : API en panne (notée dans les journaux), date inconnue, TikTok hors
+  // développement (aucune API TikTok branchée depuis le retrait de l'API Research : rien n'est appelé).
   const down = (await send("Panne", ["YouTube", "https://youtu.be/apiDown0001"])).id;
   assert.deepEqual([(await row(down)).ownership, (await row(down)).ownershipNote], ["manual", "API YouTube indisponible à l'envoi : propriété à vérifier par l'équipe"]);
   assert.ok(logged.some((l) => l.includes("YouTube : 500")));
   const noDate = (await send("Sans date", ["YouTube", "https://youtu.be/noDate00001"])).id;
   assert.deepEqual([(await row(noDate)).ownership, (await row(noDate)).ownershipNote], ["manual", "Date de publication non communiquée par l'API YouTube : propriété à vérifier par l'équipe"]);
-  const tiktok = (await send("TikTok", ["TikTok", "https://www.tiktok.com/@yacine.clips/video/7351234567890123456"])).id;
+  setEnv({ NODE_ENV: "production" });
+  let tiktok: string;
+  try {
+    tiktok = (await send("TikTok", ["TikTok", "https://www.tiktok.com/@yacine.clips/video/7351234567890123456"])).id;
+  } finally {
+    setEnv({ NODE_ENV: "test" });
+  }
   assert.deepEqual([(await row(tiktok)).ownership, (await row(tiktok)).ownershipNote], ["manual", "Aucune API TikTok autorisée pour ce contrôle : propriété à vérifier par l'équipe"]);
   assert.equal(calls.filter((u) => u.includes("tiktok")).length, 0);
 
