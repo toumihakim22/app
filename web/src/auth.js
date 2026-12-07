@@ -195,6 +195,8 @@ window.addEventListener("pageshow", (e) => {
 // Actions propres aux écrans de connexion (appelé par main.js quand la coquille ne connaît pas l'action).
 function handleAuthAction(action, el) {
   if (action === "auth-oauth") authStartOAuth(el.dataset.value, el);
+  else if (action === "two-factor-back") authLeaveSecondFactor();
+  else if (action === "two-factor-copy") copy(el.dataset.value, t("Clé copiée"));
 }
 
 // ---------- Version autonome : connexion Google, Apple ou Discord simulée ----------
@@ -414,6 +416,7 @@ function authKeepForms() {
 // ---------- Connexion ----------
 
 function viewConnexion() {
+  if (state.auth.twoFactor) return viewSecondFactor();
   const a = state.auth, badEmail = !!a.error && !isEmail(a.email), oauth = authOAuthBlock("login");
   return authLayout(`
     ${authHead(t("Connexion"), oauth ? t("Heureux de vous revoir\u00a0! Connectez-vous pour retrouver votre espace.") : t("Heureux de vous revoir\u00a0! Connectez-vous avec votre adresse email."))}
@@ -579,6 +582,7 @@ function authUseDemo(email) {
 
 function viewMotDePasse() {
   const a = state.auth;
+  if (a.twoFactor) return viewSecondFactor();
   if (a.step === "code") {
     return authLayout(`
       ${authHead(t("Nouveau mot de passe"), t("Si un compte existe pour {email}, un code à 6 chiffres vient d'y être envoyé.", { email: `<span class="font-medium text-fg" dir="ltr">${esc(a.email)}</span>` }), "mail")}
@@ -603,6 +607,60 @@ function viewMotDePasse() {
       ${authSubmit(t("Recevoir un code"))}
     </form>
     <p class="mt-6 text-center text-small"><a href="#/connexion" class="${AUTH_BACK}">${icon("arrowLeft")}${t("Retour à la connexion")}</a></p>`);
+}
+
+// ---------- Double authentification de l'équipe ----------
+// Après le mot de passe (connexion ou nouveau mot de passe), un compte de l'équipe saisit le code à 6 chiffres de son
+// application d'authentification (POST /api/auth/2fa, 10 minutes au plus). Première fois : il l'active avec la clé
+// proposée par le serveur (state.auth.twoFactor = { mode: "setup", secret, uri }), sinon { mode: "code" }.
+
+function viewSecondFactor() {
+  const a = state.auth, f = a.twoFactor, setup = f.mode === "setup";
+  const form = `<form data-form="two-factor" class="mt-8 grid gap-4" novalidate>
+      ${authError(a.error)}
+      ${field(t("Code de l'application"), authCodeInput(!!a.error))}
+      ${authSubmit(setup ? t("Activer et me connecter") : t("Se connecter"))}
+    </form>`;
+  const back = `<p class="mt-6 text-small"><button type="button" data-action="two-factor-back" class="${AUTH_BACK}">${icon("arrowLeft")}${t("Retour à la connexion")}</button></p>`;
+  if (!setup) {
+    return authLayout(`
+      ${authHead(t("Double authentification"), t("Saisissez le code à 6 chiffres affiché par votre application d'authentification."), "shield")}
+      ${form}
+      <p class="mt-6 text-small text-fg-muted">${t("Téléphone perdu ou changé\u00a0? La personne qui gère le serveur peut remettre votre double authentification à zéro.")}</p>
+      ${back}`);
+  }
+  const step = (n, content) => `<li class="flex gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand-fg" aria-hidden="true">${n}</span><div class="min-w-0 flex-1">${content}</div></li>`;
+  return authLayout(`
+    ${authHead(t("Activez la double authentification"), t("Obligatoire pour l'équipe {brand}\u00a0: à chaque connexion, après votre mot de passe, un code de votre téléphone sera demandé."), "shield")}
+    <ol class="mt-8 grid gap-4 text-sm text-fg">
+      ${step(1, t("Installez une application d'authentification sur votre téléphone\u00a0: Google Authenticator, Microsoft Authenticator, 2FAS…"))}
+      ${step(2, `${t("Ajoutez-y un compte avec cette clé (saisie manuelle, type «\u00a0basé sur l'heure\u00a0»)\u00a0:")}
+        <div class="mt-2 flex items-center gap-2 rounded-md border border-line bg-muted px-3 py-2">
+          <span class="min-w-0 flex-1 break-words font-mono text-sm tracking-wide text-fg" dir="ltr">${esc(f.secret.replace(/(.{4})(?=.)/g, "$1 "))}</span>
+          <button type="button" data-action="two-factor-copy" data-value="${esc(f.secret)}" class="${iconBtn("sm")}" aria-label="${esc(t("Copier la clé"))}" title="${esc(t("Copier"))}">${icon("copy")}</button>
+        </div>
+        <a href="${esc(f.uri)}" class="${btn("link")} mt-2 text-small">${t("Sur un téléphone\u00a0: ouvrir dans l'application")}</a>`)}
+      ${step(3, t("Saisissez le code à 6 chiffres qu'elle affiche."))}
+    </ol>
+    ${form}
+    ${back}`);
+}
+
+// Mot de passe accepté pour un compte de l'équipe : étape du code. message : annonce après le code (nouveau mot de passe).
+function authSecondFactor(res, message) {
+  state.auth.twoFactor = { mode: res.twoFactor, secret: res.secret || "", uri: res.uri || "", message };
+  render();
+  const input = root.querySelector('[data-form="two-factor"] input[name="code"]');
+  if (input) input.focus();
+}
+
+// « Retour à la connexion » : la session qui attendait le code est fermée, retour au formulaire de connexion.
+function authLeaveSecondFactor() {
+  api("POST", "/api/auth/logout").catch(() => {});
+  const a = state.auth;
+  a.twoFactor = null; a.error = ""; a.step = "form";
+  if (state.route.view === "connexion") render();
+  else navigate("#/connexion");
 }
 
 // ---------- Envoi des formulaires ----------
@@ -639,7 +697,8 @@ async function authSubmitForm(form, data) {
       a.oauthError = null;
       a.email = (data.email || "").trim().toLowerCase();
       if (!isEmail(a.email)) { a.error = t("Saisissez une adresse email valide."); return render(); }
-      await api("POST", "/api/auth/login", { email: a.email, password: data.password || "" });
+      const res = await api("POST", "/api/auth/login", { email: a.email, password: data.password || "" });
+      if (res.twoFactor) return authSecondFactor(res);
       return enter();
     }
     if (form === "signup") {
@@ -686,11 +745,24 @@ async function authSubmitForm(form, data) {
       return render();
     }
     if (form === "reset") {
-      await api("POST", "/api/auth/reset", { email: a.email, code: (data.code || "").trim(), password: data.password || "" });
+      const res = await api("POST", "/api/auth/reset", { email: a.email, code: (data.code || "").trim(), password: data.password || "" });
+      if (res.twoFactor) return authSecondFactor(res, t("Mot de passe modifié"));
       return enter(t("Mot de passe modifié"));
+    }
+    if (form === "two-factor") {
+      const f = a.twoFactor;
+      if (!f) return render();
+      await api("POST", "/api/auth/2fa", { code: (data.code || "").trim(), secret: f.mode === "setup" ? f.secret : undefined });
+      return enter(f.mode === "setup" ? t("Double authentification activée") : f.message);
     }
   } catch (e) {
     a.error = e.message;
+    // Code de la double authentification : plus de session qui l'attend (10 minutes écoulées) : retour au mot de passe,
+    // avec le message (repris par la page de connexion si l'on vient du nouveau mot de passe).
+    if (form === "two-factor" && e.status === 401) {
+      a.twoFactor = null;
+      if (state.route.view !== "connexion") { authCarryError = e.message; return navigate("#/connexion"); }
+    }
     // Identifiants refusés (connexion, nouveau mot de passe) : le mot de passe tapé est à ressaisir. À l'inscription,
     // l'erreur du serveur porte sur l'adresse : les mots de passe restent.
     authDropPwd = form === "login" || form === "reset";
@@ -718,9 +790,12 @@ async function resendCode() {
 
 // État des écrans de connexion. oauthError : échec d'une connexion Google, Apple ou Discord, repris une seule fois
 // (premier appel, au démarrage de l'app) ; formulaire vierge au rendu suivant (authKeepForms).
+// authCarryError : message à montrer sur la page suivante (code de la double authentification expiré).
+let authCarryError = "";
 function resetAuth() {
-  state.auth = { email: "", error: "", oauthError: authOAuthPending, showPwd: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false }, fieldErrors: {}, devCode: "", pendingPassword: "" };
+  state.auth = { email: "", error: authCarryError, oauthError: authOAuthPending, showPwd: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false }, fieldErrors: {}, devCode: "", pendingPassword: "", twoFactor: null };
   authOAuthPending = null;
+  authCarryError = "";
   authFresh = true;
 }
 

@@ -1,6 +1,8 @@
 // Parcours complet de l'API contre un serveur lancé (BASE_URL, par défaut http://localhost:3100).
 // Usage : npm run dev puis `npx tsx tests/api-flow.mts`. Nécessite les données d'exemple (npm run db:seed:demo).
+// Compte de l'équipe : double authentification activée au premier parcours, puis ADMIN_TOTP_SECRET (voir secondFactor).
 import assert from "node:assert/strict";
+import { totpCode, totpStep } from "../lib/server/totp";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 const ADMIN = { email: process.env.ADMIN_EMAIL ?? "admin@clipboost.dz", password: process.env.ADMIN_PASSWORD ?? "AdminClip2026" };
@@ -17,6 +19,14 @@ function client() {
 }
 const ok = (r: { status: number; data: { error?: string } }, label: string) => assert.ok(r.status < 300, `${label} : ${r.status} ${r.data.error ?? ""}`);
 const step = (s: string) => console.log("✓", s);
+// Code de la double authentification après le mot de passe de l'équipe. Première connexion : la clé proposée est activée
+// et affichée, à donner aux parcours suivants dans ADMIN_TOTP_SECRET (ou remise à zéro par npm run admin:2fa-reset).
+async function secondFactor(call: ReturnType<typeof client>, login: { twoFactor?: "code" | "setup"; secret?: string }) {
+  const setup = login.twoFactor === "setup", key = setup ? login.secret : process.env.ADMIN_TOTP_SECRET;
+  assert.ok(key, "Code de la double authentification demandé : clé du compte dans ADMIN_TOTP_SECRET, ou npm run admin:2fa-reset avant le parcours");
+  ok(await call("POST", "/api/auth/2fa", { code: totpCode(key, totpStep(Date.now())), secret: setup ? key : undefined }), "code de la double authentification");
+  if (setup) console.log(`  double authentification activée pour ${ADMIN.email} ; parcours suivants : ADMIN_TOTP_SECRET=${key}`);
+}
 
 const stamp = Date.now();
 // Image PNG de 1 × 1 pixel (photo de profil, couverture).
@@ -72,7 +82,9 @@ step("campagne créée (en attente, plafond par clip par défaut), règles véri
 // 3. Admin : approbation impossible sans crédit, puis recharge confirmée, puis approbation (budget + 15 %). Chaque
 // validation porte le montant affiché dans la confirmation de l'équipe, contrôlé par le serveur.
 const admin = client();
-ok(await admin("POST", "/api/auth/login", ADMIN), "connexion admin");
+r = await admin("POST", "/api/auth/login", ADMIN); ok(r, "connexion admin");
+assert.equal((await admin("GET", "/api/state")).data.user, null, "aucun accès de l'équipe avant le code");
+await secondFactor(admin, r.data);
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active" });
 assert.equal(r.status, 400); assert.equal(r.data.error, "Confirmez le montant débité à l'agence");
 r = await admin("PATCH", `/api/campaigns/${campaignId}`, { status: "Active", expectedCost: 115000 });
