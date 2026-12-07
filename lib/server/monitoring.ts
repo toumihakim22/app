@@ -31,12 +31,13 @@ const RECORD_TIMEOUT_MS = 3_000;
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
 /**
- * Forme d'un message sans ce qui change d'une occurrence à l'autre : références de transaction (T-XXXXXX), identifiants
+ * Forme d'un message sans ce qui change d'une occurrence à l'autre : références de transaction (T-XXXXXXXX, ou
+ * T-XXXXXX pour les plus anciennes), identifiants
  * (16 caractères de newId, ou identifiants plus longs avec des chiffres : checkout de Chargily, UUID), nombres.
  * « Clip 4k2… introuvable » et « Clip 9xq… introuvable » sont la même sorte d'erreur.
  */
 export const normalizeError = (s: string) => s
-  .replace(/\bT-[0-9A-Z]{6}\b/g, "T-…")
+  .replace(/\bT-(?:[0-9A-Z]{8}|[0-9A-Z]{6})\b/g, "T-…")
   .replace(/\b(?=[\w-]*\d)[\w-]{17,}\b/g, ":id")
   .replace(/\b[0-9a-z]{16}\b/g, ":id")
   .replace(/\d+/g, "#");

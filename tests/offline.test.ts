@@ -109,7 +109,7 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   const campaign = { title: "Défi Sahara", category: "Sport", rate: 150, budget: 200000, minPayout: 300, maxPayout: 20000, platforms: ["TikTok"], rules: [] };
   const { data: { id: campaignId } } = await call("POST", "/api/campaigns", campaign);
   const { data: { ref } } = await call("POST", "/api/credit", { amount: 250000, method: "virement bancaire" });
-  assert.match(ref, /^T-[0-9A-Z]{6}$/);
+  assert.match(ref, /^T-[0-9A-Z]{8}$/);
 
   await login("admin@clipboost.dz", "AdminClip2026");
   const recharge = (await call("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === ref);
