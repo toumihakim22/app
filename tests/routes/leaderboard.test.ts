@@ -49,7 +49,7 @@ test("classement de la semaine en direct, puis primes de la semaine écoulée ve
     await clipWith(team, banned, live, 41_000), // 40 000, mais clipper suspendu
     await clipWith(team, idle, live, 45_000, false), // clip en attente : pas classé
   ];
-  ok(await team("PATCH", `/api/admin/users/${banned.id}`, { status: "Suspendu" }), "clipper suspendu");
+  ok(await team("PATCH", `/api/admin/users/${banned.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "clipper suspendu");
 
   // Semaine en cours : top 10 en direct, données publiques seulement (nom, photo), place du clipper connecté.
   let board = (await state(second)).leaderboard;

@@ -1,15 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
-import { logActivity, notify, notifyRole, type Tx } from "../events";
+import { audit, logActivity, notify, notifyRole, type Tx } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
 import {
-  amountChangedText, feeExceedsAmount, hasWithdrawalRisk, instantFee, instantFeeTooHighText, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED,
+  amountChangedText, feeExceedsAmount, sentence, hasWithdrawalRisk, instantFee, instantFeeTooHighText, WITHDRAWAL_ACCOUNT_MISSING, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED,
   withdrawalRiskAcceptedText, withdrawalRiskDetail, withdrawalRisks,
 } from "../rules";
 import { getSettings } from "../settings";
+import { AUDIT_REASON_MIN } from "../audit";
 import { rechargeMove, withdrawalMoves } from "../ledger";
 import { issueDocument } from "./documents";
 import { recordMoves } from "./ledger";
@@ -80,8 +81,8 @@ export async function validateRecharge(tx: Tx, t: Transaction, actorId: string |
   await issueDocument(tx, t);
 }
 
-/** Décision de l'équipe sur une opération (reviewTransactionSchema) : validation avec le montant affiché, ou refus. */
-export type TransactionDecision = { approve: true; expectedAmount: number; confirmRisk?: boolean } | { approve: false };
+/** Décision de l'équipe sur une opération (reviewTransactionSchema) : validation avec le montant affiché, ou refus motivé. */
+export type TransactionDecision = { approve: true; expectedAmount: number; confirmRisk?: boolean } | { approve: false; reason: string };
 
 /**
  * L'équipe traite un retrait (validé : reçu créé, et prime de parrainage au premier retrait d'un filleul) ou confirme une
@@ -90,6 +91,8 @@ export type TransactionDecision = { approve: true; expectedAmount: number; confi
  * Validation contrôlée par le serveur, au moment de la décision : le montant confirmé (`expectedAmount`) doit être celui
  * de l'opération, et un retrait à risque (withdrawalRisks : clipper suspendu, clips validés à risque élevé) n'est payé
  * qu'avec `confirmRisk` (409 sinon : l'état a changé depuis l'affichage) ; le risque accepté est inscrit au journal.
+ * Refus : motif obligatoire (3 caractères au moins), transmis au clipper ou à l'agence. Chaque décision est inscrite au
+ * journal d'audit avec son auteur, le montant et le motif.
  */
 export async function reviewTransaction(admin: User, id: string, decision: TransactionDecision) {
   const { approve } = decision;
@@ -100,7 +103,9 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
     if (!t) throw notFound("Transaction introuvable");
     if (t.status !== "En cours" || t.type === "gain") throw badRequest("Cette transaction a déjà été traitée");
     if (t.provider === "chargily") throw badRequest("Paiement en ligne : confirmé automatiquement par Chargily");
-    let riskAccepted = "";
+    const reason = decision.approve ? "" : decision.reason.trim();
+    if (!decision.approve && reason.length < AUDIT_REASON_MIN) throw badRequest(`Indiquez le motif du refus (${AUDIT_REASON_MIN} caractères minimum)`);
+    let riskAccepted = "", risk: ReturnType<typeof withdrawalRisks> | null = null;
     if (decision.approve) {
       const amount = Math.abs(t.amount);
       if (decision.expectedAmount !== amount) throw conflict(amountChangedText(amount, decision.expectedAmount));
@@ -112,7 +117,7 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
         const P = schema.publications;
         const [u] = await tx.select({ name: schema.users.name, status: schema.users.status }).from(schema.users).where(eq(schema.users.id, t.userId));
         const clips = await tx.select({ status: P.status, riskScore: P.riskScore }).from(P).where(and(eq(P.userId, t.userId), eq(P.status, "Validée")));
-        const risk = withdrawalRisks(u ?? { status: "Actif" }, clips);
+        risk = withdrawalRisks(u ?? { status: "Actif" }, clips);
         if (hasWithdrawalRisk(risk) && !decision.confirmRisk) throw conflict(WITHDRAWAL_RISK_UNCONFIRMED);
         if (hasWithdrawalRisk(risk)) riskAccepted = withdrawalRiskAcceptedText(amount, u?.name ?? "", withdrawalRiskDetail(risk), admin.name);
       }
@@ -132,8 +137,18 @@ export async function reviewTransaction(admin: User, id: string, decision: Trans
     // Accord du participe : « le retrait » est validé, « la recharge » est validée.
     const done = `${approve ? "validé" : "refusé"}${t.type === "recharge" ? "e" : ""}`;
     const net = t.type === "retrait" && approve && t.fee ? ` (${fmt(-t.amount - t.fee)} versés après ${fmt(t.fee)} de frais)` : "";
-    await notify(tx, t.userId, approve ? "✅" : "⚠️", `Votre ${what} a été ${done}${net}.`, link.userTx(t.type, t.id));
+    await notify(tx, t.userId, approve ? "✅" : "⚠️", approve ? `Votre ${what} a été ${done}${net}.` : `Votre ${what} a été ${done} : ${sentence(reason)}`, link.userTx(t.type, t.id));
     await logActivity(tx, approve ? "✅" : "🚫", `${what[0].toUpperCase()}${what.slice(1)} ${done} par ${admin.name}.`);
     if (riskAccepted) await logActivity(tx, "⚠️", riskAccepted);
+    const action = t.type === "retrait" ? (approve ? "retrait.verse" : "retrait.refuse") : approve ? "recharge.confirmee" : "recharge.refusee";
+    const amount = Math.abs(t.amount);
+    await audit(tx, admin, action, { type: "transaction", id }, {
+      reason: approve ? null : reason,
+      details: {
+        ref: t.ref, userId: t.userId, amount, method: t.method,
+        ...(t.type === "retrait" ? { fee: t.fee, ...(approve ? { paid: amount - t.fee } : {}) } : {}),
+        ...(riskAccepted && risk ? { riskAccepted: risk } : {}),
+      },
+    });
   });
 }

@@ -68,7 +68,7 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   fails(await review(team, instant.id, { approve: true }), 400, "Confirmez le montant de l'opération");
   fails(await review(team, instant.id, { approve: true, expectedAmount: 2_900 }), 409, "Le montant de cette opération est de 3 000 DA, et non 2 900 DA");
   ok(await review(team, instant.id, { approve: true, expectedAmount: 3_000 }), "retrait payé");
-  fails(await review(team, instant.id, { approve: false }), 400, "Cette transaction a déjà été traitée");
+  fails(await review(team, instant.id, { approve: false, reason: "Doublon" }), 400, "Cette transaction a déjà été traitée");
   s = await state(clipper);
   const paid = s.transactions.find((t: Tx) => t.id === instant.id) as Tx;
   assert.deepEqual([paid.status, paid.payoutAccount], ["Validé", BARIDIMOB]);
@@ -78,10 +78,10 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   assert.deepEqual(await queue(), [[-5_000, false]]);
   // Retrait refusé : son montant revient au solde disponible.
   const other = s.transactions.find((t: Tx) => t.type === "retrait" && t.status === "En cours") as Tx;
-  ok(await review(team, other.id, { approve: false }), "retrait refusé");
+  ok(await review(team, other.id, { approve: false, reason: "Compte de retrait invalide" }), "retrait refusé");
   s = await state(clipper);
   assert.equal(s.me.available, 5_000);
-  assert.ok(s.notifications.some((n: Note) => n.text === "Votre retrait de 5 000 DA a été refusé."));
+  assert.ok(s.notifications.some((n: Note) => n.text === "Votre retrait de 5 000 DA a été refusé : Compte de retrait invalide."));
   // Une demande des gains d'un autre : impossible, le solde est celui du compte connecté (aucun identifiant accepté).
   fails(await withdraw(await signup("clipper"), 2_000), 400, "Ajoutez d'abord un moyen de retrait");
 });
@@ -97,7 +97,7 @@ test("retrait à risque (clip validé à risque élevé, compte suspendu) : pay�
     ok(await c("PATCH", "/api/me", { payoutMethod: "CCP", payoutAccount: "0012345678 90" }), "moyen de retrait");
     ok(await withdraw(c, 5_000), "retrait demandé");
   }
-  ok(await team("PATCH", `/api/admin/users/${calm.id}`, { status: "Suspendu" }), "compte suspendu");
+  ok(await team("PATCH", `/api/admin/users/${calm.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "compte suspendu");
   for (const [c, detail] of [[risky, "1 clip validé à risque élevé"], [calm, "compte suspendu"]] as const) {
     const t = await txOf(team, c.id, "retrait");
     fails(await review(team, t.id, { approve: true, expectedAmount: 5_000 }), 409, "Retrait à risque (compte suspendu ou clips à risque élevé)");
@@ -128,11 +128,11 @@ test("recharge par virement : créditée à la confirmation de l'équipe ; carte
   fails(await review(team, t.id, { approve: true, expectedAmount: 5_000 }), 409, "Le montant de cette opération est de 50 000 DA, et non 5 000 DA");
   ok(await review(team, t.id, { approve: true, expectedAmount: 50_000 }), "virement reçu");
   fails(await review(team, t.id, { approve: true, expectedAmount: 50_000 }), 400, "Cette transaction a déjà été traitée");
-  ok(await review(team, c.id, { approve: false }), "virement non reçu");
+  ok(await review(team, c.id, { approve: false, reason: "Virement non reçu" }), "virement non reçu");
   s = await state(agency);
   assert.equal(s.me.credit, 50_000);
   assert.ok(s.notifications.some((n: Note) => n.text === "Votre recharge de 50 000 DA a été validée."));
-  assert.ok(s.notifications.some((n: Note) => n.text === "Votre recharge de 20 000 DA a été refusée."));
+  assert.ok(s.notifications.some((n: Note) => n.text === "Votre recharge de 20 000 DA a été refusée : Virement non reçu."));
   const invoice = s.transactions.find((x: Tx) => x.id === t.id).document as string;
   assert.match(invoice, /^[A-Z]{3}-\d{4}-\d{5}$/);
   assert.equal(s.transactions.find((x: Tx) => x.id === c.id).document, null);

@@ -292,7 +292,7 @@ const csrf = await fetch(`${BASE}/api/campaigns`, { method: "POST", headers: { "
 assert.equal(csrf.status, 403);
 // L'état n'envoie pas tous les comptes à l'équipe : le clipper est cherché dans la liste des comptes (par son email).
 const rayan = (await admin("GET", `/api/admin/users?q=${encodeURIComponent(`rayan${stamp}@test.dz`)}`)).data.items[0];
-ok(await admin("PATCH", `/api/admin/users/${rayan.id}`, { status: "Suspendu" }), "suspension");
+ok(await admin("PATCH", `/api/admin/users/${rayan.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "suspension");
 r = await clipper("GET", "/api/state"); assert.equal(r.data.user, null);
 step("rôles, protection CSRF et suspension vérifiés");
 

@@ -872,7 +872,7 @@ test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, 
   assert.ok(s.notifications.some((n: { text: string; link: string }) => n.text === `Tassili Sport a payé en ligne une recharge de 120 000 DA par carte CIB (réf. ${paid.data.ref}).` && n.link === `#/admin/retraits/${paid.data.id}`));
   assert.ok(s.activity.some((a: { text: string }) => a.text === "Recharge de 120 000 DA payée en ligne par Tassili Sport (carte CIB, Chargily)."));
   for (const approve of [true, false]) {
-    assert.deepEqual(await call("POST", `/api/transactions/${pending.data.id}/review`, approve ? { approve, expectedAmount: 60000 } : { approve }), { status: 400, data: { error: "Paiement en ligne : confirmé automatiquement par Chargily" } });
+    assert.deepEqual(await call("POST", `/api/transactions/${pending.data.id}/review`, approve ? { approve, expectedAmount: 60000 } : { approve, reason: "Paiement non reçu" }), { status: 400, data: { error: "Paiement en ligne : confirmé automatiquement par Chargily" } });
   }
   assert.equal((await call("POST", `/api/payments/simulate/${pending.data.id}`, { paid: true })).status, 403);
   const manual = s.transactions.find((t: Tx) => t.ref === transfer.data.ref);
@@ -1070,7 +1070,7 @@ test("classement hebdomadaire : semaine écoulée clôturée une seule fois, pri
   assert.deepEqual([admin.settings.weeklyPrizes, admin.leaderboard.prizes, admin.leaderboard.history.length], [prizes, prizes, 1]);
   const before = admin.leaderboard.last.winners as Row[];
   const suspended = before[0].userId;
-  assert.equal((await call("PATCH", `/api/admin/users/${suspended}`, { status: "Suspendu" })).status, 200);
+  assert.equal((await call("PATCH", `/api/admin/users/${suspended}`, { status: "Suspendu", reason: "Fraude aux vues" })).status, 200);
   // Copie du navigateur où la semaine écoulée n'est pas encore clôturée : primes, notifications et tâche « weekly » retirées.
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
   const oldPrizes = new Set(store.weeklyAwards.map((a: { transactionId: string | null }) => a.transactionId));
@@ -1168,7 +1168,7 @@ test("retrait : refusé quand ses frais atteignent le montant (retrait minimum b
   save(db);
   await login("admin@clipboost.dz", "AdminClip2026");
   assert.deepEqual(await call("POST", `/api/transactions/${old.id}/review`, { approve: true, expectedAmount: 80, confirmRisk: true }), { status: 400, data: { error: WITHDRAWAL_FEE_TOO_HIGH } });
-  assert.equal((await call("POST", `/api/transactions/${old.id}/review`, { approve: false })).status, 200);
+  assert.equal((await call("POST", `/api/transactions/${old.id}/review`, { approve: false, reason: "Frais supérieurs au montant" })).status, 200);
   await login("yacine@clipboost.dz");
   s = await state();
   assert.deepEqual([s.me.available, (s.transactions as Tx[]).find((t) => t.id === old.id)!.status], [before - 151, "Refusé"]);
@@ -1365,7 +1365,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
 
   // L'équipe suspend Sami, puis paie les trois retraits (alertes de risque acceptées) : aucune prime, la raison au journal.
   await login("admin@clipboost.dz", "AdminClip2026");
-  assert.equal((await call("PATCH", `/api/admin/users/${sami.id}`, { status: "Suspendu" })).status, 200);
+  assert.equal((await call("PATCH", `/api/admin/users/${sami.id}`, { status: "Suspendu", reason: "Fraude aux vues" })).status, 200);
   for (const u of [sami, rania, bis]) {
     const wd = ((await state()).transactions as Tx[]).find((t) => t.userId === u.id && t.type === "retrait" && t.status === "En cours")!;
     assert.equal((await call("POST", `/api/transactions/${wd.id}/review`, { approve: true, expectedAmount: 2000, confirmRisk: true })).status, 200, u.name);
@@ -1842,6 +1842,17 @@ test("opérations de l'équipe page par page : état réduit à celles en cours,
   for (const q of ["type=gain", "page=-1", "ids=,,", `ids=${Array.from({ length: 51 }, (_, i) => `t${i}`).join(",")}`]) {
     assert.equal((await call("GET", `/api/admin/transactions?${q}`)).status, 400, q);
   }
+});
+
+test("journal d'audit : tenu par le serveur seulement ; la version autonome valide les filtres et répond un journal vide, à l'équipe seulement", async () => {
+  await call("POST", "/api/auth/logout");
+  assert.equal((await call("GET", "/api/admin/audit")).status, 401);
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("GET", "/api/admin/audit")).status, 403);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.deepEqual(await call("GET", "/api/admin/audit?group=argent&page=2"), { status: 200, data: { items: [], total: 0, page: 0, pageSize: 50, offline: true } });
+  assert.deepEqual(await call("GET", "/api/admin/audit?group=inconnu"), { status: 400, data: { error: "Famille d'opérations invalide" } });
+  assert.deepEqual(await call("GET", "/api/admin/audit?page=-1"), { status: 400, data: { error: "Page invalide" } });
 });
 
 test("réinitialisation : retour aux données d'exemple", async () => {

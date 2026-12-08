@@ -79,7 +79,7 @@ test("registre : chaque opération enregistre ses mouvements, indicateurs recalc
   await reviewTransaction(admin, wk.id, { approve: true, expectedAmount: 2000 });
   await requestWithdrawal(yacine, 2500, false);
   const [wy] = await db.select().from(T).where(and(eq(T.userId, yacine.id), eq(T.type, "retrait")));
-  await reviewTransaction(admin, wy.id, { approve: false });
+  await reviewTransaction(admin, wy.id, { approve: false, reason: "Compte de retrait invalide" });
   await requestWithdrawal(yacine, 3000, false);
 
   // 7. Fin de la campagne : budget non consommé et commission prélevée en trop rendus à l'agence.

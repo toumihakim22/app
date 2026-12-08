@@ -1,4 +1,4 @@
-// Espace Admin (4/14) : liste des campagnes.
+// Espace Admin (4/15) : liste des campagnes.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Campagnes ----------

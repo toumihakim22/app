@@ -1,4 +1,4 @@
-// Espace Admin (12/14) : fenêtres (modales).
+// Espace Admin (12/15) : fenêtres (modales).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Modales ----------
@@ -24,7 +24,7 @@ LIVE.admViews = (d) => {
 };
 
 // Motif d'un refus (campagne et décision sur un recours : 300 caractères, badge : 200) : compteur en direct (« 12 / 300 », de gauche à droite).
-LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${state.modal && ["adm-refuse", "adm-appeal-decide"].includes(state.modal.type) ? 300 : 200}` });
+LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${state.modal && ["adm-refuse", "adm-appeal-decide", "suspend", "adm-tx"].includes(state.modal.type) ? 300 : 200}` });
 
 // Motifs fréquents de refus d'une campagne : [puce, texte inséré dans le motif], sources françaises. Le texte est
 // inséré dans la langue affichée : le motif est un message libre de l'admin, envoyé tel qu'il le lit.
@@ -38,7 +38,8 @@ const ADM_CAMP_REASONS = [
 // Motifs de refus d'un clip : valeurs envoyées en français (le clipper les lit traduites, voir tServer) ; libellés traduits.
 const ADM_CLIP_REASONS = ["Règles de la campagne non respectées", "Vues suspectes ou achetées", "Contenu inapproprié", "Lien invalide ou vidéo supprimée", "Doublon d'un clip existant"];
 const ADM_REASON_CHIP = `inline-flex h-10 shrink-0 items-center rounded-full border border-line-strong bg-surface px-3.5 text-small font-medium text-fg-muted transition-colors duration-150 hover:border-line-control hover:text-fg md:h-8 ${FOCUS}`;
-// Champ de motif avec compteur (refus d'une campagne, refus ou retrait d'un badge). Textes déjà traduits.
+// Champ de motif avec compteur (refus d'une campagne, refus ou retrait d'un badge, suspension d'un compte, refus d'un
+// retrait ou d'une recharge). Textes déjà traduits.
 const admReasonField = (id, label, max, required, placeholder, hint) => `<div class="grid gap-1.5" data-field>
     <div class="flex items-baseline justify-between gap-3"><label for="${id}" class="text-small font-medium text-fg">${label}</label><span data-live-out="count" dir="ltr" class="text-xs tabular-nums text-fg-subtle">0${NB}/${NB}${max}</span></div>
     <textarea id="${id}" name="reason" rows="4" maxlength="${max}" ${required ? "required " : ""}autofocus placeholder="${esc(placeholder)}" aria-describedby="${id}-hint" class="${textareaCls}"></textarea>
@@ -140,7 +141,7 @@ function admTxModal(m, cancel) {
         ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];
     return modalShell({
-      title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx",
+      title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx", live: approve ? "" : "admReason",
       body: `${admRecap([...admRecapHead(approve ? t("Payer le retrait (virement effectué)") : t("Rejeter le retrait"), t("Bénéficiaire"), u),
           [t("Moyen de retrait"), tx.method ? admMethod(tx.method) : admDash],
           [t("Compte"), acc ? `<span class="inline-flex min-w-0 items-center gap-0.5"><span class="truncate font-mono text-small text-fg" dir="ltr">${admAccount(acc)}</span>${admCopyBtn(acc, t("Copier le numéro"), t("Numéro copié"))}</span>` : `<span class="text-danger-fg">${t("Aucun compte enregistré")}</span>`],
@@ -149,7 +150,8 @@ function admTxModal(m, cancel) {
             : [[t("Rendu au solde du clipper"), money(-tx.amount), true]])])}
         ${admAlerts(alerts)}
         ${approve && risk.any ? admRiskConfirm(t("J'ai examiné ces alertes et je confirme le paiement de ce retrait.")) : ""}
-        ${approve ? "" : `<p class="mt-4 text-small text-fg-muted">${t("Rien n'est versé : le montant redevient disponible sur le solde du clipper, qui est prévenu.")}</p>`}`,
+        ${approve ? "" : `<p class="mt-4 text-small text-fg-muted">${t("Rien n'est versé : le montant redevient disponible sur le solde du clipper, qui est prévenu.")}</p>
+          <div class="mt-5">${admReasonField("adm-tx-reason", t("Motif du refus"), 300, true, t("Ex. Le compte indiqué est incomplet : vérifiez votre RIB et refaites la demande."), t("Entre 3 et 300 caractères. Le clipper le lit dans sa notification ; il est gardé au journal d'audit."))}</div>`}`,
       footer: submit(approve ? t("Virement effectué") : t("Rejeter le retrait"), approve ? "check" : ""),
     });
   }
@@ -159,14 +161,15 @@ function admTxModal(m, cancel) {
     u.status === "Suspendu" ? ["warning", t("Compte de l'agence suspendu.")] : null,
   ];
   return modalShell({
-    title: approve ? t("Confirmer la recharge") : t("Rejeter la recharge"), description: `${t("Recharge de {amount}", { amount: da(tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx",
+    title: approve ? t("Confirmer la recharge") : t("Rejeter la recharge"), description: `${t("Recharge de {amount}", { amount: da(tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx", live: approve ? "" : "admReason",
     body: `${admRecap([...admRecapHead(approve ? t("Créditer l'agence (paiement reçu)") : t("Rejeter la recharge"), t("Agence"), u),
         [t("Moyen de paiement"), card_ ? `<span dir="ltr">${esc(card_.brand)} •••• ${esc(card_.last4)}</span>` : tx.method ? admMethod(tx.method) : admDash],
         [t("Référence"), ref],
         ...(approve ? [[t("Crédit actuel de l'agence"), money(credit)], [t("Crédit après confirmation"), money(credit + tx.amount)], [t("Ajouté au crédit de l'agence"), money(tx.amount), true]]
           : [[t("Montant annoncé"), money(tx.amount), true]])])}
       ${admAlerts(alerts)}
-      ${approve ? "" : `<p class="mt-4 text-small text-fg-muted">${t("Rien n'est crédité : l'agence est prévenue.")}</p>`}`,
+      ${approve ? "" : `<p class="mt-4 text-small text-fg-muted">${t("Rien n'est crédité : l'agence est prévenue.")}</p>
+        <div class="mt-5">${admReasonField("adm-tx-reason", t("Motif du refus"), 300, true, t("Ex. Aucun virement reçu avec cette référence à ce jour."), t("Entre 3 et 300 caractères. L'agence le lit dans sa notification ; il est gardé au journal d'audit."))}</div>`}`,
     footer: submit(approve ? t("Paiement reçu") : t("Rejeter la recharge"), approve ? "check" : ""),
   });
 }
@@ -317,13 +320,15 @@ function adminModal() {
       footer: `${cancel()}<button type="submit" class="${btn("danger")}">${reject ? t("Refuser la demande") : t("Retirer le badge")}</button>`,
     });
   }
+  // Suspension : motif obligatoire, gardé au journal d'audit (le titulaire n'en reçoit pas le texte).
   if (m.type === "suspend") {
     const u = userById(m.id);
     if (!u) return "";
     return modalShell({
-      title: t("Suspendre ce compte ?"), description: `${bidi(u.name)} · <span dir="ltr">${esc(u.email)}</span>`,
-      body: `<p class="text-sm text-fg-muted">${t("{name} sera déconnecté immédiatement et ne pourra plus se connecter. Vous pourrez réactiver le compte à tout moment depuis sa fiche ou la liste des utilisateurs.", { name: bidi(u.name) })}</p>`,
-      footer: `${cancel()}<button type="button" data-action="adm-user-toggle" data-id="${u.id}" data-confirm="true" class="${btn("danger")}">${t("Suspendre le compte")}</button>`,
+      title: t("Suspendre ce compte ?"), description: `${bidi(u.name)} · <span dir="ltr">${esc(u.email)}</span>`, form: "adm-suspend", live: "admReason",
+      body: `<p class="text-sm text-fg-muted">${t("{name} sera déconnecté immédiatement et ne pourra plus se connecter. Vous pourrez réactiver le compte à tout moment depuis sa fiche ou la liste des utilisateurs.", { name: bidi(u.name) })}</p>
+        <div class="mt-5">${admReasonField("adm-suspend-reason", t("Motif de la suspension"), 300, true, t("Ex. Vues achetées sur plusieurs clips (voir leurs fiches)."), t("Entre 3 et 300 caractères. Gardé au journal d'audit pour l'équipe ; il n'est pas envoyé au titulaire du compte."))}</div>`,
+      footer: `${cancel()}<button type="submit" class="${btn("danger")}">${t("Suspendre le compte")}</button>`,
     });
   }
   // Refus d'un clip : récapitulatif (gain non crédité), alertes de risque, motif (un des motifs proposés, lu par le clipper).

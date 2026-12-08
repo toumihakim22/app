@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
 import { getDb, isUniqueViolation, schema } from "../db";
 import type { User } from "../auth";
-import { logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyRole } from "../events";
 import { badRequest, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
 import { storeImage } from "../media";
 import { sentence } from "../rules";
 import { getSettings } from "../settings";
-import { validateClip } from "./clips";
+import { validateClip, validationDetails } from "./clips";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/\u202f|\xa0/g, " ")} DA`;
 
@@ -63,10 +63,12 @@ export async function reviewAppeal(admin: User, id: string, input: { approve: bo
       await tx.update(A).set({ status: "Acceptée", decisionNote: reason, decidedBy: admin.id, decidedAt: new Date() }).where(eq(A.id, id));
       await notify(tx, p.userId, "✅", `Recours accepté pour « ${p.title} » : le clip est validé. ${sentence(reason)}`, link.clip(p.id));
       await logActivity(tx, "✅", `Recours de ${who} sur « ${p.title} » accepté par ${admin.name} : clip validé (${fmt(amount)}).`);
+      await audit(tx, admin, "recours.accepte", { type: "recours", id }, { reason, details: { clipId: p.id, ...validationDetails(p, amount) } });
     } else {
       await tx.update(A).set({ status: "Refusée", decisionNote: reason, decidedBy: admin.id, decidedAt: new Date() }).where(eq(A.id, id));
       await notify(tx, p.userId, "⚠️", `Recours refusé pour « ${p.title} » : ${sentence(reason)}`, link.clip(p.id));
       await logActivity(tx, "🚫", `Recours de ${who} sur « ${p.title} » refusé par ${admin.name}.`);
+      await audit(tx, admin, "recours.refuse", { type: "recours", id }, { reason, details: { clipId: p.id, title: p.title } });
     }
   });
 }
