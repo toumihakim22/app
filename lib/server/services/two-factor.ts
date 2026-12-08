@@ -7,7 +7,7 @@ import { and, eq, lt } from "drizzle-orm";
 import { BRAND_NAME } from "../../brand";
 import { completeSecondFactor, type User } from "../auth";
 import { getDb, schema } from "../db";
-import { logActivity } from "../events";
+import { audit, logActivity } from "../events";
 import { badRequest } from "../http";
 import { matchTotp, newTotpSecret, otpauthUri } from "../totp";
 
@@ -66,6 +66,8 @@ export async function resetTwoFactor(email: string): Promise<boolean> {
     await tx.delete(schema.twoFactor).where(eq(schema.twoFactor.userId, user.id));
     await tx.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
     await logActivity(tx, "🛡", `Double authentification de ${user.name} remise à zéro.`);
+    // Faite par une personne qui a accès au serveur (script), sans compte connecté : auteur inconnu (null).
+    await audit(tx, null, "2fa.reinitialisee", { type: "compte", id: user.id }, { details: { by: "script" } });
   });
   return true;
 }

@@ -32,6 +32,7 @@ type Access = "public" | "user" | "cron" | "webhook" | Role[];
 
 const ADMIN: Role[] = ["admin"], AGENCY: Role[] = ["agence"], CLIPPER: Role[] = ["clipper"];
 const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
+  "/api/admin/audit": { GET: ADMIN },
   "/api/admin/clips": { GET: ADMIN },
   "/api/admin/users": { GET: ADMIN },
   "/api/admin/finance": { GET: ADMIN },
@@ -253,7 +254,7 @@ test("mot de passe changé ou réinitialisé : les sessions des autres appareils
 
 test("compte suspendu : sessions fermées, plus aucune action ni connexion ; état public seulement", async () => {
   const team = await admin(), clipper = await signup("clipper");
-  ok(await team("PATCH", `/api/admin/users/${clipper.id}`, { status: "Suspendu" }), "compte suspendu");
+  ok(await team("PATCH", `/api/admin/users/${clipper.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "compte suspendu");
   const s = ok(await clipper("GET", "/api/state"), "état").data;
   assert.equal(s.user, null);
   assert.ok(s.public && !("me" in s), "état public seulement");

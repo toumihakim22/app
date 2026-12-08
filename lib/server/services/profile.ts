@@ -2,11 +2,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { Handles, Locale } from "../db/schema";
 import type { User } from "../auth";
-import { logActivity, notify } from "../events";
+import { audit, logActivity, notify } from "../events";
 import { badRequest, notFound } from "../http";
 import { link } from "../links";
 import { storeImage } from "../media";
 import { payoutChangedText } from "../rules";
+import { AUDIT_REASON_MIN } from "../audit";
 
 export type ProfileInput = {
   name?: string; contact?: string; country?: string; bio?: string; handles?: Handles; payoutMethod?: string; payoutAccount?: string;
@@ -55,15 +56,25 @@ export async function updateProfile(user: User, input: ProfileInput) {
   });
 }
 
-export async function setUserStatus(admin: User, id: string, status: "Actif" | "Suspendu") {
+/**
+ * L'équipe suspend un compte (motif obligatoire ; ses sessions sont fermées) ou le réactive (motif facultatif). Le titulaire
+ * est prévenu, sans le motif ; la décision est inscrite au journal d'audit avec son motif, dans la même transaction. Un
+ * compte de l'équipe ne peut pas être suspendu.
+ */
+export async function setUserStatus(admin: User, id: string, status: "Actif" | "Suspendu", reason?: string) {
+  const note = reason?.trim() ?? "";
+  if (status === "Suspendu" && note.length < AUDIT_REASON_MIN) throw badRequest(`Indiquez le motif de la suspension (${AUDIT_REASON_MIN} caractères minimum)`);
   const db = await getDb();
-  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, id));
-  if (!u) throw notFound("Utilisateur introuvable");
-  if (u.role === "admin") throw badRequest("Un administrateur ne peut pas être suspendu");
-  await db.update(schema.users).set({ status }).where(eq(schema.users.id, id));
-  if (status === "Suspendu") await db.delete(schema.sessions).where(eq(schema.sessions.userId, id));
-  await notify(db, id, status === "Actif" ? "✅" : "⛔", status === "Actif" ? "Votre compte a été réactivé." : "Votre compte a été suspendu.", link.home(u.role));
-  await logActivity(db, status === "Actif" ? "✅" : "⛔", `${u.name} a été ${status === "Actif" ? "réactivé" : "suspendu"} par ${admin.name}.`);
+  await db.transaction(async (tx) => {
+    const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, id)).for("update");
+    if (!u) throw notFound("Utilisateur introuvable");
+    if (u.role === "admin") throw badRequest("Un administrateur ne peut pas être suspendu");
+    await tx.update(schema.users).set({ status }).where(eq(schema.users.id, id));
+    if (status === "Suspendu") await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
+    await notify(tx, id, status === "Actif" ? "✅" : "⛔", status === "Actif" ? "Votre compte a été réactivé." : "Votre compte a été suspendu.", link.home(u.role));
+    await logActivity(tx, status === "Actif" ? "✅" : "⛔", `${u.name} a été ${status === "Actif" ? "réactivé" : "suspendu"} par ${admin.name}.`);
+    await audit(tx, admin, status === "Actif" ? "compte.reactive" : "compte.suspendu", { type: "compte", id }, { reason: note || null, details: { role: u.role, before: u.status } });
+  });
 }
 
 export async function markNotificationsRead(userId: string, ids?: string[]) {

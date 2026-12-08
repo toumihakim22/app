@@ -6,8 +6,9 @@ import {
   amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
   loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
-  financeSchema, ledgerEntrySchema, clipListSchema, userListSchema, txListSchema,
+  financeSchema, ledgerEntrySchema, clipListSchema, userListSchema, txListSchema, auditListSchema,
 } from "../../lib/server/validation";
+import { AUDIT_PAGE_SIZE } from "../../lib/server/audit";
 import { csvFilename } from "../../lib/server/documents";
 import { ledgerCsvFilename } from "../../lib/server/ledger";
 import { addManualEntry, exportLedger, financeReport } from "./finance";
@@ -367,6 +368,16 @@ const routes: Record<string, Record<string, Handler>> = {
     },
   },
   // Opérations de l'équipe page par page (Paiements, fiche d'un compte, opération visée par un lien) : mêmes filtres.
+  // Journal d'audit : tenu par le serveur seulement (table audit_log, déclencheur de PostgreSQL) ; la version autonome
+  // valide les mêmes filtres et répond par un journal vide marqué offline, que la page explique.
+  "/api/admin/audit": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      const q = req.query;
+      auditListSchema.parse({ group: q.get("group"), actor: q.get("actor"), target: q.get("target"), page: q.get("page") });
+      return { data: { items: [], total: 0, page: 0, pageSize: AUDIT_PAGE_SIZE, offline: true } };
+    },
+  },
   "/api/admin/transactions": {
     GET: (req) => {
       svc.requireUser(req.db, "admin");

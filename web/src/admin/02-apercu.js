@@ -1,4 +1,4 @@
-// Espace Admin (2/14) : vue d'ensemble.
+// Espace Admin (2/15) : vue d'ensemble.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Vue d'ensemble ----------
