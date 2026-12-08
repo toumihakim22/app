@@ -131,7 +131,14 @@ export const knownDevices = pgTable("known_devices", {
 }, (t) => [index("known_devices_user_idx").on(t.userId)]);
 
 /** ref : code de parrainage reçu avec l'inscription (vérifié à la création du compte, ignoré s'il n'est pas valable). */
-export type SignupPayload = { role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null };
+/**
+ * Inscription en attente de son code (table email_codes). consent : acceptation des conditions (version des textes lus)
+ * et âge attesté au moment de la demande (lib/server/legal.ts), enregistrés à la création du compte (table consents).
+ */
+export type SignupPayload = {
+  role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null;
+  consent?: { version: string; minAge: number; at: string; locale: Locale };
+};
 
 // Codes à 6 chiffres envoyés par email : inscription et mot de passe oublié.
 export const emailCodes = pgTable("email_codes", {
@@ -582,6 +589,26 @@ export const auditLog = pgTable("audit_log", {
   reason: text("reason"),
   details: jsonb("details").$type<Record<string, unknown>>(),
 }, (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_actor_idx").on(t.actorId, t.at), index("audit_log_target_idx").on(t.targetType, t.targetId)]);
+
+/** Où une acceptation des conditions a été donnée (table consents, lib/server/legal.ts). */
+export type ConsentMethod = "inscription" | "ecran";
+
+/**
+ * Acceptations des conditions d'utilisation et de la politique de confidentialité (mission globale, phase 3 F) : une ligne
+ * par acceptation, jamais modifiée. version : celle des textes acceptés (CONSENT_VERSION) ; min_age : l'âge que la
+ * personne a attesté avoir au moins (réglage minAge du moment) ; method : formulaire d'inscription, ou écran des
+ * conditions (compte créé avec Google, Apple ou Discord, compte plus ancien, textes changés, âge minimum relevé) ;
+ * locale : langue de l'interface, celle des textes lus. La dernière ligne d'un compte dit s'il doit accepter de nouveau.
+ */
+export const consents = pgTable("consents", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  minAge: integer("min_age").notNull(),
+  method: text("method").$type<ConsentMethod>().notNull(),
+  locale: text("locale").$type<Locale>().notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("consents_user_idx").on(t.userId, t.acceptedAt)]);
 
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),

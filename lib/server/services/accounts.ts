@@ -13,6 +13,8 @@ import { rateLimit } from "../rate-limit";
 import { EMAIL_SOURCE, afterResponse, captureError } from "../monitoring";
 import { mailboxKey, strongEnough, WEAK_NEW_PASSWORD, WEAK_PASSWORD } from "../rules";
 import { getSettings } from "../settings";
+import { recordConsent } from "./consent";
+import { CONSENT_VERSION } from "../legal";
 import { referralFields } from "./referrals";
 import { BRAND_NAME } from "../../brand";
 
@@ -106,14 +108,19 @@ async function emailTaken(email: string) {
   return Boolean(row);
 }
 
-/** ref : code de parrainage du lien d'inscription, gardé avec la demande et vérifié à la création du compte (verifySignup). */
+/**
+ * ref : code de parrainage du lien d'inscription, gardé avec la demande et vérifié à la création du compte (verifySignup).
+ * Conditions acceptées et âge minimum attesté (cases obligatoires, signupSchema) : gardés avec la demande, avec l'âge
+ * minimum du moment et la langue de l'interface, puis enregistrés à la création du compte (table consents).
+ */
 export async function requestSignup(input: { role: "clipper" | "agence"; name: string; contact?: string; email: string; country: string; password: string; ref?: string; locale?: Locale }) {
   const settings = await getSettings();
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");
   const email = normalizeEmail(input.email);
   if (await emailTaken(email)) throw badRequest("Un compte existe déjà avec cet email");
   if (!strongEnough(input.password)) throw badRequest(WEAK_PASSWORD);
-  const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
+  const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null,
+    consent: { version: CONSENT_VERSION, minAge: settings.minAge, at: new Date().toISOString(), locale: input.locale ?? "fr" } };
   await limitCodes(email);
   const devCode = await issueCode(email, "signup", payload, input.locale);
   return { email, devCode };
@@ -131,6 +138,8 @@ export async function verifySignup(emailInput: string, code: string) {
     // compte de la même boîte mail).
     const referral = await referralFields(tx, { id, role: p.role, email }, p.ref);
     await tx.insert(schema.users).values({ id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, ...referral });
+    // Demande faite avant l'enregistrement des acceptations (sans consent) : l'écran des conditions les demandera.
+    if (p.consent) await recordConsent(tx, id, { method: "inscription", version: p.consent.version, minAge: p.consent.minAge, locale: p.consent.locale, at: new Date(p.consent.at) });
     await logActivity(tx, p.role === "agence" ? "🏢" : "👤", `${p.name} s'est inscrit${p.role === "agence" ? " (agence)" : ""}.`);
   });
   await createSession(id);

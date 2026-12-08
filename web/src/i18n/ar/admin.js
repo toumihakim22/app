@@ -669,7 +669,7 @@ Object.assign(I18N.ar, {
   "La semaine écoulée est clôturée au premier relevé des vues du lundi.": "يُغلق الأسبوع المنقضي مع أول قراءة للمشاهدات يوم الاثنين.",
   "Primes du classement hebdomadaire": "مكافآت الترتيب الأسبوعي",
   "Versées chaque lundi aux 10 clippers qui ont le plus de vues validées la semaine écoulée. {brand} les paie : aucune campagne n'est débitée. 0 DA : pas de prime pour ce rang.": "تُصرف كل يوم اثنين لصانعي المقاطع العشرة أصحاب أكبر عدد من المشاهدات المقبولة في الأسبوع المنقضي. تدفعها {brand}: لا تُخصم من أي حملة. 0 دج: لا مكافأة لهذا المركز.",
-  "Annonce, montants, délais et primes s'appliquent à tout le site dès l'enregistrement.": "يُطبَّق الإعلان والمبالغ والمهل والمكافآت على الموقع كله فور الحفظ.",
+  "Annonce, montants, délais, âge minimum et primes s'appliquent à tout le site dès l'enregistrement.": "يُطبَّق الإعلان والمبالغ والمهل والسن الأدنى والمكافآت على الموقع كله فور الحفظ.",
   "Prime du {rank} : indiquez un nombre entier entre 0 et 1 000 000.": "مكافأة المركز {rank}: أدخل عددًا صحيحًا بين 0 و1 000 000.",
 });
 
@@ -1083,4 +1083,13 @@ Object.assign(I18N.ar, {
   "Sans filtre": "بلا مرشّحات",
   "du {from} au {to}": "من {from} إلى {to}",
   "début": "البداية",
+});
+
+// Réglages : âge minimum pour s'inscrire (07-reglages.js ; libellé repris par le journal d'audit, 15-journal.js).
+Object.assign(I18N.ar, {
+  "Inscriptions": "التسجيل",
+  "Chaque clipper et chaque agence atteste avoir cet âge en acceptant les conditions d'utilisation.": "يؤكد كل صانع مقاطع وكل وكالة بلوغ هذا السن عند الموافقة على شروط الاستخدام.",
+  "Âge minimum pour s'inscrire": "السن الأدنى للتسجيل",
+  "De 16 à 21 ans. Le relever demande à chacun de confirmer son âge à sa prochaine visite.": "من 16 إلى 21 سنة. رفعه يطلب من الجميع تأكيد سنّهم في زيارتهم التالية.",
+  "ans": { zero: "سنة", one: "سنة", two: "سنتان", few: "سنوات", many: "سنة", other: "سنة" },
 });

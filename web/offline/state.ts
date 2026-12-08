@@ -115,7 +115,7 @@ export function stateFor(db: Store, user: UserRow) {
       favorites: mine.filter((m) => m.favorite).map((m) => m.campaignId), joinedCampaigns: mine.filter((m) => m.joined).map((m) => m.campaignId), ...(balanceOf.get(user.id) ?? {}),
       ...(isClipper ? { socialAccounts: socialOf(db, user.id) } : {}),
     },
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
     users: isAdmin ? adminUsers : userRows.map((u) => ({
       ...(u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && u.id === user.id ? { socialAccounts: socialOf(db, u.id) } : {}),
@@ -181,7 +181,7 @@ export function publicState(db: Store) {
     .sort((a, b) => Number(b.top) - Number(a.top))
     .slice(0, 12);
   return {
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge },
     campaigns: campaigns.map((c) => ({ id: c.id, title: c.title, brand: c.brand, category: c.category, rate: c.rate, budget: c.budget, spent: c.spent, minPayout: c.minPayout, maxPayout: c.maxPayout, emoji: c.emoji, gradient: c.gradient, image: c.image, top: c.top, platforms: c.platforms, createdAt: day(c.createdAt) })),
     // Hors ligne, les trois connexions sont proposées (simulées, voir POST /api/auth/oauth/demo).
     oauth: [...OAUTH_PROVIDERS],
