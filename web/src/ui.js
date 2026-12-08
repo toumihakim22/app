@@ -120,8 +120,9 @@ const code = (s) => `<span class="font-mono text-[0.92em] tracking-wide" dir="lt
 // Nom, titre ou marque saisi par un utilisateur, au milieu d'un texte de l'interface : isolé (<bdi>), son sens vient de
 // son contenu. Sans cela, en arabe, « Promo Ramadan ! » s'affiche « ! Promo Ramadan » (et un titre arabe se retourne
 // de même dans l'interface française). HTML seulement : dans un attribut (aria-label, title, value) ou un <option>,
-// garder esc().
-const bidi = (s) => `<bdi>${esc(s)}</bdi>`;
+// garder esc(). Le nom d'un compte supprimé (« Compte supprimé », DELETED_NAME) s'affiche dans la langue choisie (shownName).
+const shownName = (s) => (s === DELETED_NAME ? t("Compte supprimé") : s);
+const bidi = (s) => `<bdi>${esc(shownName(s))}</bdi>`;
 const groupAccount = (s) => esc(String(s || "").replace(/\s+/g, "")).replace(/(.{4})(?=.)/g, `$1${NB}`);
 
 // ---------- Icônes : grille 24, trait 1,75, taille donnée par cls ou par le parent ([&_svg]:size-*) ----------
@@ -502,7 +503,7 @@ function avatar(u, size = "md") {
   const cls = AVATAR_SIZE[size] || size;
   if (u && u.avatar) return `<img src="${esc(u.avatar)}" alt="" loading="lazy" decoding="async" class="inline-block ${cls} shrink-0 select-none rounded-full bg-muted object-cover" aria-hidden="true"/>`;
   const tone = u.role === "admin" ? "bg-avatar-1" : AVATARS[[...String(u.id)].reduce((h, ch) => h + ch.charCodeAt(0), 0) % AVATARS.length];
-  return `<span class="inline-grid ${cls} shrink-0 select-none place-items-center rounded-full font-semibold text-on-brand ${tone}" aria-hidden="true">${esc(initials(u.name))}</span>`;
+  return `<span class="inline-grid ${cls} shrink-0 select-none place-items-center rounded-full font-semibold text-on-brand ${tone}" aria-hidden="true">${esc(initials(shownName(u.name)))}</span>`;
 }
 
 // Badge de vérification (agence vérifiée par l'équipe ClipBoost) : sceau bleu et coche blanche, à côté du nom.
@@ -625,6 +626,90 @@ function accountCard(u) {
       ${pwd}
     </form>
     <button type="button" data-action="logout" class="${btn("dangerSoft", "md", "mt-3 w-full")}">${icon("logout", "size-5 rtl:-scale-x-100")}${t("Se déconnecter")}</button>`);
+}
+
+// ---------- Suppression du compte (Paramètres du clipper et de l'agence ; Utilisateurs et fiche d'un compte pour l'équipe) ----------
+// Le titulaire la demande (POST /api/me/deletion : mot de passe actuel exigé si le compte en a un) et peut l'annuler
+// (DELETE) tant que l'équipe ne l'a pas faite ; l'équipe supprime le compte (POST /api/admin/users/<id>/delete) quand plus
+// rien ne lui est dû ni n'est en cours. Ce qui l'en empêche encore arrive avec l'état (deletionBlockers : sur me pour le
+// titulaire, sur chaque compte concerné pour l'équipe ; lib/server/services/deletion.ts). Supprimer, c'est anonymiser :
+// le nom devient « Compte supprimé » (DELETED_NAME, traduit par shownName), les données personnelles sont effacées et la
+// connexion devient impossible ; opérations, factures et reçus restent. La version autonome n'a pas de serveur : rien de
+// tout cela n'y est proposé (deletionOn).
+const DELETED_NAME = "Compte supprimé";
+const deletionOn = () => !window.__CLIPBOOST_OFFLINE__;
+// Ce qui empêche encore la suppression (code du serveur), en une phrase : montants en DA, dates.
+function deletionBlockerText(b) {
+  switch (b.code) {
+    case "solde": return t("Solde retirable : {amount}", { amount: da(b.amount) });
+    case "retention": return t("Gains en rétention : {amount}, retirables le {date}", { amount: da(b.amount), date: date(b.until) });
+    case "retrait": return t("Retrait en cours de traitement : {amount}", { amount: da(b.amount) });
+    case "clips": return t("Clips en attente de validation : {n}", { n: fmt(b.count) });
+    case "recours": return t("Contestations en attente : {n}", { n: fmt(b.count) });
+    case "gains": return t("Clips qui peuvent encore rapporter : {n}, jusqu'au {date}", { n: fmt(b.count), date: date(b.until) });
+    case "credit": return t("Crédit restant : {amount}", { amount: da(b.amount) });
+    case "recharge": return t("Recharge en attente de confirmation : {amount}", { amount: da(b.amount) });
+    case "campagnes": return t("Campagnes pas encore terminées : {n}", { n: fmt(b.count) });
+    default: return esc(b.code || "");
+  }
+}
+const DELETION_BLOCKER_ICON = { solde: "wallet", retention: "clock", retrait: "arrowUpRight", clips: "film", recours: "flag", gains: "trend", credit: "wallet", recharge: "bank", campagnes: "target" };
+const deletionBlockerList = (list, cls = "text-sm") => `<ul class="grid gap-2">${list.map((b) =>
+  `<li class="flex items-start gap-2.5 ${cls} text-fg">${icon(DELETION_BLOCKER_ICON[b.code] || "info", `mt-0.5 size-4 shrink-0 text-fg-subtle ${b.code === "retrait" || b.code === "gains" ? "rtl:-scale-x-100" : ""}`)}<span class="min-w-0">${deletionBlockerText(b)}</span></li>`).join("")}</ul>`;
+
+// Carte « Supprimer mon compte » (Paramètres) : ce qui est effacé, ce qui reste et quand, puis la demande (modale
+// delete-account). Une fois demandée : sa date, ce qui empêche encore la suppression (et quoi faire), l'annulation.
+function deletionCard(u) {
+  if (!deletionOn() || u.role === "admin") return "";
+  const clipper = u.role === "clipper";
+  if (!u.deletionRequestedAt) {
+    const item = (ic, title, text) => `<li class="flex items-start gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-tile bg-muted text-fg-muted">${icon(ic, "size-4")}</span>
+      <div class="min-w-0"><p class="text-sm font-medium text-fg">${title}</p><p class="mt-0.5 text-small text-fg-muted">${text}</p></div></li>`;
+    return card(`${cardHeader(t("Supprimer mon compte"), t("Vos données personnelles sont effacées et vous ne pouvez plus vous connecter."))}
+      <ul class="mt-4 grid gap-3.5">
+        ${item("trash", t("Effacé"), clipper
+          ? t("Votre nom, votre email, votre mot de passe, votre photo, votre présentation, votre moyen de retrait, vos comptes sociaux et vos connexions Google, Apple ou Discord.")
+          : t("Votre nom, votre email, votre mot de passe, votre logo, votre couverture, votre présentation, votre contact et vos connexions Google, Apple ou Discord."))}
+        ${item("fileText", t("Gardé pour la comptabilité"), t("Vos opérations, sous le nom « Compte supprimé », et vos factures et reçus, avec le nom et l'email indiqués à leur émission."))}
+        ${item("clock", t("Quand"), clipper
+          ? t("Quand plus rien ne vous est dû : retirez d'abord votre solde, en entier même sous le minimum de retrait. Vous pouvez annuler la demande jusque-là.")
+          : t("Quand vos campagnes sont terminées et votre crédit restant rendu par l'équipe {brand}. Vous pouvez annuler la demande jusque-là."))}
+      </ul>
+      <button type="button" data-action="deletion-open" class="${btn("dangerSoft", "md", "mt-5 w-full")}">${icon("trash")}${t("Demander la suppression")}</button>`);
+  }
+  const blockers = u.deletionBlockers || [], solde = clipper && blockers.some((b) => b.code === "solde");
+  const status = blockers.length
+    ? `<p class="mt-4 text-sm font-medium text-fg">${t("Avant la suppression :")}</p>
+      <div class="mt-2">${deletionBlockerList(blockers)}</div>
+      <p class="mt-3 text-small text-fg-muted">${clipper
+        ? t("Retirez votre solde depuis le Portefeuille : en entier, même sous le minimum de retrait. Le reste se débloque seul, avec le temps et les décisions de l'équipe {brand}.")
+        : t("L'équipe {brand} termine vos campagnes en cours et vous rend votre crédit restant, puis supprime votre compte. Vous pouvez annuler vous-même une campagne en attente de vérification.")}</p>
+      ${solde ? `<button type="button" data-action="withdraw" class="${btn("primary", "md", "mt-4 w-full")}">${icon("wallet")}${t("Retirer mon solde")}</button>` : ""}`
+    : `<div class="mt-4">${alertBox("success", t("Plus rien n'est dû ni en cours : l'équipe {brand} va supprimer votre compte."))}</div>`;
+  return card(`${cardHeader(t("Suppression demandée"), t("Demandée le {date}. L'équipe {brand} supprimera votre compte quand plus rien ne vous sera dû.", { date: date(u.deletionRequestedAt) }), badge(t("En attente"), "warning", { dot: true }))}
+    ${status}
+    <button type="button" data-action="deletion-cancel" class="${btn("secondary", "md", `${solde ? "mt-2" : "mt-5"} w-full`)}">${t("Annuler la demande")}</button>`);
+}
+
+// Demande de suppression (Paramètres) : mot de passe actuel si le compte en a un (une session restée ouverte ne suffit
+// pas), puis une case à cocher ; formulaire « deletion » (handleDeletionSubmit).
+function deletionModal() {
+  const u = me(), hasPwd = u.hasPassword !== false;
+  return modalShell({
+    title: t("Supprimer votre compte ?"), description: `<span dir="ltr">${esc(u.email)}</span>`, form: "deletion",
+    body: `${alertBox("warning", t("Une fois supprimé par l'équipe {brand}, votre compte ne pourra pas être récupéré. D'ici là, vous pouvez continuer à l'utiliser et annuler la demande dans Paramètres."))}
+      ${hasPwd ? `<div class="mt-5">${field(t("Mot de passe"), `<input name="password" type="password" autocomplete="current-password" autofocus class="${inputCls}"/>`, t("Pour confirmer qu'il s'agit bien de vous."))}</div>` : ""}
+      <div class="mt-4 grid gap-1.5" data-field><label class="${CHOICE_DANGER}"><input type="checkbox" name="confirm" class="${CHECKBOX} mt-0.5"${hasPwd ? "" : " autofocus"}/><span class="text-sm font-medium text-fg">${t("Je demande la suppression définitive de mon compte et de mes données personnelles.")}</span></label></div>`,
+    footer: `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Annuler")}</button><button type="submit" class="${btn("danger")}">${t("Demander la suppression")}</button>`,
+  });
+}
+// Formulaire « deletion » : mot de passe (compte qui en a un) et case cochée, contrôlés ici puis par le serveur.
+function handleDeletionSubmit(data) {
+  const u = me(), hasPwd = u.hasPassword !== false, formEl = root.querySelector('form[data-form="deletion"]');
+  if (hasPwd && !data.password) return markInvalid(formEl, "password", t("Saisissez votre mot de passe."));
+  if (data.confirm !== "on") return markInvalid(formEl, "confirm", t("Cochez la case pour confirmer la demande."));
+  return act("POST", "/api/me/deletion", { confirm: true, ...(hasPwd ? { password: data.password } : {}) },
+    t("Demande de suppression enregistrée"), () => { state.modal = null; });
 }
 
 // ---------- Bandeau du site, bascule de thème ----------

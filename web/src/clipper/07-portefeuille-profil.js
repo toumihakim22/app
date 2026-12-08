@@ -107,7 +107,7 @@ function cProfil() {
     </div>`;
 }
 
-// Paramètres : préférences (langue, thème), moyen de retrait, règles de paiement, compte et connexion.
+// Paramètres : préférences (langue, thème), moyen de retrait, règles de paiement, compte et connexion, suppression du compte.
 function cParametres() {
   const u = me(), s = db.settings, current = u.payoutMethod || PAYOUT_METHODS[0];
   // Retrait en cours : il garde le compte enregistré avec sa demande (le serveur ne le change pas).
@@ -146,7 +146,7 @@ function cParametres() {
   return `${pageHeader(t("Paramètres"), t("Langue, thème, moyen de retrait et sécurité de votre compte."))}
     <div class="mt-6 grid items-start gap-4 lg:gap-5 xl:grid-cols-2">
       <div class="grid content-start gap-4 lg:gap-5">${prefs}${payout}</div>
-      <div class="grid content-start gap-4 lg:gap-5">${accountCard(u)}${howPaid}</div>
+      <div class="grid content-start gap-4 lg:gap-5">${accountCard(u)}${howPaid}${deletionCard(u)}</div>
     </div>`;
 }
 

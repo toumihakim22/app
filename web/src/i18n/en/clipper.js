@@ -576,4 +576,9 @@ Object.assign(I18N.en, {
   "La démonstration en vidéo, sur le site de la plateforme.": "The video walkthrough, on the platform's website.",
   "Leçon suivante": "Next lesson",
   "Autres leçons": "Other lessons",
+
+  // ---------- Retrait de clôture (suppression du compte demandée) ----------
+  "Suppression demandée : votre solde se retire en entier, même sous le minimum.": "Deletion requested: your balance can be withdrawn in full, even below the minimum.",
+  "Suppression de votre compte demandée : retirez tout votre solde ({amount}), même sous le minimum de retrait.": "Account deletion requested: withdraw your whole balance ({amount}), even below the minimum withdrawal.",
+  "Sous le retrait minimum, retirez tout votre solde disponible ({amount}) avant la suppression de votre compte.": "Below the minimum withdrawal, withdraw your whole available balance ({amount}) before your account is deleted.",
 });

@@ -753,6 +753,9 @@ function shellAction(action, el) {
     }
     case "close-modal": dismissModal(); break;
     case "logout": state.menuOpen = false; state.notifOpen = false; state.drawer = false; logout(); return true;
+    // Suppression du compte (Paramètres du clipper et de l'agence, ui.js) : demande (modale) ou annulation.
+    case "deletion-open": state.modal = { type: "delete-account" }; break;
+    case "deletion-cancel": act("DELETE", "/api/me/deletion", null, t("Demande de suppression annulée")); return true;
     case "toast": toast(el.dataset.msg); return true;
     case "toggle-pwd": state.auth.showPwd = !state.auth.showPwd; break;
     case "signup-back": state.auth.step = "form"; state.auth.error = ""; break;
@@ -902,6 +905,7 @@ root.addEventListener("submit", (e) => {
   if (pageDrafts[form] && pageFormOf(e.target)) pageDrafts[form].sentWith = db;
   if (state.route.area === "auth" || ["login", "signup", "verify", "forgot", "reset", "consent"].includes(form)) return handleAuthSubmit(form, data);
   if (form === "password") return handlePasswordSubmit(data);
+  if (form === "deletion") return handleDeletionSubmit(data);
   if (form.startsWith("adm-")) return handleAdminSubmit(form, data);
   if (form.startsWith("ag-")) return handleAgencySubmit(form, data);
   handleClipperSubmit(form, data);

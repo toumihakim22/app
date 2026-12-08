@@ -2,7 +2,7 @@
 // dans un objet JSON enregistré dans le localStorage du navigateur. Sans table media : une image
 // (photo de profil, couverture, photo de campagne) est gardée en data URL dans sa propre colonne.
 import type * as schema from "../../lib/server/db/schema";
-import { documentKindOf, numberDocuments } from "../../lib/server/documents";
+import { documentCustomer, documentKindOf, numberDocuments } from "../../lib/server/documents";
 import { STARTER_LESSONS } from "../../lib/server/academy-lessons";
 import { ledgerOpening, type LedgerMove } from "../../lib/server/ledger";
 import { OWNERSHIP_LEGACY_NOTE, referralCode, RISK_DUPLICATE, socialCode, videoKeyOf } from "../../lib/server/rules";
@@ -11,7 +11,7 @@ import { seed } from "./seed";
 
 // Les dates sont stockées en millisecondes (JSON) au lieu d'objets Date.
 type Row<T, K extends keyof T> = Omit<T, K> & { [P in K]: null extends T[P] ? number | null : number };
-export type UserRow = Row<typeof schema.users.$inferSelect, "createdAt">;
+export type UserRow = Row<typeof schema.users.$inferSelect, "createdAt" | "deletionRequestedAt" | "anonymizedAt">;
 export type CodeRow = Row<typeof schema.emailCodes.$inferSelect, "createdAt" | "expiresAt">;
 export type CampaignRow = Row<typeof schema.campaigns.$inferSelect, "createdAt" | "updatedAt" | "startedAt">;
 export type MemberRow = Row<typeof schema.campaignMembers.$inferSelect, "createdAt">;
@@ -115,7 +115,7 @@ function upgrade(s: Store): Store {
   if (!s.documents) {
     const done = s.transactions.filter((t) => t.status === "Validé" && documentKindOf(t.type));
     const numbers = numberDocuments(done.map((t) => ({ kind: documentKindOf(t.type)!, at: t.createdAt })));
-    s.documents = done.map((t, i) => ({ id: newId(), number: numbers[i], kind: documentKindOf(t.type)!, transactionId: t.id, userId: t.userId, amount: Math.abs(t.amount), createdAt: t.createdAt }));
+    s.documents = done.map((t, i) => ({ id: newId(), number: numbers[i], kind: documentKindOf(t.type)!, transactionId: t.id, userId: t.userId, amount: Math.abs(t.amount), createdAt: t.createdAt } as DocumentRow));
   }
   for (const u of s.users) {
     u.avatar ??= null;
@@ -126,6 +126,15 @@ function upgrade(s: Store): Store {
     u.referredBy ??= null;
     // Clippers inscrits avant le parrainage : un code tiré au hasard (le serveur le tire de l'identifiant, migration 0010).
     u.referralCode ??= u.role === "clipper" ? newReferralCode(s) : null;
+    // Base d'avant la suppression des comptes (comme la migration 0027) : aucune demande, aucun compte supprimé.
+    u.deletionRequestedAt ??= null;
+    u.anonymizedAt ??= null;
+  }
+  // Base d'avant le client figé sur les factures et les reçus (comme la migration 0027) : le compte tel qu'il est.
+  for (const d of s.documents) {
+    if (d.customer) continue;
+    const owner = s.users.find((u) => u.id === d.userId);
+    d.customer = owner ? documentCustomer(owner) : { name: "", email: "", contact: null };
   }
   for (const c of s.campaigns) {
     c.image ??= null;
@@ -318,7 +327,7 @@ export function logActivity(db: Store, icon: string, text: string) {
 export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" | "passwordHash" | "name"> & Partial<UserRow>) {
   const row: UserRow = {
     contact: null, country: "Algérie", status: "Actif", level: "Nouveau", credit: 0, payoutMethod: null, payoutAccount: null, handles: {}, bio: "",
-    avatar: null, cover: null, verification: "none", verificationNote: null, locale: "fr", referredBy: null, createdAt: Date.now(), ...v,
+    avatar: null, cover: null, verification: "none", verificationNote: null, locale: "fr", referredBy: null, deletionRequestedAt: null, anonymizedAt: null, createdAt: Date.now(), ...v,
     referralCode: v.referralCode ?? (v.role === "clipper" ? newReferralCode(db) : null),
   };
   db.users.push(row);

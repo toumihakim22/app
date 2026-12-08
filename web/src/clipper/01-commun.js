@@ -18,6 +18,9 @@ const activeCampaigns = () => db.campaigns.filter((c) => c.status === "Active");
 const totalEarned = (u = me()) => u.earned || 0;
 const pendingAmount = (u = me()) => u.pending || 0;
 const balance = (u = me()) => u.available || 0;
+// Retrait de clôture : la suppression du compte est demandée et le solde retirable est sous le retrait minimum ; il se
+// retire alors en entier (lib/server/deletion.ts, requestWithdrawal), sinon il resterait bloqué.
+const clClosing = (bal = Math.floor(balance())) => !!me().deletionRequestedAt && bal > 0 && bal < db.settings.minWithdraw;
 const dailySeries = () => (state.period === 7 ? db.series.daily.slice(-7) : db.series.daily);
 // Masquage sur les chiffres seuls : « •••• 7890 ».
 const maskAccount = (a) => { const d = String(a || "").replace(/\D/g, ""); return d ? `••••${NB}${d.slice(-4)}` : ""; };
@@ -182,9 +185,10 @@ function clOrganisers() {
 // Carte portefeuille : seule source du solde sur l'Accueil et le Portefeuille. Sur l'Accueil (curve), la courbe des
 // gains cumulés couvre toujours les 30 derniers jours : le sélecteur de période ne règle que la section Statistiques.
 function clWalletCard({ curve = false } = {}) {
-  const bal = balance(), hold = db.settings.holdDays, min = db.settings.minWithdraw;
-  // Sous le minimum, « Retirer » n'est pas l'action principale de l'écran : bouton secondaire et seuil affiché.
-  const canWithdraw = bal >= min, wdVariant = canWithdraw ? "primary" : "secondary";
+  const bal = balance(), hold = db.settings.holdDays, min = db.settings.minWithdraw, closing = clClosing();
+  // Sous le minimum, « Retirer » n'est pas l'action principale de l'écran : bouton secondaire et seuil affiché (sauf
+  // retrait de clôture : tout le solde se retire).
+  const canWithdraw = bal >= min || closing, wdVariant = canWithdraw ? "primary" : "secondary";
   const actions = curve
     ? `<div class="flex flex-col items-start gap-1.5 sm:items-end"><div class="flex items-center gap-2"><button type="button" data-action="withdraw" class="${btn(wdVariant)}">${t("Retirer")}</button><a href="#/clipper/portefeuille" class="${btn("ghost")}">${t("Portefeuille")}</a></div>${canWithdraw ? "" : `<p class="text-xs text-fg-subtle">${t("Disponible dès {amount}", { amount: da(min) })}</p>`}</div>`
     : "";
@@ -197,7 +201,7 @@ function clWalletCard({ curve = false } = {}) {
     return card(`<p class="text-small font-medium text-fg-muted">${t("Solde disponible")}</p>
       <p class="mt-1">${bigMoney(bal, "money")}</p>
       <button type="button" data-action="withdraw" class="${btn(wdVariant, "md", "mt-5 w-full")}">${t("Demander un retrait")}</button>
-      <p class="mt-2 text-center text-xs text-fg-subtle">${canWithdraw ? t("Retrait minimum {amount}", { amount: da(min) }) : t("Disponible dès {amount} de solde", { amount: da(min) })}</p>
+      <p class="mt-2 text-center text-xs text-fg-subtle">${closing ? t("Suppression demandée : votre solde se retire en entier, même sous le minimum.") : canWithdraw ? t("Retrait minimum {amount}", { amount: da(min) }) : t("Disponible dès {amount} de solde", { amount: da(min) })}</p>
       ${facts}`, "p-5");
   }
   const series = db.series.daily;

@@ -564,3 +564,31 @@ Object.assign(I18N.en, {
   "Âge minimum invalide": "Invalid minimum age",
   "Âge minimum : de 16 à 21 ans": "Minimum age: 16 to 21 years",
 });
+
+// Suppression des comptes (lib/server/deletion.ts, services/deletion.ts) : erreurs, notifications, journal d'activité,
+// libellé d'un retrait de clôture, refus de la prime de parrainage. « Compte supprimé » est dans admin.js.
+Object.assign(I18N.en, {
+  "La suppression de votre compte est déjà demandée": "Deletion of your account has already been requested",
+  "Aucune demande de suppression en cours": "No deletion request in progress",
+  "Mot de passe incorrect": "Incorrect password",
+  "Confirmez la demande de suppression": "Confirm the deletion request",
+  "Ce compte ne peut pas encore être supprimé : de l'argent lui est dû ou des opérations sont en cours.": "This account cannot be deleted yet: money is owed to it or operations are pending.",
+  "Un compte de l'équipe ne peut pas être supprimé": "A team account cannot be deleted",
+  "Ce compte a déjà été supprimé": "This account has already been deleted",
+  "Ce compte a été supprimé : il ne peut plus être réactivé": "This account has been deleted: it can no longer be reactivated",
+  "Votre demande de suppression est enregistrée. L'équipe supprimera votre compte quand plus rien ne vous sera dû. Vous pouvez l'annuler dans Paramètres.": "Your deletion request has been saved. The team will delete your account once nothing is owed to you. You can cancel it in Settings.",
+});
+I18N_RX.en.push(
+  [/^Indiquez le motif de la suppression \((\d+) caractères minimum\) : le titulaire ne l'a pas demandée dans l'application$/, "Enter the reason for the deletion ($1 characters minimum): the account holder did not request it in the app"],
+  [/^(.+) a demandé la suppression de son compte\.$/, "$1 requested the deletion of their account."],
+  [/^(.+) demande la suppression de son compte\.$/, "$1 is asking for their account to be deleted."],
+  [/^(.+) a annulé sa demande de suppression\.$/, "$1 cancelled their deletion request."],
+  [/^Un compte clipper a été supprimé par (.+)\.$/, "A clipper account was deleted by $1."],
+  [/^Un compte agence a été supprimé par (.+)\.$/, "An agency account was deleted by $1."],
+  [/^Retrait de clôture instantané vers RIB bancaire$/, "Instant closing withdrawal to bank account (RIB)"],
+  [/^Retrait de clôture vers RIB bancaire$/, "Closing withdrawal to bank account (RIB)"],
+  [/^Retrait de clôture instantané vers (.+)$/, "Instant closing withdrawal to $1"],
+  [/^Retrait de clôture vers (.+)$/, "Closing withdrawal to $1"],
+  [/^Sous le retrait minimum, retirez tout votre solde disponible \(([\d\s]+ DA)\) avant la suppression de votre compte$/, "Below the minimum withdrawal, withdraw your whole available balance ($1) before your account is deleted"],
+  [/^Prime de parrainage non versée : le premier retrait de (.+), filleul de (.+), est un retrait de clôture sous le minimum\.$/, "Referral bonus not paid: the first withdrawal of $1, referred by $2, is a closing withdrawal below the minimum."],
+);

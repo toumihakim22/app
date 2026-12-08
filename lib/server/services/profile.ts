@@ -8,6 +8,7 @@ import { link } from "../links";
 import { storeImage } from "../media";
 import { payoutChangedText } from "../rules";
 import { AUDIT_REASON_MIN } from "../audit";
+import { DELETED_ACCOUNT_LOCKED } from "../deletion";
 
 export type ProfileInput = {
   name?: string; contact?: string; country?: string; bio?: string; handles?: Handles; payoutMethod?: string; payoutAccount?: string;
@@ -69,6 +70,8 @@ export async function setUserStatus(admin: User, id: string, status: "Actif" | "
     const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, id)).for("update");
     if (!u) throw notFound("Utilisateur introuvable");
     if (u.role === "admin") throw badRequest("Un administrateur ne peut pas être suspendu");
+    // Compte supprimé (services/deletion.ts) : il reste suspendu, sans moyen de connexion.
+    if (u.anonymizedAt) throw badRequest(DELETED_ACCOUNT_LOCKED);
     await tx.update(schema.users).set({ status }).where(eq(schema.users.id, id));
     if (status === "Suspendu") await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
     await notify(tx, id, status === "Actif" ? "✅" : "⛔", status === "Actif" ? "Votre compte a été réactivé." : "Votre compte a été suspendu.", link.home(u.role));

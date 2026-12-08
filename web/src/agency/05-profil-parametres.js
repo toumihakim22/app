@@ -117,7 +117,7 @@ function gParametres() {
   return `${pageHeader(t("Paramètres"), t("Langue, thème et sécurité de votre compte."))}
     <div class="mt-6 grid items-start gap-4 lg:gap-5 xl:grid-cols-2">
       <div class="grid content-start gap-4 lg:gap-5">${prefs}${profile}</div>
-      ${accountCard(u)}
+      <div class="grid content-start gap-4 lg:gap-5">${accountCard(u)}${deletionCard(u)}</div>
     </div>`;
 }
 
