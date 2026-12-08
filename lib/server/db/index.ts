@@ -11,6 +11,9 @@ const globalForDb = globalThis as unknown as { clipboostDb?: Promise<Db> };
 async function connect(): Promise<Db> {
   if (process.env.DATABASE_URL) {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+    // Connexion inactive fermée par le serveur (base mise en veille par l'hébergeur, redémarrage, base supprimée) : le pool
+    // l'a déjà retirée et en ouvre une neuve à la requête suivante. Sans ce gestionnaire, l'erreur arrêterait le processus.
+    pool.on("error", (err) => console.warn(`[db] Connexion PostgreSQL inactive fermée par le serveur, remplacée à la requête suivante : ${err.message}`));
     return drizzlePg(pool, { schema });
   }
   if (process.env.NODE_ENV === "production") throw new Error("DATABASE_URL est obligatoire en production");
