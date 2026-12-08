@@ -10,7 +10,7 @@ import { newId } from "../ids";
 import { OAuthError, type OAuthIdentity, type OAuthMode, type OAuthRole } from "../oauth";
 import { hashPassword, verifyPassword } from "../password";
 import { rateLimit } from "../rate-limit";
-import { EMAIL_SOURCE, captureError } from "../monitoring";
+import { EMAIL_SOURCE, afterResponse, captureError } from "../monitoring";
 import { mailboxKey, strongEnough, WEAK_NEW_PASSWORD, WEAK_PASSWORD } from "../rules";
 import { getSettings } from "../settings";
 import { referralFields } from "./referrals";
@@ -57,23 +57,31 @@ export const CODE_EMAIL: Record<Locale, { signup: string; reset: string; text: (
   },
 };
 
-async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr") {
+/**
+ * Code enregistré puis envoyé par email. Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un
+ * nouveau ») et l'échec est suivi (GET /api/health), sans l'adresse ni le contenu de l'email. Inscription : l'erreur
+ * remonte (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. Mot de passe oublié (`discreet`) : l'email
+ * part après la réponse et un échec ne remonte pas, pour que ni la réponse ni sa durée ne révèlent qu'un compte existe
+ * (constat M6 de l'audit : un 503 n'arrivait qu'aux adresses inscrites) ; la page dit « Si un compte existe… ».
+ */
+async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr", { discreet = false } = {}) {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const values = { email, purpose, codeHash: hashCode(email, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
   const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
   const texts = CODE_EMAIL[locale] ?? CODE_EMAIL.fr;
-  try {
-    await sendEmail(email, texts[purpose], texts.text(code, CODE_MINUTES), { idempotencyKey: `code-${randomUUID()}` });
-  } catch (err) {
-    // Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un nouveau »), et l'erreur remonte
-    // (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. L'échec est suivi (GET /api/health), sans
-    // l'adresse ni le contenu de l'email.
-    await captureError(EMAIL_SOURCE, err instanceof EmailError ? new Error(err.detail) : err);
-    await db.delete(schema.emailCodes).where(where);
-    throw err;
-  }
+  const send = async () => {
+    try {
+      await sendEmail(email, texts[purpose], texts.text(code, CODE_MINUTES), { idempotencyKey: `code-${randomUUID()}` });
+    } catch (err) {
+      await captureError(EMAIL_SOURCE, err instanceof EmailError ? new Error(err.detail) : err);
+      await db.delete(schema.emailCodes).where(where);
+      if (!discreet) throw err;
+    }
+  };
+  if (discreet) await afterResponse(send);
+  else await send();
   // En développement uniquement, le code est renvoyé à l'interface pour pouvoir tester sans boîte mail.
   return process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY ? code : undefined;
 }
@@ -187,11 +195,12 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
 /** locale : langue de l'interface (email du code) ; à défaut, la langue mémorisée sur le compte. */
 export async function requestPasswordReset(emailInput: string, locale?: Locale) {
   const email = normalizeEmail(emailInput);
-  // Réponse identique que le compte existe ou non : les limites des codes de la boîte mail sont comptées avant de le savoir.
+  // Réponse identique que le compte existe ou non : les limites des codes de la boîte mail sont comptées avant de le
+  // savoir, et l'email part après la réponse sans que son échec la change (issueCode, discreet).
   await limitCodes(email);
   const [user] = await (await getDb()).select({ locale: schema.users.locale }).from(schema.users).where(eq(schema.users.email, email));
   if (!user) return { devCode: undefined };
-  return { devCode: await issueCode(email, "reset", null, locale ?? user.locale) };
+  return { devCode: await issueCode(email, "reset", null, locale ?? user.locale, { discreet: true }) };
 }
 
 export async function resetPassword(emailInput: string, code: string, password: string) {

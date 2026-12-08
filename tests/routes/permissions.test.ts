@@ -10,6 +10,10 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "../../lib/server/db";
+import { rateLimitKey } from "../../lib/server/rate-limit";
+import { mailboxKey } from "../../lib/server/rules";
 import { admin, fails, liveCampaign, ok, PASSWORD, signup, state, submitClip, verifiedClipper } from "./actors";
 import { client, ROOT, setEnv, statusOf, withTestDb, type ApiResult, type Client } from "./harness";
 
@@ -223,6 +227,29 @@ test("images : la preuve d'un recours est réservée au clipper et à l'équipe,
   const r = await client({ ip: "203.0.113.92" })("GET", avatar);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable");
+});
+
+test("mot de passe changé ou réinitialisé : les sessions des autres appareils sont fermées", async () => {
+  const laptop = await signup("clipper"), next = "Nouveau2026pass";
+  let n = 0;
+  const device = () => client({ ip: `203.0.113.${++n}` });
+  const signedIn = async (c: Client) => ((await c("GET", "/api/state")).data.me?.id ?? null) as string | null;
+  const phone = device();
+  ok(await phone("POST", "/api/auth/login", { email: laptop.email, password: PASSWORD }), "connexion du téléphone");
+  assert.deepEqual([await signedIn(laptop), await signedIn(phone)], [laptop.id, laptop.id]);
+  // Changé depuis l'ordinateur : le téléphone est déconnecté, l'ordinateur reste connecté.
+  ok(await laptop("POST", "/api/auth/password", { current: PASSWORD, next }), "mot de passe changé");
+  assert.deepEqual([await signedIn(laptop), await signedIn(phone)], [laptop.id, null]);
+  fails(await phone("PATCH", "/api/me", { name: "Autre nom" }), 401, "Veuillez vous connecter");
+  // Oublié puis réinitialisé depuis un nouvel appareil : toutes les autres sessions sont fermées, ordinateur compris.
+  ok(await phone("POST", "/api/auth/login", { email: laptop.email, password: next }), "téléphone reconnecté");
+  const fresh = device();
+  await (await getDb()).delete(schema.rateLimits).where(eq(schema.rateLimits.key, rateLimitKey("codeResend", mailboxKey(laptop.email))));
+  const { devCode } = ok(await fresh("POST", "/api/auth/forgot", { email: laptop.email }), "code demandé").data;
+  ok(await fresh("POST", "/api/auth/reset", { email: laptop.email, code: devCode, password: PASSWORD }), "mot de passe réinitialisé");
+  assert.deepEqual([await signedIn(laptop), await signedIn(phone), await signedIn(fresh)], [null, null, laptop.id]);
+  // L'ancien mot de passe ne sert plus.
+  fails(await device()("POST", "/api/auth/login", { email: laptop.email, password: next }), 400, "Email ou mot de passe incorrect");
 });
 
 test("compte suspendu : sessions fermées, plus aucune action ni connexion ; état public seulement", async () => {

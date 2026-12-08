@@ -61,7 +61,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  * Tâche lancée après la réponse (after de Next.js, qui garde la fonction en vie jusqu'à sa fin). Hors d'une requête
  * (script, tests, tâche lancée par la crontab, onRequestError), elle est faite tout de suite.
  */
-async function afterResponse(task: () => Promise<void>) {
+export async function afterResponse(task: () => Promise<void>) {
   try {
     after(task);
   } catch {
