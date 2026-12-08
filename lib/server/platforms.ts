@@ -14,7 +14,9 @@ import { videoIdOf, type VideoFacts } from "./rules";
 import { simulationAllowed } from "./simulation";
 
 const TIMEOUT_MS = 10_000;
-const GRAPH = "https://graph.facebook.com/v21.0";
+// Version de la Graph API de Meta : v24.0, disponible jusqu'au 18 février 2028 (calendrier des versions de Meta). Passé ce
+// délai, Meta répond avec la plus ancienne version encore disponible : la monter avant, après lecture de ses changements.
+const GRAPH = "https://graph.facebook.com/v24.0";
 
 const env = (key: string) => process.env[key]?.trim() ?? "";
 

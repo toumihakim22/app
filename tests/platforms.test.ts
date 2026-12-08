@@ -75,8 +75,8 @@ test("YouTube, Instagram, Facebook : bio lue, compte introuvable, erreur de l'AP
   const calls = mockFetch((url) => {
     if (url.includes("googleapis.com")) return url.includes("forHandle=%40inconnu") ? [200, { items: [] }] : url.includes("quota") ? [403, { error: { code: 403, message: "quotaExceeded" } }] : [200, { items: [{ id: "UCyacine0000000000000001", snippet: { description: "Clips foot · CB-7F3K" } }] }];
     if (url.includes("business_discovery")) return decodeURIComponent(url).includes("username(perso)") ? [400, { error: { code: 110, error_subcode: 2207013, message: "Cannot find User" } }] : [200, { business_discovery: { biography: "Mode à Oran cb-7f3k" } }];
-    if (url.includes("graph.facebook.com/v21.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
-    if (url.includes("graph.facebook.com/v21.0/panne")) return [500, { error: { code: 1, message: "An unknown error occurred" } }];
+    if (url.includes("graph.facebook.com/v24.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
+    if (url.includes("graph.facebook.com/v24.0/panne")) return [500, { error: { code: 1, message: "An unknown error occurred" } }];
     return [200, { id: "100012345678901", about: "Sketchs", description: "Code : CB-7F3K" }];
   });
   // Lue, avec l'identifiant stable de la chaîne YouTube ou de la page Facebook (auteur des vidéos des clips).
@@ -85,10 +85,10 @@ test("YouTube, Instagram, Facebook : bio lue, compte introuvable, erreur de l'AP
   assert.deepEqual(await fetchProfileBio("YouTube", "inconnu"), { status: "not_found" });
   await assert.rejects(fetchProfileBio("YouTube", "quota"), (e) => e instanceof PlatformError && /YouTube : 403 quotaExceeded/.test(e.message));
   assert.deepEqual(await fetchProfileBio("Instagram", "amira.style"), { status: "found", bio: "Mode à Oran cb-7f3k" });
-  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/test-instagram_business_id\?fields=business_discovery\.username\(amira\.style\)\{biography\}&access_token=test-instagram_access_token$/);
+  assert.match(decodeURIComponent(calls.at(-1)!), /v24\.0\/test-instagram_business_id\?fields=business_discovery\.username\(amira\.style\)\{biography\}&access_token=test-instagram_access_token$/);
   assert.deepEqual(await fetchProfileBio("Instagram", "perso"), { status: "not_found" });
   assert.deepEqual(await fetchProfileBio("Facebook", "dzsketchs"), { status: "found", bio: "Sketchs\nCode : CB-7F3K", externalId: "100012345678901" });
-  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/dzsketchs\?fields=id,about,description&access_token=test-facebook_access_token$/);
+  assert.match(decodeURIComponent(calls.at(-1)!), /v24\.0\/dzsketchs\?fields=id,about,description&access_token=test-facebook_access_token$/);
   assert.deepEqual(await fetchProfileBio("Facebook", "inconnue"), { status: "not_found" });
   await assert.rejects(fetchProfileBio("Facebook", "panne"), PlatformError);
 });
@@ -174,8 +174,8 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
       { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", like_count: 512 },
       { permalink: "https://www.instagram.com/reel/D9vues_OK/", like_count: 77, view_count: 8100 },
     ] } } }];
-    if (url.includes("/v21.0/1234567890123")) return [200, { views: 22000, likes: { data: [], summary: { total_count: 640 } }, id: "1234567890123" }];
-    if (url.includes("/v21.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
+    if (url.includes("/v24.0/1234567890123")) return [200, { views: 22000, likes: { data: [], summary: { total_count: 640 } }, id: "1234567890123" }];
+    if (url.includes("/v24.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
     return [500, { error: { message: "inattendu" } }];
   });
   assert.deepEqual(await fetchClipStats("YouTube", yt), { status: "found", views: 48200, likes: 2110 });
@@ -235,11 +235,11 @@ test("propriété de la vidéo d'un clip : auteur et date lus par l'API, compar�
         { permalink: "https://www.instagram.com/p/AUTRE123/", timestamp: "2026-03-01T10:00:00+0000" },
         { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", timestamp: "2026-03-12T17:30:00+0000" },
       ] } } }];
-    if (url.includes("/v21.0/1234567890123")) return [200, { from: { name: "DZ Sketchs", id: "100012345678901" }, created_time: "2026-03-12T17:30:00+0000", id: "1234567890123" }];
-    if (url.includes("/v21.0/2222222222222")) return [200, { from: { name: "Autre page", id: "100099999999999" }, created_time: "2026-03-12T17:30:00+0000", id: "2222222222222" }];
-    if (url.includes("/v21.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
-    if (url.includes("/v21.0/dzsketchs")) return [200, { id: "100012345678901" }];
-    if (url.includes("/v21.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
+    if (url.includes("/v24.0/1234567890123")) return [200, { from: { name: "DZ Sketchs", id: "100012345678901" }, created_time: "2026-03-12T17:30:00+0000", id: "1234567890123" }];
+    if (url.includes("/v24.0/2222222222222")) return [200, { from: { name: "Autre page", id: "100099999999999" }, created_time: "2026-03-12T17:30:00+0000", id: "2222222222222" }];
+    if (url.includes("/v24.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
+    if (url.includes("/v24.0/dzsketchs")) return [200, { id: "100012345678901" }];
+    if (url.includes("/v24.0/inconnue")) return [404, { error: { code: 803, message: "Some of the aliases you requested do not exist" } }];
     return [500, { error: { message: "inattendu" } }];
   });
   const at = Date.parse("2026-03-12T17:30:00Z");
@@ -257,7 +257,7 @@ test("propriété de la vidéo d'un clip : auteur et date lus par l'API, compar�
   assert.deepEqual(await fetchVideoInfo("Instagram", ig, { handle: "perso", externalId: null }), { status: "not_found" });
   // Facebook : page de la vidéo comparée à celle du compte vérifié.
   assert.deepEqual(await fetchVideoInfo("Facebook", fb, page), { status: "found", owner: true, publishedAt: at });
-  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/1234567890123\?fields=from,created_time&access_token=test-facebook_access_token$/);
+  assert.match(decodeURIComponent(calls.at(-1)!), /v24\.0\/1234567890123\?fields=from,created_time&access_token=test-facebook_access_token$/);
   assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=2222222222222", page), { status: "found", owner: false, publishedAt: at });
   assert.deepEqual(await fetchVideoInfo("Facebook", fb, { handle: "dzsketchs", externalId: null }), { status: "found", owner: null, publishedAt: at });
   assert.deepEqual(await fetchVideoInfo("Facebook", "https://www.facebook.com/watch?v=1111111111111", page), { status: "not_found" });
@@ -273,7 +273,7 @@ test("propriété de la vidéo d'un clip : auteur et date lus par l'API, compar�
   assert.match(calls.at(-1)!, /youtube\/v3\/channels\?part=id&forHandle=%40yacineclips&key=test-youtube_api_key$/);
   assert.equal(await fetchAccountId("YouTube", "inconnu"), null);
   assert.equal(await fetchAccountId("Facebook", "dzsketchs"), "100012345678901");
-  assert.match(decodeURIComponent(calls.at(-1)!), /v21\.0\/dzsketchs\?fields=id&access_token=test-facebook_access_token$/);
+  assert.match(decodeURIComponent(calls.at(-1)!), /v24\.0\/dzsketchs\?fields=id&access_token=test-facebook_access_token$/);
   assert.equal(await fetchAccountId("Facebook", "inconnue"), null);
   const n = calls.length;
   assert.equal(await fetchAccountId("TikTok", "yacine.clips"), null);
