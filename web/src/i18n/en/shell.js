@@ -144,6 +144,7 @@ Object.assign(I18N.en, {
   "J'ai déjà un compte": "I already have an account",
   "Vérifiez votre email": "Check your email",
   "Nous avons envoyé un code à 6 chiffres à {email}. Pensez à vérifier vos spams : le code expire dans 10 minutes.": "We sent a 6-digit code to {email}. Remember to check your spam folder: the code expires in 10 minutes.",
+  "Si cette adresse a déjà un compte, vous recevrez à la place un email pour vous connecter.": "If this address already has an account, you will receive an email to log in instead.",
   "Code de vérification": "Verification code",
   "Valider et créer mon compte": "Verify and create my account",
   "Modifier l'email": "Change email",

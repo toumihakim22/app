@@ -482,7 +482,7 @@ function viewInscription() {
   }
   if (a.step === "code") {
     return authLayout(`
-      ${authHead(t("Vérifiez votre email"), t("Nous avons envoyé un code à 6 chiffres à {email}. Pensez à vérifier vos spams\u00a0: le code expire dans 10 minutes.", { email: `<span class="font-medium text-fg" dir="ltr">${esc(f.email)}</span>` }), "mail")}
+      ${authHead(t("Vérifiez votre email"), `${t("Nous avons envoyé un code à 6 chiffres à {email}. Pensez à vérifier vos spams\u00a0: le code expire dans 10 minutes.", { email: `<span class="font-medium text-fg" dir="ltr">${esc(f.email)}</span>` })} ${t("Si cette adresse a déjà un compte, vous recevrez à la place un email pour vous connecter.")}`, "mail")}
       ${a.devCode ? `<div class="mt-6">${devCodeNotice(a.devCode)}</div>` : ""}
       <form data-form="verify" class="mt-8 grid gap-4" novalidate>
         ${authError(a.error)}

@@ -38,24 +38,34 @@ const arMinutes = (n: number) => (n === 1 ? "دقيقة واحدة" : n === 2 ? 
 /**
  * Email d'un code dans la langue de l'interface de la personne (constat I4 de l'audit final : les codes partaient en
  * français pour tout le monde). Langue envoyée avec la demande ; pour le mot de passe oublié, à défaut, celle du compte.
+ * exists : email envoyé, à la place du code, quand on s'inscrit avec une adresse qui a déjà un compte (requestSignup).
  */
-export const CODE_EMAIL: Record<Locale, { signup: string; reset: string; text: (code: string, minutes: number) => string }> = {
+export const CODE_EMAIL: Record<Locale, { signup: string; reset: string; text: (code: string, minutes: number) => string; exists: string; existsText: string }> = {
   fr: {
     signup: `Votre code de vérification ${BRAND_NAME}`,
     reset: `Réinitialisation de votre mot de passe ${BRAND_NAME}`,
     text: (code, minutes) => `Votre code : ${code}\n\nIl expire dans ${minutes} minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.`,
+    exists: `Vous avez déjà un compte ${BRAND_NAME}`,
+    existsText: `Quelqu'un a demandé à créer un compte ${BRAND_NAME} avec cette adresse email, mais elle a déjà un compte.\n\nSi c'est vous, connectez-vous avec cette adresse. Mot de passe perdu : choisissez « Mot de passe oublié » sur la page de connexion. Compte créé avec Google, Apple ou Discord : utilisez le même bouton.\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre compte n'a pas changé.`,
   },
   en: {
     signup: `Your ${BRAND_NAME} verification code`,
     reset: `Reset your ${BRAND_NAME} password`,
     text: (code, minutes) => `Your code: ${code}\n\nIt expires in ${minutes} minutes. If you did not make this request, you can ignore this email.`,
+    exists: `You already have a ${BRAND_NAME} account`,
+    existsText: `Someone asked to create a ${BRAND_NAME} account with this email address, but it already has an account.\n\nIf it was you, log in with this address. Lost your password? Choose “Forgot password” on the login page. Account created with Google, Apple or Discord? Use the same button.\n\nIf you did not make this request, you can ignore this email: your account has not changed.`,
   },
   ar: {
     signup: `رمز التحقق الخاص بك على ${BRAND_NAME}`,
     reset: `إعادة تعيين كلمة المرور على ${BRAND_NAME}`,
     text: (code, minutes) => `رمزك: ${code}\n\nتنتهي صلاحيته بعد ${arMinutes(minutes)}. إذا لم تطلب هذا الرمز، فتجاهل هذه الرسالة.`,
+    exists: `لديك حساب بالفعل على ${BRAND_NAME}`,
+    existsText: `طلب أحدهم إنشاء حساب على ${BRAND_NAME} بهذا البريد الإلكتروني، لكنّ هذا البريد مرتبط بحساب موجود بالفعل.\n\nإذا كنت أنت، فسجّل الدخول بهذا البريد. نسيت كلمة المرور؟ اختر «نسيت كلمة المرور» في صفحة تسجيل الدخول. أنشأت حسابك عبر Google أو Apple أو Discord؟ استخدم الزر نفسه.\n\nإذا لم تطلب ذلك، فتجاهل هذه الرسالة: لم يتغيّر شيء في حسابك.`,
   },
 };
+
+/** En développement sans service d'email, le code revient à l'interface pour tester sans boîte mail (issueCode). */
+const codesOnScreen = () => process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY;
 
 /**
  * Code enregistré puis envoyé par email. Email non parti : le code jamais reçu est effacé (« Code expiré, demandez-en un
@@ -63,17 +73,20 @@ export const CODE_EMAIL: Record<Locale, { signup: string; reset: string; text: (
  * remonte (503 « L'email n'a pas pu être envoyé ») au lieu d'un faux succès. Mot de passe oublié (`discreet`) : l'email
  * part après la réponse et un échec ne remonte pas, pour que ni la réponse ni sa durée ne révèlent qu'un compte existe
  * (constat M6 de l'audit : un 503 n'arrivait qu'aux adresses inscrites) ; la page dit « Si un compte existe… ».
+ * Inscription d'une adresse qui a déjà un compte (`taken`) : le code est enregistré comme pour une nouvelle adresse mais
+ * jamais envoyé ; l'email dit à son titulaire qu'il a déjà un compte. Le même travail est fait dans les deux cas.
  */
-async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr", { discreet = false } = {}) {
+async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr", { discreet = false, taken = false } = {}) {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const values = { email, purpose, codeHash: hashCode(email, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
   const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
   const texts = CODE_EMAIL[locale] ?? CODE_EMAIL.fr;
+  const [subject, text] = taken ? [texts.exists, texts.existsText] : [texts[purpose], texts.text(code, CODE_MINUTES)];
   const send = async () => {
     try {
-      await sendEmail(email, texts[purpose], texts.text(code, CODE_MINUTES), { idempotencyKey: `code-${randomUUID()}` });
+      await sendEmail(email, subject, text, { idempotencyKey: `code-${randomUUID()}` });
     } catch (err) {
       await captureError(EMAIL_SOURCE, err instanceof EmailError ? new Error(err.detail) : err);
       await db.delete(schema.emailCodes).where(where);
@@ -83,7 +96,7 @@ async function issueCode(email: string, purpose: "signup" | "reset", payload: Si
   if (discreet) await afterResponse(send);
   else await send();
   // En développement uniquement, le code est renvoyé à l'interface pour pouvoir tester sans boîte mail.
-  return process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY ? code : undefined;
+  return codesOnScreen() && !taken ? code : undefined;
 }
 
 async function consumeCode(email: string, purpose: "signup" | "reset", code: string) {
@@ -106,16 +119,24 @@ async function emailTaken(email: string) {
   return Boolean(row);
 }
 
-/** ref : code de parrainage du lien d'inscription, gardé avec la demande et vérifié à la création du compte (verifySignup). */
+/**
+ * ref : code de parrainage du lien d'inscription, gardé avec la demande et vérifié à la création du compte (verifySignup).
+ * Adresse qui a déjà un compte (fin du constat M6 de l'audit) : même réponse, mêmes limites, même erreur si l'email ne
+ * part pas et même travail (empreinte du mot de passe, code enregistré, email envoyé avant la réponse) que pour une
+ * nouvelle adresse ; son titulaire reçoit, à la place du code, un email qui lui dit comment se connecter (issueCode,
+ * taken), dans la langue de l'interface ou, à défaut, celle de son compte. En développement, où le code s'affiche à
+ * l'écran, le message « Un compte existe déjà avec cet email » reste : il n'y a rien à protéger.
+ */
 export async function requestSignup(input: { role: "clipper" | "agence"; name: string; contact?: string; email: string; country: string; password: string; ref?: string; locale?: Locale }) {
   const settings = await getSettings();
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");
   const email = normalizeEmail(input.email);
-  if (await emailTaken(email)) throw badRequest("Un compte existe déjà avec cet email");
   if (!strongEnough(input.password)) throw badRequest(WEAK_PASSWORD);
+  const [holder] = await (await getDb()).select({ locale: schema.users.locale }).from(schema.users).where(eq(schema.users.email, email));
+  if (holder && codesOnScreen()) throw badRequest("Un compte existe déjà avec cet email");
   const payload: SignupPayload = { role: input.role, name: input.name.trim(), contact: input.contact?.trim() || null, country: input.country, passwordHash: await hashPassword(input.password), ref: input.role === "clipper" ? input.ref ?? null : null };
   await limitCodes(email);
-  const devCode = await issueCode(email, "signup", payload, input.locale);
+  const devCode = await issueCode(email, "signup", payload, input.locale ?? holder?.locale, { taken: Boolean(holder) });
   return { email, devCode };
 }
 
