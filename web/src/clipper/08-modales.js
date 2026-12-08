@@ -171,6 +171,7 @@ function clipperModal() {
     return c ? clCampaignSheet(c, u) : "";
   }
   if (m.type === "submit") return clSubmitModal(m);
+  if (m.type === "delete-account") return deletionModal();
   if (m.type === "cl-appeal") return clAppealModal(m);
   if (m.type === "cl-social-remove") {
     const a = clSocial().find((x) => x.id === m.id);
@@ -183,11 +184,12 @@ function clipperModal() {
     });
   }
   if (m.type === "withdraw") {
-    const set = db.settings, min = set.minWithdraw, bal = Math.floor(balance());
+    // Retrait de clôture (clClosing) : le minimum ne s'applique pas, tout le solde se retire.
+    const set = db.settings, bal = Math.floor(balance()), closing = clClosing(bal), min = closing ? bal : set.minWithdraw;
     const blocked = !u.payoutMethod
       ? alertBox("info", t("Ajoutez d'abord le compte sur lequel vous voulez être payé (BaridiMob, CCP ou RIB). {link}", { link: `<a href="#/clipper/parametres" class="${btn("link")}">${t("Ajouter un moyen de retrait")}</a>` }))
       : bal < min
-        ? alertBox("info", `${t("Votre solde disponible ({balance}) est inférieur au minimum de retrait, fixé à {min}.", { balance: da(bal), min: `<strong class="font-semibold">${da(min)}</strong>` })}${pendingAmount() ? ` ${t("{amount} deviendront retirables à la fin de leur période de rétention.", { amount: da(pendingAmount()) })}` : ""}`)
+        ? alertBox("info", `${t("Votre solde disponible ({balance}) est inférieur au minimum de retrait, fixé à {min}.", { balance: da(bal), min: `<strong class="font-semibold">${da(min)}</strong>` })}${pendingAmount() ? ` ${t("{amount} deviendront retirables à la fin de leur période de rétention.", { amount: da(pendingAmount()) })}` : ""}${clClosingDue(bal) ? ` ${t("Suppression demandée : votre solde se retirera en entier une fois tout le reste terminé.")}` : ""}`)
         : "";
     if (blocked) {
       return modalShell({
@@ -201,7 +203,7 @@ function clipperModal() {
     const choice = (value, title, text, right) => `<label class="${CHOICE}"><input type="radio" name="speed" value="${value}" class="${RADIO}" ${speed === value ? "checked" : ""}/><span class="min-w-0 flex-1"><span class="block text-sm font-medium text-fg">${title}</span><span class="block text-xs text-fg-subtle">${text}</span></span><span class="shrink-0 text-end text-small font-medium tabular-nums text-fg">${right}</span></label>`;
     return modalShell({
       title: t("Demander un retrait"), description: t("Solde disponible : {amount}", { amount: da(bal) }), form: "withdraw", live: "withdraw",
-      body: `${field(t("Montant"), `<div class="flex gap-2"><div class="min-w-0 flex-1">${unitInput(`name="amount" value="${esc(amount)}" autocomplete="off" autofocus aria-describedby="wd-hint"${m.error ? ' aria-invalid="true"' : ""}`, t("DA"), { lg: true })}</div><button type="button" data-action="wd-max" class="${btn("secondary", "lg")}">${t("Tout retirer")}</button></div>`, `<span id="wd-hint">${t("Minimum {min} · maximum {max}", { min: da(min), max: da(bal) })}</span>`, m.error ? esc(m.error) : "")}
+      body: `${field(t("Montant"), `<div class="flex gap-2"><div class="min-w-0 flex-1">${unitInput(`name="amount" value="${esc(amount)}" autocomplete="off" autofocus aria-describedby="wd-hint"${m.error ? ' aria-invalid="true"' : ""}`, t("DA"), { lg: true })}</div><button type="button" data-action="wd-max" class="${btn("secondary", "lg")}">${t("Tout retirer")}</button></div>`, `<span id="wd-hint">${closing ? t("Suppression de votre compte demandée : retirez tout votre solde ({amount}), même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.", { amount: da(bal) }) : t("Minimum {min} · maximum {max}", { min: da(min), max: da(bal) })}</span>`, m.error ? esc(m.error) : "")}
         <fieldset class="mt-5 grid gap-2"><legend class="mb-1.5 text-small font-medium text-fg">${t("Délai")}</legend>
           ${choice("standard", t("Standard"), t("Traité sous 48 h ouvrées"), t("Gratuit"))}
           ${choice("instant", t("Instantané"), t("Traité en priorité"), `${pct(set.instantFeePercent)}<span class="block text-xs font-normal text-fg-subtle">${t("min. {amount}", { amount: da(set.instantMinFee) })}</span>`)}

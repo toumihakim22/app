@@ -19,6 +19,7 @@ import { simulatedPlatforms, TRACK_EVERY_HOURS, unavailablePlatforms, unconfigur
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { consentState } from "./consent";
+import { closingRequested, deletionBlockers } from "./deletion";
 import { academyState } from "./academy";
 import { alertRecipients, recentServerErrors } from "../monitoring";
 
@@ -181,6 +182,11 @@ export async function stateFor(user: User) {
       ...(isClipper ? { socialAccounts: socialOf(user.id) } : {}),
       // Conditions d'utilisation (clipper, agence) : à accepter avant tout (écran des conditions), ou date de l'acceptation.
       ...(consent ? { consent } : {}),
+      // Suppression demandée (Paramètres) : ce qui l'empêche encore, pour que le titulaire sache quoi faire, et si elle est
+      // devenue définitive (deletionFinal : retrait de clôture demandé, elle ne peut plus être annulée).
+      ...(user.deletionRequestedAt && !isAdmin ? {
+        deletionBlockers: await deletionBlockers(db, user, settings), deletionFinal: await closingRequested(db, user.id, user.deletionRequestedAt),
+      } : {}),
     },
     settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
     users: isAdmin ? adminUsers : userRows.map((u) => ({

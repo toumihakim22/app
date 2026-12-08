@@ -190,6 +190,13 @@
       "when": 1796705818510,
       "tag": "0026_consents",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796707390571,
+      "tag": "0027_account_deletion",
+      "breakpoints": true
     }
   ]
 }

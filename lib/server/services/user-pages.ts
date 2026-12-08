@@ -4,10 +4,12 @@
 // le nombre d'inscrits. Il envoie leurs compteurs (userCounts) et les seuls comptes dont ses pages ont besoin d'emblée
 // (adminUserWorkingSet) ; les pages de clips apportent leurs auteurs (services/clip-pages.ts). Même chose hors ligne
 // (web/offline/user-pages.ts).
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "../db";
 import { PLATFORMS } from "../gradients";
+import { getSettings } from "../settings";
 import { USER_PAGE_SIZE } from "../validation";
+import { deletionBlockers } from "./deletion";
 import { balancesOf } from "./money";
 import { socialView } from "./social";
 
@@ -26,18 +28,24 @@ export function publicUser(u: UserRow) {
 /**
  * Profil complet (soi-même ; tous les comptes pour l'admin). emailVerified : l'adresse a été vérifiée à l'inscription (code ou fournisseur).
  * referralCode : code de parrainage d'un clipper ; referredBy : identifiant de son parrain (l'admin affiche « Parrainé par »).
+ * deletionRequestedAt : suppression demandée par le titulaire ; anonymizedAt : compte supprimé par l'équipe (services/deletion.ts).
  */
 export function fullUser(u: UserRow) {
   return {
     ...publicUser(u), email: u.email, contact: u.contact, credit: u.credit, bio: u.bio, handles: u.handles, payoutMethod: u.payoutMethod, payoutAccount: u.payoutAccount,
     cover: u.cover, verification: u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
     referralCode: u.referralCode, referredBy: u.referredBy,
+    deletionRequestedAt: u.deletionRequestedAt?.toISOString() ?? null, anonymizedAt: u.anonymizedAt?.toISOString() ?? null,
   };
 }
 
+/** Suppression demandée par le titulaire, pas encore faite : l'équipe doit la traiter. */
+const deletionPending = (u: UserRow) => !!u.deletionRequestedAt && !u.anonymizedAt;
+
 /**
  * Comptes tels que l'équipe les reçoit : profil complet ; pour un clipper, ses soldes (une requête pour tous), ses comptes
- * sociaux dans l'ordre des plateformes et son nombre de filleuls (referrals, fiche du compte).
+ * sociaux dans l'ordre des plateformes et son nombre de filleuls (referrals, fiche du compte) ; pour un compte dont la
+ * suppression est demandée, ce qui l'empêche encore (deletionBlockers : quelques comptes à la fois).
  */
 export async function adminUserViews(db: Db, rows: UserRow[]) {
   const U = schema.users, SA = schema.socialAccounts;
@@ -49,16 +57,22 @@ export async function adminUserViews(db: Db, rows: UserRow[]) {
     ? await db.select({ id: U.referredBy, n: sql<string>`count(*)` }).from(U).where(inArray(U.referredBy, clipperIds)).groupBy(U.referredBy)
     : [];
   const referralsOf = new Map(referred.map((r) => [r.id, Number(r.n)]));
+  const pending = rows.filter(deletionPending), settings = pending.length ? await getSettings() : null;
+  const blockersOf = new Map(settings ? await Promise.all(pending.map(async (u) => [u.id, await deletionBlockers(db, u, settings)] as const)) : []);
   return rows.map((u) => ({
     ...fullUser(u), ...(balanceOf.get(u.id) ?? {}),
     ...(u.role === "clipper" ? {
       socialAccounts: (socialOf.get(u.id) ?? []).sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)).map(socialView),
       referrals: referralsOf.get(u.id) ?? 0,
     } : {}),
+    ...(blockersOf.has(u.id) ? { deletionBlockers: blockersOf.get(u.id) } : {}),
   }));
 }
 
-/** Nombre de comptes par rôle, et de clippers suspendus (vue d'ensemble, onglets de la liste des utilisateurs). */
+/**
+ * Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées à traiter (vue d'ensemble, onglets de la
+ * liste des utilisateurs).
+ */
 export async function userCounts(db: Db) {
   const U = schema.users;
   const [r] = await db.select({
@@ -67,8 +81,12 @@ export async function userCounts(db: Db) {
     agencies: sql<string>`count(*) filter (where ${U.role} = 'agence')`,
     admins: sql<string>`count(*) filter (where ${U.role} = 'admin')`,
     suspendedClippers: sql<string>`count(*) filter (where ${U.role} = 'clipper' and ${U.status} = 'Suspendu')`,
+    deletionRequests: sql<string>`count(*) filter (where ${U.deletionRequestedAt} is not null and ${U.anonymizedAt} is null)`,
   }).from(U);
-  return { total: Number(r?.total ?? 0), clippers: Number(r?.clippers ?? 0), agencies: Number(r?.agencies ?? 0), admins: Number(r?.admins ?? 0), suspendedClippers: Number(r?.suspendedClippers ?? 0) };
+  return {
+    total: Number(r?.total ?? 0), clippers: Number(r?.clippers ?? 0), agencies: Number(r?.agencies ?? 0), admins: Number(r?.admins ?? 0),
+    suspendedClippers: Number(r?.suspendedClippers ?? 0), deletionRequests: Number(r?.deletionRequests ?? 0),
+  };
 }
 
 /** Parrains de ces comptes absents de la liste (« Parrainé par », alerte de parrainage d'un retrait). */
@@ -80,12 +98,14 @@ async function referrersOf(db: Db, rows: UserRow[]) {
 
 /**
  * Comptes envoyés à l'équipe avec l'état : toutes les agences (campagnes, badges, Finances) et tous les admins, les
- * comptes que ses autres données nomment (ids : opérations, recours, clips, conversations, classement), et leurs parrains.
- * Leur nombre suit celui des agences et des opérations en cours, pas celui des inscrits.
+ * comptes dont la suppression est demandée (Utilisateurs), les comptes que ses autres données nomment (ids : opérations,
+ * recours, clips, conversations, classement), et leurs parrains. Leur nombre suit celui des agences et des opérations en
+ * cours, pas celui des inscrits.
  */
 export async function adminUserWorkingSet(db: Db, ids: string[]) {
   const U = schema.users, wanted = [...new Set(ids.filter(Boolean))];
-  const rows = await db.select().from(U).where(or(inArray(U.role, ["agence", "admin"]), wanted.length ? inArray(U.id, wanted) : undefined))
+  const rows = await db.select().from(U)
+    .where(or(inArray(U.role, ["agence", "admin"]), and(isNotNull(U.deletionRequestedAt), isNull(U.anonymizedAt)), wanted.length ? inArray(U.id, wanted) : undefined))
     .orderBy(desc(U.createdAt), desc(U.id));
   return [...rows, ...(await referrersOf(db, rows))];
 }

@@ -21,12 +21,12 @@ function admServerErrors() {
 function aApercu() {
   const s = db.settings, uc = admUserCounts(), cc = admClipCounts(), wd = pendingWithdrawals(), rc = pendingRecharges();
   const campPending = db.campaigns.filter((c) => c.status === "En attente").length, badges = admPendingBadges().length;
-  const appeals = admPendingAppeals().length;
+  const appeals = admPendingAppeals().length, deletions = admPendingDeletions().length;
   // Clips en attente et, parmi eux, ceux sous le seuil de paiement : compteurs envoyés avec l'état.
-  const pending = cc.pending, under = cc.under, toPay = admSum(wd, admNet), queue = pending + appeals + campPending + wd.length + rc.length + badges;
+  const pending = cc.pending, under = cc.under, toPay = admSum(wd, admNet), queue = pending + appeals + campPending + wd.length + rc.length + badges + deletions;
 
-  // 1. À traiter : cartes interactives neutres (jamais de rose pour une file normale). Les demandes de badge n'ont leur
-  // carte que lorsqu'il y en a. Sous sm : une liste compacte (une ligne par file, compteur en bout de ligne).
+  // 1. À traiter : cartes interactives neutres (jamais de rose pour une file normale). Les demandes de badge et de
+  // suppression de compte n'ont leur carte que lorsqu'il y en a. Sous sm : une liste compacte (une ligne par file, compteur en bout de ligne).
   const paySub = [
     wd.length ? t("{amount} à virer", { amount: money(toPay) }) : "",
     rc.length ? t("{count} à confirmer", { count: plural(rc.length, "recharge", "recharges") }) : "",
@@ -38,7 +38,9 @@ function aApercu() {
     ].filter(Boolean).join(" · ") || t("Tout est à jour")],
     ["campagnes", t("Campagnes à approuver"), campPending, campPending ? t("Soumises par les agences") : t("Aucune en attente")],
     ["retraits", t("Paiements à traiter"), wd.length + rc.length, paySub || t("Tout est à jour")],
-    ...(badges ? [["utilisateurs", t("Badges à vérifier"), badges, t("Demandes des agences")]] : []),
+    ...(badges && !deletions ? [["utilisateurs", t("Badges à vérifier"), badges, t("Demandes des agences")]] : []),
+    ...(deletions ? [["utilisateurs", t("Comptes à traiter"), badges + deletions,
+      [badges ? plural(badges, "badge à vérifier", "badges à vérifier") : "", plural(deletions, "suppression demandée", "suppressions demandées")].filter(Boolean).join(" · ")]] : []),
   ];
   // Chevron de kpi() (ui.js) retourné en arabe : il pointe vers la suite de la lecture.
   const chevron = icon("chevronRight", "size-4"), chevronRtl = icon("chevronRight", "size-4 rtl:-scale-x-100");

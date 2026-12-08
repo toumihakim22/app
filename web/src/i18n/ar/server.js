@@ -578,3 +578,34 @@ Object.assign(I18N.ar, {
   "Âge minimum invalide": "السن الأدنى غير صالح",
   "Âge minimum : de 16 à 21 ans": "السن الأدنى: من 16 إلى 21 سنة",
 });
+
+// Suppression des comptes (lib/server/deletion.ts, services/deletion.ts) : erreurs, notifications, journal d'activité,
+// libellé d'un retrait de clôture, refus de la prime de parrainage. « Compte supprimé » est dans admin.js.
+Object.assign(I18N.ar, {
+  "La suppression de votre compte est déjà demandée": "سبق أن طُلب حذف حسابك",
+  "Aucune demande de suppression en cours": "لا يوجد طلب حذف قيد المعالجة",
+  "Sous le retrait minimum, votre solde se retire en entier une fois tout le reste terminé (gains en rétention, clips et contestations en cours)": "إذا كان رصيدك دون الحد الأدنى للسحب، يُسحب كاملًا بعد تسوية كل ما تبقى (الأرباح قيد الحجز، والمقاطع والاعتراضات الجارية)",
+  "Votre retrait de clôture est demandé : la suppression de votre compte ne peut plus être annulée": "طُلب سحبك الختامي: لم يعد بالإمكان إلغاء حذف حسابك",
+  "Votre retrait de clôture est demandé : votre compte va être supprimé et n'accepte plus de nouveaux clips": "طُلب سحبك الختامي: سيُحذف حسابك ولم يعد يقبل مقاطع جديدة",
+  "Mot de passe incorrect": "كلمة المرور غير صحيحة",
+  "Confirmez la demande de suppression": "أكّد طلب الحذف",
+  "Ce compte ne peut pas encore être supprimé : de l'argent lui est dû ou des opérations sont en cours.": "لا يمكن حذف هذا الحساب بعد: له مستحقات مالية أو عمليات جارية.",
+  "Un compte de l'équipe ne peut pas être supprimé": "لا يمكن حذف حساب من حسابات الفريق",
+  "Ce compte a déjà été supprimé": "حُذف هذا الحساب مسبقًا",
+  "Ce compte a été supprimé : il ne peut plus être réactivé": "حُذف هذا الحساب: لا يمكن إعادة تفعيله",
+  "Votre demande de suppression est enregistrée. L'équipe supprimera votre compte quand plus rien ne vous sera dû. Vous pouvez l'annuler dans Paramètres.": "سُجّل طلب الحذف. سيحذف الفريق حسابك عندما لا يتبقى لك أي مستحق. يمكنك إلغاؤه من الإعدادات.",
+});
+I18N_RX.ar.push(
+  [/^Indiquez le motif de la suppression \((\d+) caractères minimum\) : le titulaire ne l'a pas demandée dans l'application$/, "اذكر سبب الحذف ($1 أحرف على الأقل): لم يطلبه صاحب الحساب في التطبيق"],
+  [/^(.+) a demandé la suppression de son compte\.$/, "طلب $1 حذف حسابه."],
+  [/^(.+) demande la suppression de son compte\.$/, "يطلب $1 حذف حسابه."],
+  [/^(.+) a annulé sa demande de suppression\.$/, "ألغى $1 طلب حذف حسابه."],
+  [/^Un compte clipper a été supprimé par (.+)\.$/, "حذف $1 حساب صانع مقاطع."],
+  [/^Un compte agence a été supprimé par (.+)\.$/, "حذف $1 حساب وكالة."],
+  [/^Retrait de clôture instantané vers RIB bancaire$/, "سحب ختامي فوري إلى حساب بنكي (RIB)"],
+  [/^Retrait de clôture vers RIB bancaire$/, "سحب ختامي إلى حساب بنكي (RIB)"],
+  [/^Retrait de clôture instantané vers (.+)$/, "سحب ختامي فوري إلى $1"],
+  [/^Retrait de clôture vers (.+)$/, "سحب ختامي إلى $1"],
+  [/^Sous le retrait minimum, retirez tout votre solde disponible \(([\d\s]+ DA)\) avant la suppression de votre compte$/, "دون الحد الأدنى للسحب، اسحب رصيدك المتاح كاملًا ($1) قبل حذف حسابك"],
+  [/^Prime de parrainage non versée : le premier retrait de (.+), filleul de (.+), est un retrait de clôture sous le minimum\.$/, "لم تُصرف مكافأة الإحالة: أول سحب لـ $1، المدعوّ من طرف $2، سحب ختامي دون الحد الأدنى."],
+);

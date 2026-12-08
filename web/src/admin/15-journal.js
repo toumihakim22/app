@@ -22,7 +22,7 @@ const ADM_AUD_ACTIONS = {
   "campagne.pause": "Campagne mise en pause", "campagne.reprise": "Campagne reprise", "campagne.terminee": "Campagne terminée", "campagne.budget": "Budget de campagne modifié",
   "retrait.verse": "Retrait payé", "retrait.refuse": "Retrait rejeté", "recharge.confirmee": "Recharge confirmée", "recharge.refusee": "Recharge rejetée",
   "registre.correction": "Correction du crédit d'une agence", "registre.frais": "Frais de prestataire de paiement",
-  "compte.suspendu": "Compte suspendu", "compte.reactive": "Compte réactivé",
+  "compte.suspendu": "Compte suspendu", "compte.reactive": "Compte réactivé", "compte.anonymise": "Compte supprimé (données personnelles effacées)",
   "badge.accorde": "Badge de vérification accordé", "badge.refuse": "Demande de badge refusée", "badge.retire": "Badge de vérification retiré",
   "2fa.reinitialisee": "Double authentification remise à zéro",
   "reglages.modifies": "Réglages du site modifiés", "export.transactions": "Export CSV des transactions", "export.registre": "Export CSV du registre",
@@ -117,6 +117,10 @@ function admAudSummary(x) {
       break;
     case "export.transactions": case "export.registre": parts.push(admAudFilters(d.filters || {})); break;
     case "2fa.reinitialisee": parts.push(esc(t("Par une personne qui a accès au serveur (script)"))); break;
+    case "compte.anonymise":
+      parts.push(esc(t(d.role === "agence" ? "Agence" : "Clipper")));
+      parts.push(d.requestedAt ? t("demandée par le titulaire le {date}", { date: date(d.requestedAt) }) : esc(t("sans demande dans l'application")));
+      break;
   }
   return parts.filter(Boolean).join(" · ");
 }

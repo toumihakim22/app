@@ -576,4 +576,10 @@ Object.assign(I18N.ar, {
   "La démonstration en vidéo, sur le site de la plateforme.": "الشرح بالفيديو على موقع المنصة.",
   "Leçon suivante": "الدرس التالي",
   "Autres leçons": "دروس أخرى",
+
+  // ---------- Retrait de clôture (suppression du compte demandée) ----------
+  "Suppression demandée : votre solde se retire en entier, même sous le minimum.": "طُلب الحذف: يمكن سحب رصيدك كاملًا حتى لو كان دون الحد الأدنى.",
+  "Suppression demandée : votre solde se retirera en entier une fois tout le reste terminé.": "طُلب الحذف: سيُسحب رصيدك كاملًا بعد تسوية كل ما تبقى.",
+  "Suppression de votre compte demandée : retirez tout votre solde ({amount}), même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.": "طُلب حذف حسابك: اسحب رصيدك كاملًا ({amount})، حتى لو كان دون الحد الأدنى للسحب. بعد هذا السحب، لن يكون بالإمكان إلغاء الطلب.",
+  "Sous le retrait minimum, retirez tout votre solde disponible ({amount}) avant la suppression de votre compte.": "دون الحد الأدنى للسحب، اسحب رصيدك المتاح كاملًا ({amount}) قبل حذف حسابك.",
 });
