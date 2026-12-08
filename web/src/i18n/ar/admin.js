@@ -1131,4 +1131,10 @@ Object.assign(I18N.ar, {
   "demandée par le titulaire le {date}": "طلبه صاحب الحساب في {date}",
   "sans demande dans l'application": "دون طلب في التطبيق",
   "Compte supprimé (données personnelles effacées)": "حساب محذوف (البيانات الشخصية ممحوّة)",
+  // Retrait de clôture (Paiements, confirmation du virement).
+  "Retrait de clôture": "سحب ختامي",
+  "Suppression du compte demandée : tout le solde, même sous le minimum de retrait.": "طُلب حذف الحساب: الرصيد كاملًا، حتى لو كان دون الحد الأدنى للسحب.",
+  "Tout son solde, même sous le minimum de retrait.": "رصيده كاملًا، حتى لو كان دون الحد الأدنى للسحب.",
+  "Retrait de clôture : {name} a demandé la suppression de son compte et retire tout son solde, même sous le minimum de retrait.": "سحب ختامي: طلب {name} حذف حسابه ويسحب رصيده كاملًا، حتى لو كان دون الحد الأدنى للسحب.",
+  "Premier retrait d'un filleul, mais de clôture sous le minimum : son parrain, {name}, ne recevra pas de prime de parrainage.": "أول سحب لمدعوّ، لكنه سحب ختامي دون الحد الأدنى: لن يحصل صاحب الدعوة، {name}، على مكافأة الإحالة.",
 });

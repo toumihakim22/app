@@ -1130,4 +1130,10 @@ Object.assign(I18N.en, {
   "demandée par le titulaire le {date}": "requested by the account holder on {date}",
   "sans demande dans l'application": "without a request in the app",
   "Compte supprimé (données personnelles effacées)": "Account deleted (personal data erased)",
+  // Retrait de clôture (Paiements, confirmation du virement).
+  "Retrait de clôture": "Closing withdrawal",
+  "Suppression du compte demandée : tout le solde, même sous le minimum de retrait.": "Account deletion requested: the whole balance, even below the minimum withdrawal.",
+  "Tout son solde, même sous le minimum de retrait.": "Their whole balance, even below the minimum withdrawal.",
+  "Retrait de clôture : {name} a demandé la suppression de son compte et retire tout son solde, même sous le minimum de retrait.": "Closing withdrawal: {name} has requested the deletion of their account and is withdrawing their whole balance, even below the minimum withdrawal.",
+  "Premier retrait d'un filleul, mais de clôture sous le minimum : son parrain, {name}, ne recevra pas de prime de parrainage.": "First withdrawal of a referred clipper, but a closing one below the minimum: their referrer, {name}, will not receive a referral bonus.",
 });

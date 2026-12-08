@@ -130,15 +130,19 @@ function admTxModal(m, cancel) {
     const acc = admAccountValue(tx.payoutAccount), current = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
     const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
-    const first = !!tx.firstWithdrawal;
+    const first = !!tx.firstWithdrawal, closing = admClosing(tx);
     const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${bidi(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,
       risk.clips.length ? ["danger", `<p>${t("{clips} à risque élevé, dont les gains sont dans ce solde :", { clips: plural(risk.clips.length, "clip validé", "clips validés") })}</p><ul class="mt-1 grid gap-0.5">${clipLinks}</ul>`] : null,
       acc ? null : ["danger", t("Aucun compte de retrait enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte.")],
       changed ? ["warning", t("Compte de retrait changé depuis cette demande (compte actuel du profil : {account}). Virez sur le compte de la demande, ci-dessus, ou rejetez ce retrait : le clipper en demandera un nouveau.", { account: current ? `<span class="font-mono" dir="ltr">${admAccount(current)}</span>` : t("Aucun compte enregistré") })] : null,
+      // Retrait de clôture : sous le minimum, tout le solde ; jamais de prime de parrainage (referralDecision, « closing »).
+      closing ? ["info", t("Retrait de clôture : {name} a demandé la suppression de son compte et retire tout son solde, même sous le minimum de retrait.", { name: bidi(u.name) })] : null,
       approve && referrer && first && db.settings.referralBonus > 0
-        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
+        ? ["info", closing
+          ? t("Premier retrait d'un filleul, mais de clôture sous le minimum : son parrain, {name}, ne recevra pas de prime de parrainage.", { name: bidi(referrer.name) })
+          : t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];
     return modalShell({
       title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx", live: approve ? "" : "admReason",
