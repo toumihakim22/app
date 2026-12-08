@@ -2,7 +2,8 @@
 // système (npm run cron:views, scripts/track-views.mts), ou le bouton « Relever les vues maintenant » de la modération
 // (POST /api/admin/track-views). Chaque clip suivi est lu par l'API officielle de sa plateforme (lib/server/platforms.ts) ;
 // une plateforme sans ses clés, ou sans API branchée (TikTok), est en mode simulé (simulatedStats, lib/server/rules.ts) en
-// développement et dans les tests seulement : ailleurs, ses clips ne sont pas relevés (aucune vue inventée, rien n'est payé). Le relevé passe par
+// développement et dans les tests seulement : ailleurs, ses clips ne sont pas relevés (aucune vue inventée, rien n'est payé).
+// Facebook, même avec ses clés, n'a pas d'API des vues : ses clips sont relevés à la main par l'équipe. Le relevé passe par
 // recordViews (services/clips.ts) : historique du jour, score de risque, paiement des vues supplémentaires.
 // La dernière exécution de chaque tâche est gardée dans job_runs (relevé des vues : « views »). Chaque relevé clôture
 // aussi les semaines terminées du classement hebdomadaire (closeDueWeeks, services/leaderboard.ts).
@@ -17,7 +18,7 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError } from "../http";
 import { captureError } from "../monitoring";
-import { fetchClipStats, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys } from "../platforms";
+import { fetchClipsStats, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, platformsWithoutStats, STATS_GROUPED, YOUTUBE_IDS_PER_CALL } from "../platforms";
 import { simulatedStats } from "../rules";
 import { simulationAllowed } from "../simulation";
 import { getSettings } from "../settings";
@@ -48,8 +49,8 @@ export const VIEWS_RUNNING = "Un relevé des vues est déjà en cours. Réessaye
 export type TrackTrigger = "cron" | "script" | "admin" | "auto";
 /**
  * Bilan d'un relevé : clips suivis, relevés enregistrés (dont simulés), clips passés (API en erreur, vidéo introuvable,
- * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API ; `deferred` :
- * clips pas lus faute de temps (READ_BUDGET_MS), lus en premier au relevé suivant.
+ * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API ou d'API des vues
+ * (Facebook) ; `deferred` : clips pas lus faute de temps (READ_BUDGET_MS), lus en premier au relevé suivant.
  */
 export type TrackSummary = { by: TrackTrigger; total: number; updated: number; simulated: number; failed: number; unconfigured: number; deferred: number };
 /** Relevé terminé : bilan, heure du relevé et semaines du classement clôturées. */
@@ -101,6 +102,8 @@ export const simulatedPlatforms = () => (simulationAllowed() ? platformsWithoutK
 export const unconfiguredPlatforms = () => (simulationAllowed() ? [] : platformsWithoutKeys().filter((p) => !platformsWithoutApi().includes(p)));
 /** Plateformes sans API branchée (TikTok) hors développement : aucune clé à ajouter, ni vérification ni relevé (montré dans la modération). */
 export const unavailablePlatforms = () => (simulationAllowed() ? [] : platformsWithoutApi());
+/** Plateformes avec leurs clés dont l'API ne donne pas les vues (Facebook) : vues relevées à la main (montré dans la modération). */
+export const manualViewsPlatforms = () => platformsWithoutStats();
 
 /**
  * Clips suivis : en attente, ou validés depuis moins de earningDays (ils rapportent encore), dont la campagne est active
@@ -124,28 +127,71 @@ async function trackedClips() {
 }
 
 type Tracked = Awaited<ReturnType<typeof trackedClips>>[number];
+/** Lecture d'un clip : vues et likes (simulés en développement et dans les tests), null (vidéo introuvable ou API en erreur), ou "unconfigured". */
+type Reading = { views: number; likes: number | null; simulated: boolean } | null | "unconfigured";
 
 /**
- * Lecture d'un clip : par l'API de sa plateforme, ou simulée (développement et tests) ; null si la vidéo est introuvable
- * (rien n'est inventé). Lève PlatformError si l'API échoue, PlatformNotConfigured si la plateforme n'a pas ses clés.
+ * Paquets de lecture d'un relevé, dans l'ordre des clips (le paquet prend la place de son premier clip) : quand la
+ * plateforme a ses clés, les clips YouTube par paquets de YOUTUBE_IDS_PER_CALL (un appel à videos.list, une unité de
+ * quota, par paquet) et les clips Instagram d'un même compte vérifié ensemble (une Business Discovery) ; les autres clips
+ * un par un (lecture simulée, plateforme sans clés ou sans API, compte inconnu : aucun appel à économiser).
  */
-async function readClip(p: Tracked, now: number) {
-  const stats = await fetchClipStats(p.platform, p.url, { handle: p.handle });
-  if (stats.status === "found") return { views: stats.views, likes: stats.likes, simulated: false };
-  if (stats.status === "not_found") return null;
-  const hours = (at: number) => (at - p.createdAt.getTime()) / 3_600_000;
-  return { ...simulatedStats(p.id, hours(now), { views: p.views, likes: p.likes, lastAgeHours: p.checkedAt ? hours(p.checkedAt.getTime()) : null }), simulated: true };
+function readingUnits(clips: Tracked[]): Tracked[][] {
+  const units: Tracked[][] = [], open = new Map<string, Tracked[]>();
+  for (const p of clips) {
+    const grouped = STATS_GROUPED.includes(p.platform) && platformConfigured(p.platform) && (p.platform !== "Instagram" || !!p.handle);
+    if (!grouped) {
+      units.push([p]);
+      continue;
+    }
+    const key = p.platform === "Instagram" ? `Instagram:${p.handle}` : p.platform;
+    let unit = open.get(key);
+    if (!unit || (p.platform === "YouTube" && unit.length >= YOUTUBE_IDS_PER_CALL)) {
+      unit = [];
+      open.set(key, unit);
+      units.push(unit);
+    }
+    unit.push(p);
+  }
+  return units;
 }
 
 /**
- * Relève les vues (et les likes) de chaque clip suivi. Les API sont interrogées 4 clips à la fois ; chaque relevé est
+ * Lecture d'un paquet de clips d'une même plateforme : par son API, en un appel (fetchClipsStats), ou simulée
+ * (développement et tests) ; null pour une vidéo introuvable (rien n'est inventé). Une API en erreur rend null pour chaque
+ * clip du paquet et est suivie pour chacun (lib/server/monitoring.ts) ; une plateforme sans clés, ou sans API des vues
+ * (PlatformNotConfigured, StatsUnavailable), rend "unconfigured" pour chacun.
+ */
+async function readUnit(unit: Tracked[], now: number): Promise<Reading[]> {
+  const { platform, handle } = unit[0];
+  try {
+    const stats = await fetchClipsStats(platform, unit.map((p) => p.url), { handle });
+    return unit.map((p, i) => {
+      const s = stats[i];
+      if (s.status === "found") return { views: s.views, likes: s.likes, simulated: false };
+      if (s.status === "not_found") return null;
+      const hours = (at: number) => (at - p.createdAt.getTime()) / 3_600_000;
+      return { ...simulatedStats(p.id, hours(now), { views: p.views, likes: p.likes, lastAgeHours: p.checkedAt ? hours(p.checkedAt.getTime()) : null }), simulated: true };
+    });
+  } catch (err) {
+    if (err instanceof PlatformNotConfigured) return unit.map(() => "unconfigured" as const);
+    const message = err instanceof Error ? err.message : String(err);
+    await Promise.all(unit.map((p) => captureError(`relevé des vues (${platform})`, new Error(`Clip ${p.id} : ${message}`))));
+    return unit.map(() => null);
+  }
+}
+
+/**
+ * Relève les vues (et les likes) de chaque clip suivi. Les API sont interrogées par paquets (readingUnits : jusqu'à 50
+ * clips YouTube par appel, les clips Instagram d'un même compte en un appel), 4 paquets à la fois ; chaque relevé est
  * ensuite enregistré dans sa propre transaction (recordViews). Un clip dont l'API échoue ou dont la vidéo est
  * introuvable est passé pour ce tour (compté dans `failed` ; une API en erreur est suivie par lib/server/monitoring.ts :
  * journaux, vue d'ensemble de l'espace Admin, alerte) : aucune vue inventée.
  * Un clip d'une plateforme sans clés d'API hors développement est passé aussi (TikTok compris, compté dans `failed` et
- * `unconfigured`, signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé.
- * Passé `budgetMs` (READ_BUDGET_MS), aucun nouveau lot n'est lu (au moins un l'est) : les clips restants sont comptés
- * dans `deferred` et lus en premier au relevé suivant.
+ * `unconfigured`, signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé. De même pour
+ * un clip d'une plateforme dont l'API ne donne pas les vues (Facebook, StatsUnavailable), même avec ses clés.
+ * Passé `budgetMs` (READ_BUDGET_MS), aucun nouveau lot de paquets n'est lu (au moins un l'est) : les clips restants sont
+ * comptés dans `deferred` et lus en premier au relevé suivant.
  * Ensuite, les semaines terminées du classement sont clôturées (`closedWeeks`).
  * Sans verrou ni contrôle de l'intervalle : les déclencheurs passent par runViewsJob.
  */
@@ -153,17 +199,18 @@ export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS }
   const clips = await trackedClips();
   const now = new Date();
   const summary: TrackSummary = { by, total: clips.length, updated: 0, simulated: 0, failed: 0, unconfigured: 0, deferred: 0 };
-  for (let i = 0; i < clips.length; i += 4) {
+  const units = readingUnits(clips);
+  let read = 0;
+  for (let i = 0; i < units.length; i += 4) {
     if (i > 0 && Date.now() - now.getTime() >= budgetMs) {
-      summary.deferred = clips.length - i;
+      summary.deferred = clips.length - read;
       console.warn(`[${BRAND_NAME}] Relevé des vues arrêté faute de temps : ${summary.deferred} clips seront lus en premier au relevé suivant.`);
       break;
     }
-    const batch = clips.slice(i, i + 4);
-    const readings = await Promise.all(batch.map((p) => readClip(p, now.getTime()).catch((err: unknown) => {
-      if (err instanceof PlatformNotConfigured) return "unconfigured" as const;
-      return captureError(`relevé des vues (${p.platform})`, new Error(`Clip ${p.id} : ${err instanceof Error ? err.message : String(err)}`)).then(() => null);
-    })));
+    const batch = units.slice(i, i + 4);
+    const readings = (await Promise.all(batch.map((unit) => readUnit(unit, now.getTime())))).flat();
+    const batchClips = batch.flat();
+    read += batchClips.length;
     for (const [j, reading] of readings.entries()) {
       if (!reading || reading === "unconfigured") {
         summary.failed++;
@@ -171,13 +218,13 @@ export async function trackViews(by: TrackTrigger, { budgetMs = READ_BUDGET_MS }
         continue;
       }
       try {
-        await recordViews(batch[j].id, reading.views, reading.likes, { auto: true });
+        await recordViews(batchClips[j].id, reading.views, reading.likes, { auto: true });
         summary.updated++;
         if (reading.simulated) summary.simulated++;
       } catch (err) {
         // Clip supprimé entre-temps (campagne supprimée, 404) : passé. Une autre erreur est suivie.
         summary.failed++;
-        if (err instanceof ApiError) console.warn(`[${BRAND_NAME}] Relevé des vues du clip ${batch[j].id} non enregistré : ${err.message}`);
+        if (err instanceof ApiError) console.warn(`[${BRAND_NAME}] Relevé des vues du clip ${batchClips[j].id} non enregistré : ${err.message}`);
         else await captureError("relevé des vues (enregistrement)", err);
       }
     }
