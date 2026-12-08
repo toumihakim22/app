@@ -184,6 +184,16 @@ export type StatsResult = { status: "simulated" } | { status: "found"; views: nu
 export { videoIdOf };
 
 const count = (v: unknown) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.floor(Number(v))));
+/** Statistiques lues dans une réponse (vues et likes sous les noms de champ de l'API) : sans vues, le clip est introuvable. */
+const statsOf = (source: unknown, viewsField: string, likesField: string): StatsResult => {
+  const views = count(dig(source, viewsField));
+  return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(source, likesField)) };
+};
+
+/** Vidéos lues au plus par appel à videos.list de l'API YouTube Data : une unité de quota pour l'appel, quel que soit leur nombre. */
+export const YOUTUBE_IDS_PER_CALL = 50;
+/** Plateformes dont plusieurs clips se lisent en un appel (fetchClipsStats) : YouTube par paquets, Instagram par compte. */
+export const STATS_GROUPED = ["YouTube", "Instagram"];
 
 /**
  * Vues et likes d'un clip par l'API officielle de sa plateforme (`url` : le lien soumis par le clipper) :
@@ -194,30 +204,43 @@ const count = (v: unknown) => (v === undefined || v === null || v === "" || !Num
  * - Facebook : aucun appel, l'API ne donne pas les vues (STATS_WITHOUT_API) : StatsUnavailable avec ses clés.
  * Lève PlatformError si l'API ne répond pas ou refuse la requête, PlatformNotConfigured si la plateforme n'a pas ses
  * clés hors développement, StatsUnavailable si son API ne donne pas les vues ; { status: "not_found" } si la vidéo n'est
- * pas trouvée ou si l'API ne donne pas ses vues ;
- * { status: "simulated" } seulement en développement et dans les tests.
+ * pas trouvée ou si l'API ne donne pas ses vues ; { status: "simulated" } seulement en développement et dans les tests.
  */
 export async function fetchClipStats(platform: string, url: string, opts: { handle?: string | null } = {}): Promise<StatsResult> {
-  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return { status: "simulated" };
+  return (await fetchClipsStats(platform, [url], opts))[0];
+}
+
+/**
+ * Vues et likes de plusieurs clips d'une même plateforme (`urls`, résultats dans le même ordre), en un seul appel à son
+ * API : YouTube jusqu'à YOUTUBE_IDS_PER_CALL vidéos (videos?part=statistics&id=<id1>,<id2>,…) ; Instagram, les clips d'un
+ * même compte (`handle`), retrouvés dans une seule Business Discovery de ses 50 dernières publications. Mêmes règles et
+ * mêmes erreurs que fetchClipStats : une erreur de l'API vaut pour tous les clips de l'appel ; un lien sans identifiant de
+ * vidéo, ou une vidéo absente de la réponse, est introuvable. Le relevé des vues groupe ainsi ses lectures
+ * (services/tracking.ts) : moins d'appels, et 50 fois moins de quota YouTube qu'un appel par clip.
+ */
+export async function fetchClipsStats(platform: string, urls: string[], opts: { handle?: string | null } = {}): Promise<StatsResult[]> {
+  if (!platformConfigured(platform) && simulateOrRefuse(platform)) return urls.map(() => ({ status: "simulated" }));
   if (STATS_WITHOUT_API.includes(platform)) throw new StatsUnavailable(platform);
-  const id = videoIdOf(platform, url);
-  if (!id) return { status: "not_found" };
+  const ids = urls.map((url) => videoIdOf(platform, url));
+  const wanted = [...new Set(ids.filter((id) => id !== null))];
+  const notFound = (): StatsResult[] => ids.map(() => ({ status: "not_found" }));
   if (platform === "YouTube") {
-    const reply = await requestJson(`https://www.googleapis.com/youtube/v3/videos?${new URLSearchParams({ part: "statistics", id, key: env("YOUTUBE_API_KEY") })}`);
+    if (wanted.length > YOUTUBE_IDS_PER_CALL) throw new PlatformError(`YouTube : ${wanted.length} vidéos demandées en un appel, ${YOUTUBE_IDS_PER_CALL} au plus`);
+    if (!wanted.length) return notFound();
+    const reply = await requestJson(`https://www.googleapis.com/youtube/v3/videos?${new URLSearchParams({ part: "statistics", id: wanted.join(","), key: env("YOUTUBE_API_KEY") })}`);
     if (!reply.ok) throw failed(platform, reply);
-    const stats = dig(reply.data, "items", 0, "statistics"), views = count(dig(stats, "viewCount"));
-    return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(stats, "likeCount")) };
+    const items = dig(reply.data, "items");
+    const byId = new Map((Array.isArray(items) ? items : []).map((item) => [dig(item, "id"), dig(item, "statistics")]));
+    return ids.map((id) => statsOf(id === null ? undefined : byId.get(id), "viewCount", "likeCount"));
   }
   if (platform === "Instagram") {
-    if (!opts.handle) return { status: "not_found" };
+    if (!opts.handle || !wanted.length) return notFound();
     const reply = await graphGet(env("INSTAGRAM_BUSINESS_ID"), { fields: `business_discovery.username(${opts.handle}){media.limit(50){permalink,like_count,view_count}}` }, env("INSTAGRAM_ACCESS_TOKEN"));
     if (!reply.ok) {
-      if (igUnknown(reply)) return { status: "not_found" };
+      if (igUnknown(reply)) return notFound();
       throw failed(platform, reply);
     }
-    const post = igPost(reply, id);
-    const views = count(dig(post, "view_count"));
-    return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(post, "like_count")) };
+    return ids.map((id) => statsOf(id === null ? undefined : igPost(reply, id), "view_count", "like_count"));
   }
   throw new PlatformError(`Plateforme inconnue : ${platform}`);
 }

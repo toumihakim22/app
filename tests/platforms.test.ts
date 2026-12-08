@@ -2,7 +2,7 @@
 // réponses types de chaque API (forme des corps JSON et codes d'erreur documentés par Meta et Google). TikTok n'a aucune API branchée.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, platformsWithoutStats, StatsUnavailable, videoIdOf } from "../lib/server/platforms";
+import { apiDate, fetchAccountId, fetchClipsStats, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, platformsWithoutStats, StatsUnavailable, videoIdOf, YOUTUBE_IDS_PER_CALL } from "../lib/server/platforms";
 import { simulationAllowed } from "../lib/server/simulation";
 import { videoKeyOf } from "../lib/server/rules";
 import { setEnv } from "./fixtures";
@@ -204,6 +204,54 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   // Lien sans identifiant de vidéo : introuvable, sans appel.
   assert.deepEqual(await fetchClipStats("YouTube", "https://www.youtube.com/@yacineclips"), { status: "not_found" });
   assert.equal(calls.length, before);
+});
+
+test("statistiques de plusieurs clips en un appel : YouTube jusqu'à 50 vidéos, Instagram par compte", async () => {
+  const yt = (id: string) => `https://www.youtube.com/shorts/${id}`, ig = (code: string) => `https://www.instagram.com/reel/${code}/`;
+  // Sans clés (tests) : simulées, sans appel.
+  const none = mockFetch(() => [500, {}]);
+  assert.deepEqual(await fetchClipsStats("YouTube", [yt("dQw4w9WgXcQ"), yt("AAAAAAAAAAA")]), [{ status: "simulated" }, { status: "simulated" }]);
+  assert.equal(none.length, 0);
+
+  setKeys();
+  const calls = mockFetch((url) => {
+    if (url.includes("googleapis.com")) {
+      const ids = new URL(url).searchParams.get("id")!.split(",");
+      return [200, { items: ids.filter((id) => id !== "AAAAAAAAAAA").map((id, i) => ({ id, statistics: { viewCount: String(1000 * (i + 1)), ...(id === "dQw4w9WgXcQ" ? {} : { likeCount: "7" }) } })) }];
+    }
+    if (url.includes("business_discovery")) return decodeURIComponent(url).includes("username(perso)") ? [400, { error: { code: 110, error_subcode: 2207013, message: "Cannot find User" } }]
+      : [200, { business_discovery: { media: { data: [
+        { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", like_count: 512, view_count: 9100 },
+        { permalink: "https://www.instagram.com/reel/D9vues_OK/", like_count: 77, view_count: 8100 },
+      ] } } }];
+    return [500, { error: { message: "inattendu" } }];
+  });
+  // YouTube : un seul appel pour toutes les vidéos (identifiants en double demandés une fois), résultats dans l'ordre des
+  // liens ; vidéo absente de la réponse ou lien sans identifiant : introuvable ; likes masqués : null.
+  const links = [yt("BBBBBBBBBBB"), yt("AAAAAAAAAAA"), "https://www.youtube.com/@yacineclips", yt("dQw4w9WgXcQ"), "https://youtu.be/BBBBBBBBBBB"];
+  assert.deepEqual(await fetchClipsStats("YouTube", links), [
+    { status: "found", views: 1000, likes: 7 }, { status: "not_found" }, { status: "not_found" }, { status: "found", views: 2000, likes: null }, { status: "found", views: 1000, likes: 7 },
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0]).searchParams.get("id"), "BBBBBBBBBBB,AAAAAAAAAAA,dQw4w9WgXcQ");
+  // 50 vidéos en un appel ; au-delà, refusé sans appel (le relevé fait des paquets de 50).
+  const many = Array.from({ length: YOUTUBE_IDS_PER_CALL + 1 }, (_, i) => yt(`vid${String(i).padStart(8, "0")}`));
+  assert.equal((await fetchClipsStats("YouTube", many.slice(0, YOUTUBE_IDS_PER_CALL))).length, YOUTUBE_IDS_PER_CALL);
+  assert.equal(calls.length, 2);
+  await assert.rejects(fetchClipsStats("YouTube", many), (e) => e instanceof PlatformError && /51 vidéos demandées en un appel, 50 au plus/.test(e.message));
+  assert.equal(calls.length, 2);
+  // Instagram : les clips d'un même compte dans une seule Business Discovery ; compte inconnu ou absent : introuvables.
+  assert.deepEqual(await fetchClipsStats("Instagram", [ig("D9vues_OK"), ig("Z0absent00"), ig("C5xYz_12AbC")], { handle: "amira.style" }), [
+    { status: "found", views: 8100, likes: 77 }, { status: "not_found" }, { status: "found", views: 9100, likes: 512 },
+  ]);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(await fetchClipsStats("Instagram", [ig("D9vues_OK"), ig("C5xYz_12AbC")], { handle: "perso" }), [{ status: "not_found" }, { status: "not_found" }]);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(await fetchClipsStats("Instagram", [ig("D9vues_OK")]), [{ status: "not_found" }]);
+  assert.equal(calls.length, 4);
+  // API en erreur : l'erreur vaut pour tous les clips de l'appel.
+  mockFetch(() => [403, { error: { code: 403, message: "quotaExceeded" } }]);
+  await assert.rejects(fetchClipsStats("YouTube", [yt("dQw4w9WgXcQ"), yt("BBBBBBBBBBB")]), (e) => e instanceof PlatformError && /YouTube : 403 quotaExceeded/.test(e.message));
 });
 
 test("dates des API : ISO 8601, « +0000 » de la Graph API, absente ou illisible", () => {
