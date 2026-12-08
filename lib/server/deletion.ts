@@ -55,11 +55,19 @@ export const deletionRequestNotice = (name: string) => `${name} demande la suppr
 /**
  * Retrait de clôture : une fois la suppression de son compte demandée, un clipper peut retirer tout son solde retirable
  * même s'il est sous le retrait minimum (sinon ce solde resterait bloqué et le compte ne pourrait jamais être supprimé).
+ * C'est la dernière étape : seulement quand plus rien d'autre n'est en cours (deletionBlockers ne cite plus que le
+ * solde : ni gains en rétention, ni clips qui peuvent encore rapporter, ni clips, contestations ou retrait en attente).
+ * Il rend la demande définitive : le titulaire ne peut plus l'annuler ni soumettre de clips, sauf si l'équipe le refuse.
+ * Sans cela, demander la suppression, retirer sous le minimum puis annuler contournerait le retrait minimum.
  * Son libellé le signale à l'équipe ; il ne donne pas de prime de parrainage (referralDecision, « closing »).
  */
-export const closingWithdrawalLabel = (method: string, instant: boolean) => `Retrait de clôture${instant ? " instantané" : ""} vers ${method}`;
-export const isClosingWithdrawal = (label: string) => label.startsWith("Retrait de clôture");
+export const CLOSING_PREFIX = "Retrait de clôture";
+export const closingWithdrawalLabel = (method: string, instant: boolean) => `${CLOSING_PREFIX}${instant ? " instantané" : ""} vers ${method}`;
+export const isClosingWithdrawal = (label: string) => label.startsWith(CLOSING_PREFIX);
 export const closingWithdrawalText = (available: string) => `Sous le retrait minimum, retirez tout votre solde disponible (${available}) avant la suppression de votre compte`;
+export const CLOSING_LAST_STEP = "Sous le retrait minimum, votre solde se retire en entier une fois tout le reste terminé (gains en rétention, clips et contestations en cours)";
+export const DELETION_FINAL = "Votre retrait de clôture est demandé : la suppression de votre compte ne peut plus être annulée";
+export const DELETION_NO_NEW_CLIPS = "Votre retrait de clôture est demandé : votre compte va être supprimé et n'accepte plus de nouveaux clips";
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

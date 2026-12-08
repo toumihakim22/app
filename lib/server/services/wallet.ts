@@ -16,7 +16,8 @@ import { issueDocument } from "./documents";
 import { recordMoves } from "./ledger";
 import { balances } from "./money";
 import { rewardReferral } from "./referrals";
-import { closingWithdrawalLabel, closingWithdrawalText } from "../deletion";
+import { CLOSING_LAST_STEP, closingWithdrawalLabel, closingWithdrawalText } from "../deletion";
+import { deletionBlockers } from "./deletion";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
@@ -24,7 +25,8 @@ const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")}
  * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
  * moyen et le compte sont enregistrés avec la demande (method, payoutAccount) : l'équipe vire sur ce compte, même si le
  * clipper change de compte dans son profil ensuite. Sous le retrait minimum : seulement le retrait de clôture, de tout le
- * solde retirable, une fois la suppression du compte demandée (lib/server/deletion.ts ; vérifié sous le verrou).
+ * solde retirable, une fois la suppression du compte demandée et tout le reste terminé (deletionBlockers ne cite plus que
+ * le solde) ; il rend la demande définitive (lib/server/deletion.ts ; vérifié sous le verrou).
  */
 export async function requestWithdrawal(user: User, amount: number, instant: boolean) {
   const settings = await getSettings();
@@ -43,6 +45,7 @@ export async function requestWithdrawal(user: User, amount: number, instant: boo
     const { available } = await balances(tx, user.id);
     if (amount > available) throw badRequest(`Solde disponible insuffisant (${fmt(available)})`);
     if (belowMin && !me.deletionRequestedAt) throw badRequest(minText);
+    if (belowMin && (await deletionBlockers(tx, user, settings)).some((b) => b.code !== "solde")) throw badRequest(CLOSING_LAST_STEP);
     if (belowMin && amount !== available) throw badRequest(closingWithdrawalText(fmt(available)));
     const id = newId();
     await tx.insert(schema.transactions).values({

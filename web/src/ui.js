@@ -632,7 +632,8 @@ function accountCard(u) {
 // Le titulaire la demande (POST /api/me/deletion : mot de passe actuel exigé si le compte en a un) et peut l'annuler
 // (DELETE) tant que l'équipe ne l'a pas faite ; l'équipe supprime le compte (POST /api/admin/users/<id>/delete) quand plus
 // rien ne lui est dû ni n'est en cours. Ce qui l'en empêche encore arrive avec l'état (deletionBlockers : sur me pour le
-// titulaire, sur chaque compte concerné pour l'équipe ; lib/server/services/deletion.ts). Supprimer, c'est anonymiser :
+// titulaire, sur chaque compte concerné pour l'équipe ; lib/server/services/deletion.ts), et pour le titulaire, si elle
+// est devenue définitive (deletionFinal : retrait de clôture demandé, elle ne peut plus être annulée). Supprimer, c'est anonymiser :
 // le nom devient « Compte supprimé » (DELETED_NAME, traduit par shownName), les données personnelles sont effacées et la
 // connexion devient impossible ; opérations, factures et reçus restent. La version autonome n'a pas de serveur : rien de
 // tout cela n'y est proposé (deletionOn).
@@ -672,23 +673,29 @@ function deletionCard(u) {
           : t("Votre nom, votre email, votre mot de passe, votre logo, votre couverture, votre présentation, votre contact et vos connexions Google, Apple ou Discord."))}
         ${item("fileText", t("Gardé pour la comptabilité"), t("Vos opérations, sous le nom « Compte supprimé », et vos factures et reçus, avec le nom et l'email indiqués à leur émission."))}
         ${item("clock", t("Quand"), clipper
-          ? t("Quand plus rien ne vous est dû : retirez d'abord votre solde, en entier même sous le minimum de retrait. Vous pouvez annuler la demande jusque-là.")
+          ? t("Quand plus rien ne vous est dû. Un solde sous le minimum de retrait se retire en entier, en dernier ; vous pouvez annuler la demande jusqu'à ce retrait.")
           : t("Quand vos campagnes sont terminées et votre crédit restant rendu par l'équipe {brand}. Vous pouvez annuler la demande jusque-là."))}
       </ul>
       <button type="button" data-action="deletion-open" class="${btn("dangerSoft", "md", "mt-5 w-full")}">${icon("trash")}${t("Demander la suppression")}</button>`);
   }
-  const blockers = u.deletionBlockers || [], solde = clipper && blockers.some((b) => b.code === "solde");
+  // Solde retirable maintenant : au-dessus du minimum de retrait, ou en entier en dernier (retrait de clôture : plus rien
+  // d'autre en cours). Le seul retrait en cours de traitement n'appelle pas d'explication.
+  const blockers = u.deletionBlockers || [], solde = clipper ? blockers.find((b) => b.code === "solde") : null;
+  const canWithdraw = !!solde && (blockers.length === 1 || solde.amount >= db.settings.minWithdraw), explain = !clipper || blockers.some((b) => b.code !== "retrait");
   const status = blockers.length
     ? `<p class="mt-4 text-sm font-medium text-fg">${t("Avant la suppression :")}</p>
       <div class="mt-2">${deletionBlockerList(blockers)}</div>
-      <p class="mt-3 text-small text-fg-muted">${clipper
-        ? t("Retirez votre solde depuis le Portefeuille : en entier, même sous le minimum de retrait. Le reste se débloque seul, avec le temps et les décisions de l'équipe {brand}.")
-        : t("L'équipe {brand} termine vos campagnes en cours et vous rend votre crédit restant, puis supprime votre compte. Vous pouvez annuler vous-même une campagne en attente de vérification.")}</p>
-      ${solde ? `<button type="button" data-action="withdraw" class="${btn("primary", "md", "mt-4 w-full")}">${icon("wallet")}${t("Retirer mon solde")}</button>` : ""}`
+      ${explain ? `<p class="mt-3 text-small text-fg-muted">${clipper
+        ? t("Retirez votre solde depuis le Portefeuille. Sous le minimum de retrait, il se retire en entier, une fois tout le reste terminé : les gains en rétention et les clips encore payés se débloquent avec le temps, le reste avec les décisions de l'équipe {brand}.")
+        : t("L'équipe {brand} termine vos campagnes en cours et vous rend votre crédit restant, puis supprime votre compte. Vous pouvez annuler vous-même une campagne en attente de vérification.")}</p>` : ""}
+      ${canWithdraw ? `<button type="button" data-action="withdraw" class="${btn("primary", "md", "mt-4 w-full")}">${icon("wallet")}${t("Retirer mon solde")}</button>` : ""}`
     : `<div class="mt-4">${alertBox("success", t("Plus rien n'est dû ni en cours : l'équipe {brand} va supprimer votre compte."))}</div>`;
+  const end = u.deletionFinal
+    ? `<p class="mt-5 flex items-start gap-2 text-small text-fg-muted">${icon("lock", "mt-0.5 size-4 shrink-0 text-fg-subtle")}<span class="min-w-0">${t("Retrait de clôture demandé : la demande ne peut plus être annulée.")}</span></p>`
+    : `<button type="button" data-action="deletion-cancel" class="${btn("secondary", "md", `${canWithdraw ? "mt-2" : "mt-5"} w-full`)}">${t("Annuler la demande")}</button>`;
   return card(`${cardHeader(t("Suppression demandée"), t("Demandée le {date}. L'équipe {brand} supprimera votre compte quand plus rien ne vous sera dû.", { date: date(u.deletionRequestedAt) }), badge(t("En attente"), "warning", { dot: true }))}
     ${status}
-    <button type="button" data-action="deletion-cancel" class="${btn("secondary", "md", `${solde ? "mt-2" : "mt-5"} w-full`)}">${t("Annuler la demande")}</button>`);
+    ${end}`);
 }
 
 // Demande de suppression (Paramètres) : mot de passe actuel si le compte en a un (une session restée ouverte ne suffit

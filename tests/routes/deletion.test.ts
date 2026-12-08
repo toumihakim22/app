@@ -2,14 +2,15 @@
 // mot de passe actuel s'il en a un) ou l'annule (DELETE) ; l'équipe supprime le compte (POST /api/admin/users/[id]/delete)
 // quand plus rien ne lui est dû ni n'est en cours, avec un motif s'il n'a rien demandé dans l'app. Supprimer, c'est
 // anonymiser : les données personnelles sont effacées ou remplacées, la connexion devient impossible, et les opérations,
-// factures, reçus et décisions restent pour la comptabilité. Retrait de clôture : tout le solde, même sous le minimum.
+// factures, reçus et décisions restent pour la comptabilité. Retrait de clôture : tout le solde, même sous le minimum, en
+// dernier ; il rend la demande définitive (plus d'annulation ni de nouveaux clips), sauf si l'équipe le refuse.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { newId } from "../../lib/server/ids";
 import { oauthSignIn } from "../../lib/server/services/accounts";
-import { admin, fails, fund, liveCampaign, ok, PASSWORD, signup, state, submitClip, txOf, verifiedClipper, type Actor } from "./actors";
+import { admin, fails, fund, liveCampaign, ok, PASSWORD, signup, state, submitClip, txOf, verifiedClipper, videoUrl, type Actor } from "./actors";
 import { client, withTestDb } from "./harness";
 import { requestJar } from "./next-headers";
 
@@ -124,6 +125,46 @@ test("clipper : demande avec son mot de passe, blocages jusqu'au retrait de clô
   assert.deepEqual((await state(referrer)).referral.referees.map((r: { name: string }) => r.name), ["Compte supprimé"]);
   // L'adresse n'appartient plus à aucun compte : elle peut servir à une nouvelle inscription.
   assert.equal((await db.select().from(schema.users).where(eq(schema.users.email, clipper.email))).length, 0);
+});
+
+test("retrait de clôture : en dernier seulement ; il rend la demande définitive (ni annulation ni nouveau clip), sauf refusé par l'équipe", async () => {
+  const team = await admin(), agency = await signup("agence");
+  const campaign = await liveCampaign(agency, team);
+  const clipper = await verifiedClipper(["TikTok"]);
+  const [clip] = await submitClip(clipper, campaign, ["TikTok"]);
+  ok(await team("POST", `/api/clips/${clip}/views`, { views: 7_500, likes: 400 }), "relevé");
+  ok(await team("POST", `/api/clips/${clip}/review`, { approve: true }), "clip validé");
+  ok(await clipper("PATCH", "/api/me", { payoutMethod: "BaridiMob", payoutAccount: BARIDIMOB }), "moyen de retrait");
+  ok(await clipper("POST", "/api/me/deletion", { confirm: true, password: PASSWORD }), "suppression demandée");
+
+  // Rétention écoulée, mais le clip peut encore rapporter : pas de retrait de clôture tant qu'il reste autre chose que le solde.
+  const db = await getDb();
+  await db.update(schema.transactions).set({ availableAt: new Date(Date.now() - 1_000) }).where(eq(schema.transactions.userId, clipper.id));
+  let s = await state(clipper);
+  assert.deepEqual([codes(s.me.deletionBlockers), s.me.deletionFinal], [["solde", "gains"], false]);
+  const lastStep = "Sous le retrait minimum, votre solde se retire en entier une fois tout le reste terminé (gains en rétention, clips et contestations en cours)";
+  fails(await clipper("POST", "/api/withdrawals", { amount: 1_500, instant: false }), 400, lastStep);
+  fails(await clipper("POST", "/api/withdrawals", { amount: 1_000, instant: false }), 400, lastStep);
+
+  // Fenêtre de gains fermée : reste le solde, qui se retire en entier ; la demande devient définitive.
+  await db.update(schema.publications).set({ approvedAt: new Date(Date.now() - 8 * DAY) }).where(eq(schema.publications.id, clip));
+  ok(await clipper("POST", "/api/withdrawals", { amount: 1_500, instant: false }), "retrait de clôture");
+  s = await state(clipper);
+  assert.deepEqual([codes(s.me.deletionBlockers), s.me.deletionFinal], [["retrait"], true]);
+  fails(await clipper("DELETE", "/api/me/deletion"), 400, "Votre retrait de clôture est demandé : la suppression de votre compte ne peut plus être annulée");
+  const noClips = "Votre retrait de clôture est demandé : votre compte va être supprimé et n'accepte plus de nouveaux clips";
+  fails(await clipper("POST", "/api/clips", { campaignId: campaign, title: "Après la clôture", links: [{ platform: "TikTok", url: videoUrl(clipper, "TikTok") }] }), 400, noClips);
+
+  // L'équipe refuse le retrait de clôture (compte de retrait erroné…) : le solde revient, la demande peut de nouveau être annulée.
+  const closing = await txOf(team, clipper.id, "retrait");
+  ok(await team("POST", `/api/transactions/${closing.id}/review`, { approve: false, reason: "Compte BaridiMob introuvable" }), "retrait de clôture refusé");
+  s = await state(clipper);
+  assert.deepEqual([s.me.deletionBlockers, s.me.deletionFinal], [[{ code: "solde", amount: 1_500 }], false]);
+  ok(await clipper("DELETE", "/api/me/deletion"), "demande annulée");
+  // Sans demande, plus de retrait sous le minimum, et les clips sont de nouveau acceptés.
+  fails(await clipper("POST", "/api/withdrawals", { amount: 1_500, instant: false }), 400, "Le retrait minimum est de 2 000 DA");
+  ok(await clipper("POST", "/api/clips", { campaignId: campaign, title: "Après l'annulation", links: [{ platform: "TikTok", url: videoUrl(clipper, "TikTok") }] }), "clip accepté");
+  assert.equal((await state(clipper)).me.deletionFinal, undefined);
 });
 
 test("agence : crédit, recharge et campagnes en cours bloquent ; motif exigé sans demande ; marque des campagnes et facture gardée", async () => {

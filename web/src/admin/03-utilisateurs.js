@@ -188,7 +188,7 @@ function admDeletionCard(u) {
   const requested = !!u.deletionRequestedAt, blockers = admDeletionBlockersOf(u), known = Array.isArray(blockers), blocked = known && blockers.length > 0;
   const hint = u.role === "agence"
     ? t("Terminez ses campagnes (le budget non consommé revient à son crédit) et traitez sa recharge en attente. Rendez-lui ensuite son crédit restant et enregistrez-le dans Finances : correction de crédit, « Retirer du crédit ».")
-    : t("Le clipper peut retirer tout son solde, même sous le minimum de retrait. Les gains en rétention et les clips encore payés se débloquent avec le temps ; les clips et les contestations en attente, avec vos décisions.");
+    : t("Les gains en rétention et les clips encore payés se débloquent avec le temps ; les clips et les contestations en attente, avec vos décisions. Une fois tout le reste terminé, le clipper peut retirer tout son solde, même sous le minimum de retrait.");
   const status = blocked
     ? `<p class="mt-4 text-sm font-medium text-fg">${t("Avant la suppression :")}</p><div class="mt-2">${deletionBlockerList(blockers)}</div><p class="mt-3 text-small text-fg-muted">${hint}</p>`
     : known ? `<div class="mt-4">${alertBox("success", t("Plus rien n'est dû ni en cours : le compte peut être supprimé."))}</div>` : "";

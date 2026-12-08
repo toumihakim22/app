@@ -579,6 +579,7 @@ Object.assign(I18N.en, {
 
   // ---------- Retrait de clôture (suppression du compte demandée) ----------
   "Suppression demandée : votre solde se retire en entier, même sous le minimum.": "Deletion requested: your balance can be withdrawn in full, even below the minimum.",
-  "Suppression de votre compte demandée : retirez tout votre solde ({amount}), même sous le minimum de retrait.": "Account deletion requested: withdraw your whole balance ({amount}), even below the minimum withdrawal.",
+  "Suppression demandée : votre solde se retirera en entier une fois tout le reste terminé.": "Deletion requested: your balance will be withdrawn in full once everything else is settled.",
+  "Suppression de votre compte demandée : retirez tout votre solde ({amount}), même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.": "Account deletion requested: withdraw your whole balance ({amount}), even below the minimum withdrawal. After this withdrawal, the request can no longer be cancelled.",
   "Sous le retrait minimum, retirez tout votre solde disponible ({amount}) avant la suppression de votre compte.": "Below the minimum withdrawal, withdraw your whole available balance ({amount}) before your account is deleted.",
 });

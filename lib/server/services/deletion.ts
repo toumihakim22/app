@@ -1,14 +1,15 @@
 // Suppression d'un compte (mission globale, phase 3 F ; règles et textes : lib/server/deletion.ts). Le titulaire la
-// demande dans Paramètres (requestDeletion) et peut l'annuler (cancelDeletion) ; l'équipe supprime le compte
+// demande dans Paramètres (requestDeletion) et peut l'annuler (cancelDeletion) jusqu'à son retrait de clôture
+// (closingRequested) ; l'équipe supprime le compte
 // (anonymizeAccount) quand plus rien ne lui est dû ni n'est en cours (deletionBlockers), même sans demande dans l'app
 // (demande reçue par email, par exemple), avec un motif. La version autonome n'en tient pas.
-import { and, eq, gt, inArray, isNull, max, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, like, max, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
 import { AUDIT_REASON_MIN } from "../audit";
 import {
-  accountDeletedText, DELETED_ACCOUNT_NAME, deletedEmail, deletionCancelledText, deletionReasonRequiredText, deletionRequestedText, deletionRequestNotice,
-  DELETION_ADMIN, DELETION_ALREADY_REQUESTED, DELETION_BLOCKED, DELETION_DONE, DELETION_NOT_REQUESTED, DELETION_PASSWORD_WRONG, DELETION_REQUESTED_NOTICE,
+  accountDeletedText, CLOSING_PREFIX, DELETED_ACCOUNT_NAME, deletedEmail, deletionCancelledText, deletionReasonRequiredText, deletionRequestedText, deletionRequestNotice,
+  DELETION_ADMIN, DELETION_ALREADY_REQUESTED, DELETION_BLOCKED, DELETION_DONE, DELETION_FINAL, DELETION_NOT_REQUESTED, DELETION_PASSWORD_WRONG, DELETION_REQUESTED_NOTICE,
   replaceName, type DeletionBlocker,
 } from "../deletion";
 import { audit, logActivity, notify, notifyRole, type Tx } from "../events";
@@ -60,6 +61,20 @@ export async function deletionBlockers(db: Tx, user: Pick<User, "id" | "role" | 
 }
 
 /**
+ * Retrait de clôture demandé (en cours ou versé) depuis la demande de suppression en cours (`since`, sa date) : la demande
+ * est alors définitive (cancelDeletion la refuse) et le compte n'accepte plus de nouveaux clips (submitClip). Un retrait
+ * de clôture refusé par l'équipe ne compte pas : le titulaire peut de nouveau annuler. À lire sous le verrou du compte,
+ * comme requestWithdrawal qui crée ce retrait.
+ */
+export async function closingRequested(db: Tx, userId: string, since: Date | null) {
+  if (!since) return false;
+  const [r] = await db.select({ count: sql<string>`count(*)` }).from(T).where(and(
+    eq(T.userId, userId), eq(T.type, "retrait"), inArray(T.status, ["En cours", "Validé"]), gte(T.createdAt, since), like(T.label, `${CLOSING_PREFIX}%`),
+  ));
+  return n(r?.count) > 0;
+}
+
+/**
  * Ce qui empêche encore la suppression de ce compte, pour la fiche du compte (équipe) : la liste s'affiche avant que l'équipe
  * ne tente la suppression, que le titulaire l'ait demandée ou non. Rien pour un admin ou un compte déjà supprimé.
  */
@@ -92,12 +107,16 @@ export async function requestDeletion(user: User, password?: string) {
   });
 }
 
-/** Le titulaire annule sa demande de suppression : son compte n'est plus proposé à la suppression. */
+/**
+ * Le titulaire annule sa demande de suppression : son compte n'est plus proposé à la suppression. Plus possible une fois
+ * son retrait de clôture demandé (closingRequested), sauf si l'équipe le refuse.
+ */
 export async function cancelDeletion(user: User) {
   const db = await getDb();
   await db.transaction(async (tx) => {
     const [me] = await tx.select({ requestedAt: U.deletionRequestedAt }).from(U).where(eq(U.id, user.id)).for("update");
     if (!me?.requestedAt) throw badRequest(DELETION_NOT_REQUESTED);
+    if (await closingRequested(tx, user.id, me.requestedAt)) throw badRequest(DELETION_FINAL);
     await tx.update(U).set({ deletionRequestedAt: null }).where(eq(U.id, user.id));
     await logActivity(tx, "↩️", deletionCancelledText(user.name));
   });

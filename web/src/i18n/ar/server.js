@@ -584,6 +584,9 @@ Object.assign(I18N.ar, {
 Object.assign(I18N.ar, {
   "La suppression de votre compte est déjà demandée": "سبق أن طُلب حذف حسابك",
   "Aucune demande de suppression en cours": "لا يوجد طلب حذف قيد المعالجة",
+  "Sous le retrait minimum, votre solde se retire en entier une fois tout le reste terminé (gains en rétention, clips et contestations en cours)": "إذا كان رصيدك دون الحد الأدنى للسحب، يُسحب كاملًا بعد تسوية كل ما تبقى (الأرباح قيد الحجز، والمقاطع والاعتراضات الجارية)",
+  "Votre retrait de clôture est demandé : la suppression de votre compte ne peut plus être annulée": "طُلب سحبك الختامي: لم يعد بالإمكان إلغاء حذف حسابك",
+  "Votre retrait de clôture est demandé : votre compte va être supprimé et n'accepte plus de nouveaux clips": "طُلب سحبك الختامي: سيُحذف حسابك ولم يعد يقبل مقاطع جديدة",
   "Mot de passe incorrect": "كلمة المرور غير صحيحة",
   "Confirmez la demande de suppression": "أكّد طلب الحذف",
   "Ce compte ne peut pas encore être supprimé : de l'argent lui est dû ou des opérations sont en cours.": "لا يمكن حذف هذا الحساب بعد: له مستحقات مالية أو عمليات جارية.",

@@ -570,6 +570,9 @@ Object.assign(I18N.en, {
 Object.assign(I18N.en, {
   "La suppression de votre compte est déjà demandée": "Deletion of your account has already been requested",
   "Aucune demande de suppression en cours": "No deletion request in progress",
+  "Sous le retrait minimum, votre solde se retire en entier une fois tout le reste terminé (gains en rétention, clips et contestations en cours)": "Below the minimum withdrawal, your balance is withdrawn in full once everything else is settled (earnings on hold, clips and appeals in progress)",
+  "Votre retrait de clôture est demandé : la suppression de votre compte ne peut plus être annulée": "Your closing withdrawal has been requested: the deletion of your account can no longer be cancelled",
+  "Votre retrait de clôture est demandé : votre compte va être supprimé et n'accepte plus de nouveaux clips": "Your closing withdrawal has been requested: your account is about to be deleted and no longer accepts new clips",
   "Mot de passe incorrect": "Incorrect password",
   "Confirmez la demande de suppression": "Confirm the deletion request",
   "Ce compte ne peut pas encore être supprimé : de l'argent lui est dû ou des opérations sont en cours.": "This account cannot be deleted yet: money is owed to it or operations are pending.",
