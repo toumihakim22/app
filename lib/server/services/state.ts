@@ -59,7 +59,7 @@ function daily30(rows: { d: string; v: number }[]) {
 
 /**
  * Tout ce que l'interface affiche pour l'utilisateur connecté, filtré selon son rôle.
- * Un clipper ne voit que ses données, une agence ses campagnes et les clips reçus, l'admin tout.
+ * Un clipper ne voit que ses données, une agence ses campagnes et les compteurs des clips reçus, l'admin tout.
  */
 export async function stateFor(user: User) {
   const db = await getDb();
@@ -77,12 +77,10 @@ export async function stateFor(user: User) {
     : [];
   const clippersOf = new Map(memberCounts.map((r) => [r.id, Number(r.n)]));
 
-  // Clips : les siens pour un clipper, ceux reçus sur ses campagnes pour une agence. L'équipe n'en reçoit ici que les
-  // compteurs et les clips dont ses pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page
-  // (GET /api/admin/clips, services/clip-pages.ts).
-  const pubRows = isAdmin ? [] : await db.select().from(P).where(
-    isAgency ? (campaignIds.length ? inArray(P.campaignId, campaignIds) : sql`false`) : eq(P.userId, user.id),
-  ).orderBy(desc(P.createdAt));
+  // Clips : les siens pour un clipper. Une agence n'en reçoit ici que les compteurs de chaque campagne (clipStats, plus
+  // bas) : ses clips reçus arrivent page par page (GET /api/agency/clips) ; l'équipe, les compteurs et les clips dont ses
+  // pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page (GET /api/admin/clips, services/clip-pages.ts).
+  const pubRows = isClipper ? await db.select().from(P).where(eq(P.userId, user.id)).orderBy(desc(P.createdAt)) : [];
 
   // Conversations de campagne : les siennes pour un clipper (campagnes qu'il voit), celles de ses campagnes pour une
   // agence, celles des campagnes de ClipBoost pour l'admin (une agence répond seule à ses clippers).
@@ -96,10 +94,10 @@ export async function stateFor(user: User) {
     msgRows = team.length ? await db.select().from(MS).where(inArray(MS.campaignId, team)) : [];
   }
 
-  // Utilisateurs visibles : les auteurs des clips et des conversations pour une agence, soi-même pour un clipper. L'équipe
-  // reçoit plus bas les comptes que ses données nomment (adminUserWorkingSet) ; sa liste des comptes arrive page par page
-  // (GET /api/admin/users, services/user-pages.ts).
-  const seenIds = [...new Set([...pubRows.map((p) => p.userId), ...(isAgency ? msgRows.map((m) => m.clipperId) : [])])];
+  // Utilisateurs visibles : les auteurs des conversations pour une agence (ceux de ses clips arrivent avec leurs pages),
+  // soi-même pour un clipper. L'équipe reçoit plus bas les comptes que ses données nomment (adminUserWorkingSet) ; sa liste
+  // des comptes arrive page par page (GET /api/admin/users, services/user-pages.ts).
+  const seenIds = isAgency ? [...new Set(msgRows.map((m) => m.clipperId))] : [];
   const userRows = isAdmin ? []
     : await db.select().from(schema.users).where(or(eq(schema.users.id, user.id), seenIds.length ? inArray(schema.users.id, seenIds) : sql`false`));
 
@@ -139,8 +137,9 @@ export async function stateFor(user: User) {
   const appealRows = isAdmin ? await db.select().from(A).orderBy(desc(A.createdAt))
     : isClipper ? await db.select().from(A).where(eq(A.userId, user.id)).orderBy(desc(A.createdAt)) : [];
   // Équipe : clips des recours et des retraits à risque (adminWorkingSet), compteurs de tous les clips et de chaque campagne.
+  // Agence : compteurs des clips de chacune de ses campagnes.
   const adminClips = isAdmin ? await adminWorkingSet(db, appealRows.map((a) => a.publicationId)) : [];
-  const clipStats = isAdmin ? await campaignClipStats(db) : null;
+  const clipStats = isAdmin ? await campaignClipStats(db) : isAgency ? await campaignClipStats(db, campaignIds) : null;
   // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
   const leaderboard = isClipper || isAdmin ? await leaderboardState(user, settings.weeklyPrizes) : null;
   // Équipe : comptes que ses données nomment (opérations, recours et leur décideur, clips, conversations, classement), avec
@@ -157,8 +156,10 @@ export async function stateFor(user: User) {
     const rows = await db.select({ d: sql<string>`to_char(${schema.users.createdAt}, 'YYYY-MM-DD')`, v: sql<number>`count(*)` }).from(schema.users).where(and(ne(schema.users.role, "admin"), gte(schema.users.createdAt, since))).groupBy(sql`1`);
     series = { daily: daily30(rows), label: "Inscriptions par jour" };
   } else {
+    // Agence : gains versés pour les clips de ses campagnes.
+    const received = isAgency && campaignIds.length ? inArray(T.publicationId, db.select({ id: P.id }).from(P).where(inArray(P.campaignId, campaignIds))) : sql`false`;
     const rows = await db.select({ d: sql<string>`to_char(${T.createdAt}, 'YYYY-MM-DD')`, v: sql<number>`sum(${T.amount})` }).from(T)
-      .where(and(eq(T.type, "gain"), gte(T.createdAt, since), isAgency ? (campaignIds.length ? inArray(T.publicationId, pubRows.map((p) => p.id).concat("_")) : sql`false`) : eq(T.userId, user.id)))
+      .where(and(eq(T.type, "gain"), gte(T.createdAt, since), isAgency ? received : eq(T.userId, user.id)))
       .groupBy(sql`1`);
     series = { daily: daily30(rows), label: isAgency ? "Budget consommé par jour (DA)" : "Gains par jour (DA)" };
   }
@@ -185,13 +186,14 @@ export async function stateFor(user: User) {
     })),
     // Équipe : nombre de comptes par rôle et de clippers suspendus (vue d'ensemble, liste des utilisateurs).
     ...(isAdmin ? { userCounts: await userCounts(db) } : {}),
-    // clipStats (équipe) : clips reçus, en attente et vues des clips validés de la campagne (ses clips arrivent page par page).
+    // clipStats (équipe, agence) : clips reçus de la campagne, par statut, et vues des clips validés (ses clips arrivent page
+    // par page).
     campaigns: campaignRows.map((c) => (isClipper ? clipperCampaign(c, clippersOf.get(c.id) ?? 0)
       : { ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0,
         ...(clipStats ? { clipStats: clipStats.get(c.id) ?? NO_CLIP_STATS } : {}) })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
     // Score de risque, signaux et propriété de la vidéo : pour l'admin seulement (publicationView) ; son historique jour
-    // par jour à part (clipHistory).
+    // par jour à part (clipHistory). Agence : aucun (ses clips reçus arrivent page par page).
     publications: (isAdmin ? adminClips : pubRows).map((p) => publicationView(p, isAdmin)),
     // Équipe : nombre de clips par statut, vues des clips validés, clips en attente sous le seuil de paiement (vue d'ensemble,
     // modération, badge de la navigation).

@@ -79,13 +79,13 @@ function agCampaignRow(c) {
 }
 
 function gApercu() {
-  const u = me(), list = myCampaigns(), clips = clipsOf(list.map((c) => c.id)), pending = agPendingCredit();
+  const u = me(), list = myCampaigns(), clips = agClipTotals(list), pending = agPendingCredit();
   const hello = t("Bonjour {name}", { name: esc((u.contact || u.name).split(" ")[0]) });
   const intro = t("{name} · activité au {date}", { name: bidi(u.name), date: date(agToday()) });
   if (!list.length) return `${pageHeader(hello, t("{name} · bienvenue sur {brand}", { name: bidi(u.name) }))}<div class="mt-6">${agOnboarding(u, pending)}</div>`;
 
   const { spent, engaged, left } = agTotals(list);
-  const views = list.reduce((s, c) => s + campaignViews(c), 0), inReview = clips.filter((p) => p.status === "En attente").length;
+  const views = clips.views, inReview = clips.pending;
   // Aucun KPI en vert : ce sont des dépenses.
   const kpis = [
     kpi({ label: t("Crédit disponible"), value: bigMoney(u.credit),
@@ -93,7 +93,7 @@ function gApercu() {
     kpi({ label: t("Budget consommé"), value: bigMoney(spent), sub: t("sur {amount} engagés", { amount: da(engaged) }),
       extra: `<div class="mt-3">${progress(spent, engaged, { label: false, aria: t("Part du budget engagé déjà consommée") })}</div>` }),
     kpi({ label: t("Vues générées"), value: kpiValue(fmt(views)), sub: views ? t("soit {rate}", { rate: rate(Math.round((spent / views) * 1000)) }) : t("Clips validés uniquement") }),
-    kpi({ label: t("Clips reçus"), value: kpiValue(fmt(clips.length)), sub: inReview ? t("{count} en modération", { count: fmt(inReview) }) : t("Aucun en modération") }),
+    kpi({ label: t("Clips reçus"), value: kpiValue(fmt(clips.total)), sub: inReview ? t("{count} en modération", { count: fmt(inReview) }) : t("Aucun en modération") }),
   ];
 
   const period = state.period === 7 ? 7 : 30, series = (db.series.daily || []).slice(-period);
@@ -109,6 +109,9 @@ function gApercu() {
       : emptyState("chart", t("Aucune dépense sur la période"), t("Le budget est consommé dès que les clips validés de vos campagnes génèrent des vues."), "", { inCard: true })}</div>`;
 
   const attention = [agRefusedAlert(list), agShortfallAlert(list)].filter(Boolean);
+  // Derniers clips reçus : les 4 premiers de la première page de la liste (celle de « Tous » dans Clips reçus).
+  const recent = clips.total ? admPage(agClipUrl()) : null, recentPage = recent && recent.data;
+  const noClip = emptyState("film", t("Aucun clip reçu pour l'instant"), t("Les clips publiés par les clippers sur vos campagnes apparaîtront ici."));
   return `${pageHeader(hello, intro, `<span class="lg:hidden">${agNewBtn()}</span>`)}
     ${attention.length ? `<div class="mt-6 grid gap-3">${attention.join("")}</div>` : ""}
     <div class="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
@@ -118,7 +121,6 @@ function gApercu() {
         <ul class="-mx-2 mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">${list.slice(0, 4).map(agCampaignRow).join("")}${list.length < 4 ? agNewRow() : ""}</ul>
         <div class="mt-auto pt-5"><dl class="flex items-baseline justify-between gap-3 border-t border-line pt-4 text-small"><dt class="text-fg-muted">${t("Restant à consommer")}</dt><dd class="font-medium">${money(left)}</dd></dl></div>`, "flex flex-col p-5")}
     </div>
-    ${sectionHeader(t("Derniers clips reçus"), clips.length ? "#/agence/clips" : "", t("Tout voir"))}
-    ${clips.length ? publicationsTable(clips.slice(0, 4), { showUser: true, amountLabel: "Coût" })
-      : emptyState("film", t("Aucun clip reçu pour l'instant"), t("Les clips publiés par les clippers sur vos campagnes apparaîtront ici."))}`;
+    ${sectionHeader(t("Derniers clips reçus"), clips.total ? "#/agence/clips" : "", t("Tout voir"))}
+    ${!recent ? noClip : !recentPage ? admPageWaiting(recent) : recentPage.items.length ? publicationsTable(recentPage.items.slice(0, 4), { showUser: true, amountLabel: "Coût" }) : noClip}`;
 }

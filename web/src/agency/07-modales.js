@@ -107,12 +107,16 @@ function agencyModal() {
     const c = agMine(m.id);
     if (!c) return "";
     const live = !agEditable(c), pending = c.status === "En attente", refused = c.status === "Refusée", u = me();
-    const clips = clipsOf([c.id]), views = campaignViews(c), cost = withCommission(c.budget, c.commissionRate);
+    const st = agClipStats(c), views = st.views, cost = withCommission(c.budget, c.commissionRate);
+    // Clips reçus (campagne en ligne ou terminée) : compteurs envoyés avec l'état (agClipStats), les 5 plus récents demandés
+    // au serveur (première page de ses clips).
+    const firstPage = live && st.total ? admPage(agClipUrl({ campaign: c.id })) : null, clips = firstPage && firstPage.data ? firstPage.data.items : [];
+    const noClip = `<p class="rounded-tile border border-dashed border-line-strong px-4 py-6 text-center text-small text-fg-muted">${t("Aucun clip pour l'instant.")}</p>`;
     const tiles = [
       [t("Tarif"), `${fmt(c.rate)}${NB}${t("DA")}`, t("pour 1 000 vues")],
       [t("Seuil"), da(c.minPayout), t("dès {views}", { views: plural(viewsFor(c, c.minPayout), "vue", "vues") })],
       [capLabel(c), da(c.maxPayout), t("atteint à {views}", { views: plural(viewsFor(c, c.maxPayout), "vue", "vues") })],
-      ...(live ? [[t("Clippers"), fmt(c.clippers), t("ont rejoint")], [t("Clips"), fmt(clips.length), t("{count} en modération", { count: fmt(clips.filter((p) => p.status === "En attente").length) })], [t("Vues"), fmt(views), t("clips validés")]] : []),
+      ...(live ? [[t("Clippers"), fmt(c.clippers), t("ont rejoint")], [t("Clips"), fmt(st.total), t("{count} en modération", { count: fmt(st.pending) })], [t("Vues"), fmt(views), t("clips validés")]] : []),
     ];
     const notice = refused
       ? alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words"${c.reviewNote ? ' dir="auto"' : ""}>${c.reviewNote ? esc(c.reviewNote) : noReason}</p><p class="mt-2">${t("Corrigez la campagne puis relancez-la : elle repassera en vérification. Vous pouvez aussi la supprimer.")}</p>`)
@@ -141,13 +145,13 @@ function agencyModal() {
           <div><p class="text-small font-medium text-fg">${t("Règles")}</p>${c.rules.length ? `<ul class="mt-2 grid gap-1.5">${c.rules.map((r) => `<li class="flex gap-2 text-sm text-fg">${icon("check", "mt-0.5 size-4 shrink-0 text-income")}<span class="min-w-0 break-words">${esc(r)}</span></li>`).join("")}</ul>` : `<p class="mt-2 text-sm text-fg-subtle">${t("Aucune règle particulière.")}</p>`}</div>
           <div><p class="text-small font-medium text-fg">${t("Plateformes")}</p><div class="mt-2 flex flex-wrap gap-1.5">${PLATFORMS.filter((p) => (c.platforms || []).includes(p)).map(platformTag).join("")}</div></div>
         </div>
-        ${live ? `<div class="mt-6"><div class="mb-2 flex items-baseline justify-between gap-3"><p class="text-small font-medium text-fg">${t("Clips reçus")}</p>${clips.length > 5 ? agMoreLink("#/agence/clips", t("Voir les {count}", { count: fmt(clips.length) })) : ""}</div>
-          ${clips.length ? `<ul class="divide-y divide-line rounded-tile border border-line px-3">${clips.slice(0, 5).map((p) => { const owner = userById(p.userId); return `<li class="flex items-center gap-3 py-2.5">
+        ${live ? `<div class="mt-6"><div class="mb-2 flex items-baseline justify-between gap-3"><p class="text-small font-medium text-fg">${t("Clips reçus")}</p>${st.total > 5 ? agMoreLink("#/agence/clips", t("Voir les {count}", { count: fmt(st.total) })) : ""}</div>
+          ${firstPage && !firstPage.data ? admPageWaiting(firstPage, { inModal: true }) : clips.length ? `<ul class="divide-y divide-line rounded-tile border border-line px-3">${clips.slice(0, 5).map((p) => { const owner = userById(p.userId); return `<li class="flex items-center gap-3 py-2.5">
             ${owner ? avatar(owner, "sm") : ""}
             <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="rounded-sm hover:underline ${FOCUS}">${bidi(p.title)}</a>` : bidi(p.title)}</p>
               <p class="flex min-w-0 items-center gap-1 text-xs tabular-nums text-fg-subtle"><span class="min-w-0 truncate">${esc((owner || {}).name || t("Clipper"))}</span><span class="shrink-0" aria-hidden="true">·</span>${icon(PLATFORM_ICON[p.platform] || "film", "size-3.5 shrink-0")}<span class="shrink-0">${esc(p.platform)} · ${plural(p.views, "vue", "vues")}</span></p></div>
             <div class="flex shrink-0 flex-col items-end gap-1"><span class="text-sm font-medium">${p.status === "Validée" ? money(earningsOf(p)) : `<span class="text-fg-subtle">—</span>`}</span>${statusBadge(p.status)}</div></li>`; }).join("")}</ul>`
-            : `<p class="rounded-tile border border-dashed border-line-strong px-4 py-6 text-center text-small text-fg-muted">${t("Aucun clip pour l'instant.")}</p>`}</div>` : ""}`,
+            : noClip}</div>` : ""}`,
     });
   }
   if (m.type === "ag-topup") {
