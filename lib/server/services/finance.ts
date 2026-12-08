@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notExists, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
-import { logActivity, notify } from "../events";
+import { audit, logActivity, notify } from "../events";
 import { badRequest, notFound } from "../http";
 import {
   accountLabel, agencyAccount, campaignAccount, campaignReserveLeft, clipperAccount, correctionNegativeText, correctionNotice, correctionText, entryView,
@@ -159,8 +159,10 @@ export async function addManualEntry(admin: User, input: ManualEntry) {
   const db = await getDb();
   await db.transaction(async (tx) => {
     if (input.kind === "frais_prestataire") {
-      await recordMoves(tx, [manualMove(input, admin.id, manualDate(input.date, now))]);
+      const at = manualDate(input.date, now);
+      await recordMoves(tx, [manualMove(input, admin.id, at)]);
       await logActivity(tx, "🧾", providerFeeText(input.amount, input.note, admin.name));
+      await audit(tx, admin, "registre.frais", { type: "registre", id: "frais_prestataire" }, { reason: input.note, details: { amount: input.amount, date: utcDay(at) } });
       return;
     }
     const [agency] = await tx.select({ id: U.id, name: U.name, role: U.role, credit: U.credit }).from(U).where(eq(U.id, input.agencyId)).for("update");
@@ -171,5 +173,6 @@ export async function addManualEntry(admin: User, input: ManualEntry) {
     await recordMoves(tx, [manualMove(input, admin.id, now)]);
     await notify(tx, agency.id, "🧾", correctionNotice(delta, input.note), "#/agence/budget");
     await logActivity(tx, "🧾", correctionText(agency.name, delta, input.note, admin.name));
+    await audit(tx, admin, "registre.correction", { type: "compte", id: agency.id }, { reason: input.note, details: { amount: delta, before: agency.credit, after: agency.credit + delta } });
   });
 }

@@ -85,7 +85,7 @@ test("frais d'un retrait : refusé quand ils atteignent le montant demandé ; un
   assert.equal(await available(), 769);
   await assert.rejects(reviewTransaction(admin, old.id, { approve: true, expectedAmount: 80, confirmRisk: true }), isApiError(400, WITHDRAWAL_FEE_TOO_HIGH));
   assert.equal((await db.select().from(T).where(eq(T.id, old.id)))[0].status, "En cours");
-  await reviewTransaction(admin, old.id, { approve: false });
+  await reviewTransaction(admin, old.id, { approve: false, reason: "Frais supérieurs au montant" });
   assert.deepEqual([(await db.select().from(T).where(eq(T.id, old.id)))[0].status, await available()], ["Refusé", 849]);
 });
 
@@ -128,6 +128,6 @@ test("compte d'un retrait : celui de la demande, même si le clipper change de c
   const [legacy] = await db.insert(T).values({ id: newId(), ref: newRef(), userId: amira.id, type: "retrait", amount: -1000, status: "En cours", method: "CCP", payoutAccount: null, label: "Retrait vers CCP" }).returning();
   await assert.rejects(reviewTransaction(admin, legacy.id, { approve: true, expectedAmount: 1000 }), isApiError(400, WITHDRAWAL_ACCOUNT_MISSING));
   assert.equal((await withdrawal(legacy.id)).status, "En cours");
-  await reviewTransaction(admin, legacy.id, { approve: false });
+  await reviewTransaction(admin, legacy.id, { approve: false, reason: "Compte de retrait manquant" });
   assert.equal((await withdrawal(legacy.id)).status, "Refusé");
 });

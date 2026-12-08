@@ -52,7 +52,7 @@ test("lien de parrainage public : prénom du parrain seulement ; code inconnu, d
   fails(await client()("GET", "/api/referral/INCONNU1"), 404, "Code de parrainage inconnu");
   fails(await client()("GET", "/api/referral/%3Cscript%3E"), 404, "Code de parrainage inconnu");
   assert.equal((await state(agency)).referral, undefined);
-  ok(await team("PATCH", `/api/admin/users/${sponsor.id}`, { status: "Suspendu" }), "parrain suspendu");
+  ok(await team("PATCH", `/api/admin/users/${sponsor.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "parrain suspendu");
   fails(await client()("GET", `/api/referral/${code}`), 404, "Code de parrainage inconnu");
 });
 
@@ -88,7 +88,7 @@ test("prime refusée, raison au journal : compte de retrait commun, clips à ris
   const risky = await referee(team, live, code, { views: 300_000 });
   const suspended = await referee(team, live, code);
   for (const c of [sameAccount, risky, suspended]) ok(await c("POST", "/api/withdrawals", { amount: 3_000 }), "retrait demandé");
-  ok(await team("PATCH", `/api/admin/users/${suspended.id}`, { status: "Suspendu" }), "filleul suspendu");
+  ok(await team("PATCH", `/api/admin/users/${suspended.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "filleul suspendu");
   for (const c of [sameAccount, risky, suspended]) await pay(team, c, 3_000);
   const journal = (await state(team)).activity.map((a: Note) => a.text);
   for (const line of [

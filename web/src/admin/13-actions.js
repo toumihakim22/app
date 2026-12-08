@@ -1,12 +1,13 @@
-// Espace Admin (13/14) : actions des boutons et envoi des formulaires.
+// Espace Admin (13/15) : actions des boutons et envoi des formulaires.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Actions ----------
 // Messages de confirmation (toasts) : texte brut traduit, échappé par toast() ; les paramètres ne sont donc pas échappés.
 
 function handleAdminAction(action, el) {
-  // Finances (14-finances.js).
+  // Finances (14-finances.js) et journal d'audit (15-journal.js).
   if (action.startsWith("adm-fin-")) return admFinanceAction(action, el);
+  if (action.startsWith("adm-aud-")) return admJournalAction(action, el);
   const id = el.dataset.id, v = el.dataset.value;
   switch (action) {
     case "adm-user-status": state.adm.userStatus = v; return render();
@@ -39,10 +40,9 @@ function handleAdminAction(action, el) {
     case "adm-user-toggle": {
       const u = userById(id);
       if (!u) return;
-      // La suspension demande une confirmation ; la réactivation est immédiate.
-      if (u.status === "Actif" && !el.dataset.confirm) return admOpen({ type: "suspend", id });
-      const next = u.status === "Actif" ? "Suspendu" : "Actif";
-      return act("PATCH", `/api/admin/users/${id}`, { status: next }, next === "Suspendu" ? t("{name} : compte suspendu", { name: u.name }) : t("{name} : compte réactivé", { name: u.name }), () => admPop(["suspend"], id));
+      // La suspension demande un motif (modale, formulaire adm-suspend) ; la réactivation est immédiate.
+      if (u.status === "Actif") return admOpen({ type: "suspend", id });
+      return act("PATCH", `/api/admin/users/${id}`, { status: "Actif" }, t("{name} : compte réactivé", { name: u.name }));
     }
     // Fiches d'examen, ouvertes sur place.
     case "adm-camp": return admOpenSheet("adm-camp", id);
@@ -185,15 +185,24 @@ function handleAdminSubmit(form, data) {
       t("Clip validé, gains crédités au clipper"), () => admPop(["adm-validate", "adm-clip"], m.id));
   }
   // Retrait ou recharge (confirmation) : le montant affiché est envoyé au serveur, qui le compare à celui de l'opération ;
-  // payer un retrait à risque demande la case (confirmRisk), exigée aussi par le serveur. Refus : rien à confirmer.
+  // payer un retrait à risque demande la case (confirmRisk), exigée aussi par le serveur. Refus : motif obligatoire (3 à
+  // 300 caractères), transmis au clipper ou à l'agence et gardé au journal d'audit.
   if (form === "adm-tx") {
-    const tx = db.transactions.find((x) => x.id === m.id), approve = !!m.approve;
+    const tx = db.transactions.find((x) => x.id === m.id), approve = !!m.approve, reason = String(data.reason || "").trim();
     if (!tx) return;
     const risk = approve && tx.type === "retrait" && admWithdrawalRisk(tx.userId).any;
     if (risk && data.confirmRisk !== "on") return admInvalid(form, "confirmRisk", t("Cochez la case pour confirmer avoir examiné ces alertes."));
+    if (!approve && reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif du refus (3 caractères minimum)."));
     const msg = tx.type === "retrait" ? (approve ? t("Virement de {amount} confirmé", { amount: da(admNet(tx)) }) : t("Retrait de {amount} rejeté", { amount: da(-tx.amount) }))
       : approve ? t("Recharge de {amount} créditée à l'agence", { amount: da(tx.amount) }) : t("Recharge de {amount} rejetée", { amount: da(tx.amount) });
-    return act("POST", `/api/transactions/${m.id}/review`, approve ? { approve, expectedAmount: Math.abs(tx.amount), ...(risk ? { confirmRisk: true } : {}) } : { approve }, msg, () => admPop(["adm-tx"], m.id));
+    return act("POST", `/api/transactions/${m.id}/review`, approve ? { approve, expectedAmount: Math.abs(tx.amount), ...(risk ? { confirmRisk: true } : {}) } : { approve, reason }, msg, () => admPop(["adm-tx"], m.id));
+  }
+  // Suspension d'un compte : motif obligatoire (3 à 300 caractères), gardé au journal d'audit.
+  if (form === "adm-suspend") {
+    const u = userById(m.id), reason = String(data.reason || "").trim();
+    if (!u) return;
+    if (reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif de la suspension (3 caractères minimum)."));
+    return act("PATCH", `/api/admin/users/${m.id}`, { status: "Suspendu", reason }, t("{name} : compte suspendu", { name: u.name }), () => admPop(["suspend"], m.id));
   }
   // Approbation d'une campagne (confirmation) : montant débité à l'agence envoyé au serveur, qui refuse s'il a changé.
   if (form === "adm-camp-approve") {

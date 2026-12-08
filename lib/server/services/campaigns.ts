@@ -2,7 +2,7 @@ import { count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { CampaignStatus, CapScope } from "../db/schema";
 import type { User } from "../auth";
-import { logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyRole } from "../events";
 import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
@@ -58,6 +58,7 @@ export async function createCampaign(user: User, input: CampaignInput) {
     if (isAdmin) {
       await notifyRole(tx, "clipper", "🎯", `Nouvelle campagne : ${title} (${input.rate} DA /1K).`, link.clipperCampaign(id));
       await logActivity(tx, "🎯", `Campagne « ${title} » publiée.`);
+      await audit(tx, user, "campagne.publiee", { type: "campagne", id }, { details: { title, brand: input.brand!.trim(), budget: input.budget, rate: input.rate } });
     } else {
       await notify(tx, user.id, "⏳", `Votre campagne « ${title} » est en cours de vérification.`, link.agencyCampaign(id));
       await notifyRole(tx, "admin", "🏢", `${user.name} a soumis la campagne « ${title} ».`, link.adminCampaign(id));
@@ -93,6 +94,8 @@ export async function updateCampaign(user: User, id: string, input: CampaignInpu
       updatedAt: new Date(),
       ...(relaunch ? { status: "En attente" as const, reviewNote: null } : {}),
     }).where(eq(schema.campaigns.id, id));
+    // Budget changé avant le financement : rien n'est prélevé ici (montant confirmé par l'équipe à l'approbation).
+    if (input.budget !== c.budget) await audit(tx, user, "campagne.budget", { type: "campagne", id }, { details: { title, before: c.budget, after: input.budget, funded: false } });
     if (relaunch) {
       await notify(tx, user.id, "⏳", `Votre campagne « ${title} » a été relancée : elle est en cours de vérification.`, link.agencyCampaign(id));
       await notifyRole(tx, "admin", "✏️", `${user.name} a modifié et relancé la campagne « ${title} ».`, link.adminCampaign(id));
@@ -164,11 +167,14 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     if (c.status === "En attente" && next !== "Active" && next !== "Refusée") throw badRequest("Action impossible sur cette campagne");
 
     const patch: Partial<typeof c> = { status: next };
+    // Montants pour le journal d'audit : prélevé à l'approbation, rendu à la fin.
+    let funded: number | null = null, refunded: number | null = null;
     if (next === "Refusée") Object.assign(patch, { reviewNote: note, updatedAt: new Date() });
     if (isAdmin && c.status === "En attente" && next === "Active") {
       const cost = c.ownerId ? fundingCost(c.budget, c.commissionRate) : 0;
       if (expectedCost === undefined) throw badRequest(EXPECTED_COST_MISSING);
       if (expectedCost !== cost) throw conflict(fundingChangedText(cost, expectedCost));
+      funded = cost;
       patch.reviewNote = null;
       // Mise en ligne : seules les vidéos publiées après sont acceptées (contrôle de propriété des clips).
       patch.startedAt = c.startedAt ?? new Date();
@@ -182,6 +188,7 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     }
     if (next === "Terminée" && c.ownerId && c.reserved > 0) {
       const refund = endRefund(c);
+      refunded = refund;
       if (refund > 0) {
         await tx.update(schema.users).set({ credit: sql`${schema.users.credit} + ${refund}` }).where(eq(schema.users.id, c.ownerId));
         await recordMoves(tx, [refundMove({ id: c.id, ownerId: c.ownerId }, refund, user.id)]);
@@ -198,6 +205,19 @@ export async function setCampaignStatus(user: User, id: string, next: CampaignSt
     }
     if (c.status === "En attente" && next === "Active") await notifyRole(tx, "clipper", "🎯", `Nouvelle campagne : ${c.title} (${c.rate} DA /1K).`, link.clipperCampaign(c.id));
     await logActivity(tx, "🎯", `Campagne « ${c.title} » : ${c.status} → ${next}.`);
+    // Décisions de l'équipe au journal d'audit (la pause et la reprise par l'agence elle-même n'y vont pas).
+    if (isAdmin) {
+      const action = next === "Refusée" ? "campagne.refusee" : next === "Terminée" ? "campagne.terminee" : next === "En pause" ? "campagne.pause"
+        : c.status === "En attente" ? "campagne.approuvee" : "campagne.reprise";
+      await audit(tx, user, action, { type: "campagne", id }, {
+        reason: next === "Refusée" ? note : null,
+        details: {
+          title: c.title, from: c.status, to: next,
+          ...(funded !== null ? { budget: c.budget, commissionRate: c.commissionRate, debited: funded } : {}),
+          ...(refunded !== null ? { refunded } : {}),
+        },
+      });
+    }
   });
 }
 
@@ -214,6 +234,7 @@ export async function addBudget(user: User, id: string, amount: number) {
     if (c.status === "Terminée" || c.status === "Refusée") throw badRequest("Cette campagne est close");
     if (c.status === "En attente") {
       await tx.update(schema.campaigns).set({ budget: c.budget + amount }).where(eq(schema.campaigns.id, id));
+      await audit(tx, user, "campagne.budget", { type: "campagne", id }, { details: { title: c.title, before: c.budget, after: c.budget + amount, funded: false } });
       return;
     }
     const cost = topUpCost(c.budget, amount, c.commissionRate);
@@ -223,6 +244,7 @@ export async function addBudget(user: User, id: string, amount: number) {
     await tx.update(schema.campaigns).set({ budget: c.budget + amount, reserved: c.reserved + cost }).where(eq(schema.campaigns.id, id));
     await recordMoves(tx, [fundingMove("complement", { id: c.id, ownerId: user.id }, cost, user.id)]);
     await logActivity(tx, "💰", `${user.name} a ajouté ${fmt(amount)} au budget de « ${c.title} ».`);
+    await audit(tx, user, "campagne.budget", { type: "campagne", id }, { details: { title: c.title, before: c.budget, after: c.budget + amount, funded: true, debited: cost } });
   });
 }
 

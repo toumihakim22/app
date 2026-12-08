@@ -2,13 +2,13 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, isUniqueViolation, schema } from "../db";
 import { PLATFORM_HOSTS } from "../gradients";
 import type { User } from "../auth";
-import { logActivity, notify } from "../events";
+import { audit, logActivity, notify } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
 import { gainMoves } from "../ledger";
 import { belowMin, clipRisk, isHighRisk, isTeamCampaign, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, socialLinkError, utcDay, videoKeyOf, viewsFor, weekStart } from "../rules";
-import { getSettings } from "../settings";
+import { getSettings, type Settings } from "../settings";
 import { checkOwnership, isOwnershipPayable } from "./ownership";
 import { recordMoves } from "./ledger";
 
@@ -110,7 +110,7 @@ const paying = (c: { status: string }) => c.status === "Active" || c.status === 
  * 0012) n'est jamais payé, ni un clip dont la propriété n'est ni vérifiée par l'API ni confirmée par l'équipe
  * (ownership, migration 0013 : clip validé avant ce contrôle, en attente de confirmation).
  */
-export async function recordViews(id: string, views: number, likes?: number | null, { auto = false } = {}) {
+export async function recordViews(id: string, views: number, likes?: number | null, { auto = false, actor }: { auto?: boolean; actor?: User } = {}) {
   const db = await getDb();
   const settings = await getSettings();
   await db.transaction(async (tx) => {
@@ -127,14 +127,21 @@ export async function recordViews(id: string, views: number, likes?: number | nu
     const { score, flags } = await riskOf(tx, p, views, nextLikes);
     // Premier relevé du clip : ses vues deviennent la référence du classement (firstViews), jamais modifiée ensuite.
     await tx.update(schema.publications).set({ views, likes: nextLikes, checkedAt: now, riskScore: score, riskFlags: flags, firstViews: p.firstViews ?? views }).where(eq(schema.publications.id, id));
-    if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !isOwnershipPayable(p.ownership)) return;
-    if (Date.now() - p.approvedAt.getTime() > settings.earningDays * 86_400_000) return;
-    const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
-    if (!paying(c)) return;
-    const extra = payoutDelta(views, c, p.paid, await clipPaid(tx, p));
-    if (!extra) return;
-    await credit(tx, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
+    const amount = await payNewViews(tx, p, views, settings);
+    // Relevé saisi par l'équipe : au journal d'audit, avec l'éventuel gain qu'il a déclenché.
+    if (actor) await audit(tx, actor, "clip.vues", { type: "clip", id }, { details: { title: p.title, before: p.views, after: views, likesBefore: p.likes, likesAfter: nextLikes, amount } });
   });
+}
+
+/** Gain des vues supplémentaires d'un clip validé, verrouillé dans la transaction de recordViews (règles ci-dessus) : montant crédité, 0 sinon. */
+async function payNewViews(tx: Tx, p: Pub, views: number, settings: Settings) {
+  if (p.status !== "Validée" || !p.approvedAt || p.duplicateOf || !isOwnershipPayable(p.ownership)) return 0;
+  if (Date.now() - p.approvedAt.getTime() > settings.earningDays * 86_400_000) return 0;
+  const [c] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, p.campaignId)).for("update");
+  if (!paying(c)) return 0;
+  const extra = payoutDelta(views, c, p.paid, await clipPaid(tx, p));
+  if (extra) await credit(tx, p, c, extra, `${c.title} · vues supplémentaires`, settings.holdDays);
+  return extra;
 }
 
 type Tx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
@@ -224,6 +231,14 @@ export async function validateClip(tx: Tx, p: Pub, holdDays: number, { admin, co
 }
 
 /**
+ * Valeurs d'une validation pour le journal d'audit (reviewClip, recours accepté) : clip et montant crédité, propriété de la
+ * vidéo confirmée par l'équipe, score de risque accepté (lus sur le clip avant sa validation, comme validateClip).
+ */
+export const validationDetails = (p: Pub, amount: number) => ({
+  title: p.title, amount, ...(!isOwnershipPayable(p.ownership) ? { ownershipConfirmed: true } : {}), ...(isHighRisk(p.riskScore) ? { riskScore: p.riskScore } : {}),
+});
+
+/**
  * L'équipe confirme à la main la propriété de la vidéo d'un clip que l'API n'a pas vérifiée, hors validation : surtout un
  * clip validé avant le contrôle (migration 0013), dont les vues supplémentaires peuvent ensuite de nouveau être payées.
  * Un clip en attente est confirmé à sa validation (validateClip).
@@ -236,6 +251,7 @@ export async function confirmClipOwnership(admin: User, id: string) {
     if (isOwnershipPayable(p.ownership)) throw badRequest("La propriété de cette vidéo est déjà vérifiée");
     await tx.update(schema.publications).set(confirmedOwnership(admin, p, new Date())).where(eq(schema.publications.id, id));
     await logActivity(tx, "🛡️", ownershipConfirmedText(p.title, admin.name));
+    await audit(tx, admin, "clip.propriete", { type: "clip", id }, { details: { title: p.title, status: p.status } });
   });
 }
 
@@ -250,11 +266,13 @@ export async function reviewClip(admin: User, id: string, decision: { approve: t
       await tx.update(schema.publications).set({ status: "Refusée", reason: decision.reason }).where(eq(schema.publications.id, id));
       await notify(tx, p.userId, "⚠️", `Clip « ${p.title} » refusé : ${sentence(decision.reason)}`, link.clip(p.id));
       await logActivity(tx, "🚫", `Clip « ${p.title} » refusé par ${admin.name}.`);
+      await audit(tx, admin, "clip.refuse", { type: "clip", id }, { reason: decision.reason, details: { title: p.title } });
       return;
     }
     const amount = await validateClip(tx, p, settings.holdDays, { admin, confirmOwnership: decision.confirmOwnership, confirmRisk: decision.confirmRisk });
     if (!amount) await notify(tx, p.userId, "✅", `Votre clip « ${p.title} » a été validé.`, link.clip(p.id));
     await logActivity(tx, "✅", `Clip « ${p.title} » validé (${fmt(amount)}).`);
+    await audit(tx, admin, "clip.valide", { type: "clip", id }, { details: validationDetails(p, amount) });
   });
 }
 

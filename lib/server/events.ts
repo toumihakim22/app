@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "./db";
 import { schema } from "./db";
+import type { AuditAction, AuditTarget } from "./db/schema";
 import { newId } from "./ids";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0] | Db;
@@ -18,6 +19,18 @@ export async function notifyRole(db: Tx, role: "clipper" | "agence" | "admin", i
 
 export async function logActivity(db: Tx, icon: string, text: string) {
   await db.insert(schema.activity).values({ id: newId(), icon, text });
+}
+
+/**
+ * Inscrit une opération sensible au journal d'audit (lib/server/audit.ts), dans la transaction de l'appelant. actor : son
+ * auteur (null : une personne qui a accès au serveur, par un script) ; target : l'élément visé ; reason : le motif
+ * (espaces retirés, null si vide) ; details : les valeurs utiles (montants en DA, avant et après…), sans donnée secrète.
+ */
+export async function audit(db: Tx, actor: { id: string } | null, action: AuditAction, target: { type: AuditTarget; id: string }, { reason, details }: { reason?: string | null; details?: Record<string, unknown> } = {}) {
+  await db.insert(schema.auditLog).values({
+    id: newId(), actorId: actor?.id ?? null, action, targetType: target.type, targetId: target.id,
+    reason: reason?.trim() || null, details: details && Object.keys(details).length ? details : null,
+  });
 }
 
 export type { Tx };

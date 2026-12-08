@@ -1,4 +1,4 @@
-// Espace Admin (8/14) : classement hebdomadaire.
+// Espace Admin (8/15) : classement hebdomadaire.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Classement hebdomadaire ----------

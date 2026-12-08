@@ -141,7 +141,7 @@ test("comptes de l'équipe page par page : équipe seulement, filtres, recherche
   const team = await admin(), agency = await signup("agence"), sponsor = await signup("clipper");
   const referee = await verifiedClipper(["TikTok"], { ref: (await state(sponsor)).referral.code });
   const banned = await signup("clipper");
-  ok(await team("PATCH", `/api/admin/users/${banned.id}`, { status: "Suspendu" }), "clipper suspendu");
+  ok(await team("PATCH", `/api/admin/users/${banned.id}`, { status: "Suspendu", reason: "Fraude aux vues" }), "clipper suspendu");
   for (const who of [client({ ip: "203.0.113.97" }), sponsor, agency]) {
     const r = await who("GET", "/api/admin/users");
     assert.ok(r.status === 401 || r.status === 403, `accès refusé : ${r.status}`);

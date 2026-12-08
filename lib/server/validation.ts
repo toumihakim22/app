@@ -5,12 +5,19 @@ import fr from "zod/v4/locales/fr.js";
 import { PLATFORMS } from "./gradients";
 import { CAP_SCOPES, normalizeReferralCode } from "./rules";
 import { LEDGER_GROUP_NAMES, MANUAL_NOTE_MIN } from "./ledger";
+import { AUDIT_GROUP_NAMES, AUDIT_REASON_MAX, AUDIT_REASON_MIN } from "./audit";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
 z.config(fr());
 
 const text = (label: string, max: number) => z.string({ error: `${label} manquant` }).trim().min(1, `${label} obligatoire`).max(max, `${label} trop long`);
+/**
+ * Motif obligatoire d'une décision de l'équipe inscrite au journal d'audit (lib/server/audit.ts) : suspension d'un compte,
+ * refus d'un retrait ou d'une recharge. 3 à 300 caractères.
+ */
+const auditReason = (missing: string) => z.string({ error: `${missing} (${AUDIT_REASON_MIN} caractères minimum)` }).trim()
+  .min(AUDIT_REASON_MIN, `${missing} (${AUDIT_REASON_MIN} caractères minimum)`).max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`);
 const money = (label: string) => z.coerce.number({ error: `${label} invalide` }).int(`${label} invalide`).min(0, `${label} invalide`).max(1_000_000_000, `${label} trop élevé`);
 
 export const email = z.string().trim().toLowerCase().email("Adresse email invalide").max(200);
@@ -194,9 +201,10 @@ export const checkoutSchema = z.object({
 /** Mode simulé : issue du paiement choisie sur la page de paiement simulée (payé ou annulé). */
 export const simulatePaymentSchema = z.object({ paid: z.boolean() });
 /**
- * Décision de l'équipe sur une opération en attente : retrait à payer ou recharge annoncée à confirmer (refus : rien à
- * confirmer). Validation : expectedAmount, le montant affiché dans la confirmation (retrait : montant demandé ; recharge :
- * montant annoncé), comparé par le serveur ; confirmRisk : alertes de risque d'un retrait examinées (withdrawalRisks).
+ * Décision de l'équipe sur une opération en attente : retrait à payer ou recharge annoncée à confirmer. Validation :
+ * expectedAmount, le montant affiché dans la confirmation (retrait : montant demandé ; recharge : montant annoncé), comparé
+ * par le serveur ; confirmRisk : alertes de risque d'un retrait examinées (withdrawalRisks). Refus : motif obligatoire,
+ * transmis au clipper ou à l'agence et inscrit au journal d'audit.
  */
 export const reviewTransactionSchema = z.discriminatedUnion("approve", [
   z.object({
@@ -204,7 +212,7 @@ export const reviewTransactionSchema = z.discriminatedUnion("approve", [
     expectedAmount: z.number({ error: "Confirmez le montant de l'opération" }).int("Montant invalide").min(0, "Montant invalide"),
     confirmRisk: z.boolean().optional(),
   }),
-  z.object({ approve: z.literal(false) }),
+  z.object({ approve: z.literal(false), reason: auditReason("Indiquez le motif du refus") }),
 ], { error: "Indiquez votre décision" });
 /**
  * Filtres de l'export CSV des transactions (paramètres de GET /api/admin/transactions/export) : type, statut, période
@@ -291,7 +299,24 @@ export const ledgerEntrySchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("frais_prestataire"), amount: ledgerAmount, note: ledgerNote, date: exportDay("Date") }),
 ], { error: "Type d'écriture invalide" });
-export const userStatusSchema = z.object({ status: z.enum(["Actif", "Suspendu"]) });
+/**
+ * Statut d'un compte décidé par l'équipe : suspension avec un motif obligatoire, réactivation avec un motif facultatif ;
+ * l'un et l'autre sont inscrits au journal d'audit (le motif n'est pas envoyé au titulaire du compte).
+ */
+export const userStatusSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("Suspendu"), reason: auditReason("Indiquez le motif de la suspension") }),
+  z.object({ status: z.literal("Actif"), reason: z.string().trim().max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`).optional() }),
+], { error: "Statut invalide" });
+/**
+ * Journal d'audit page par page (paramètres de GET /api/admin/audit) : famille d'opérations (AUDIT_GROUPS), auteur (actor),
+ * élément visé (target : son identifiant), page. Un paramètre vide compte comme absent.
+ */
+export const auditListSchema = z.object({
+  group: exportOptional(z.enum(AUDIT_GROUP_NAMES, { error: "Famille d'opérations invalide" })),
+  actor: exportOptional(z.string().max(64, "Compte introuvable")),
+  target: exportOptional(z.string().max(64, "Élément introuvable")),
+  page: listPage,
+});
 /** Badge de vérification : demande d'une agence (message facultatif pour l'équipe), puis décision de l'admin. */
 export const verificationRequestSchema = z.object({ message: z.string().trim().max(300, "Message trop long (300 caractères maximum)").optional() });
 export const verificationReviewSchema = z.object({

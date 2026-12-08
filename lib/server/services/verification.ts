@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { Verification } from "../db/schema";
 import type { User } from "../auth";
-import { logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyRole } from "../events";
 import { badRequest, notFound } from "../http";
 import { link } from "../links";
 import { sentence } from "../rules";
@@ -44,15 +44,18 @@ export async function reviewVerification(admin: User, id: string, decision: "app
       await set("verified", null);
       await notify(tx, u.id, "🛡️", "Votre agence est maintenant vérifiée : le badge bleu s'affiche à côté de son nom.", link.agencyProfile());
       await logActivity(tx, "🛡️", `Badge de vérification accordé à ${u.name} par ${admin.name}.`);
+      await audit(tx, admin, "badge.accorde", { type: "compte", id: u.id }, { details: { before: u.verification } });
     } else if (decision === "reject") {
       if (note.length < 3) throw badRequest("Indiquez le motif du refus");
       await set("rejected", note);
       await notify(tx, u.id, "⚠️", `Votre demande de badge de vérification a été refusée : ${sentence(note)}`, link.agencyProfile());
       await logActivity(tx, "🛡️", `Demande de badge de ${u.name} refusée par ${admin.name}.`);
+      await audit(tx, admin, "badge.refuse", { type: "compte", id: u.id }, { reason: note });
     } else {
       await set("none", note || null);
       await notify(tx, u.id, "⚠️", note ? `Le badge de vérification de votre agence a été retiré : ${sentence(note)}` : "Le badge de vérification de votre agence a été retiré.", link.agencyProfile());
       await logActivity(tx, "🛡️", `Badge de vérification retiré à ${u.name} par ${admin.name}.`);
+      await audit(tx, admin, "badge.retire", { type: "compte", id: u.id }, { reason: note || null });
     }
   });
 }
