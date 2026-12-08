@@ -169,6 +169,13 @@
       "when": 1796207276977,
       "tag": "0023_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796687104062,
+      "tag": "0024_payment_events",
+      "breakpoints": true
     }
   ]
 }

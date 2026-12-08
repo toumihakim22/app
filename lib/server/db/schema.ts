@@ -389,6 +389,28 @@ export const transactions = pgTable("transactions", {
 }, (t) => [index("transactions_user_idx").on(t.userId), uniqueIndex("transactions_ref_idx").on(t.ref), uniqueIndex("transactions_provider_ref_idx").on(t.providerRef)]);
 
 /**
+ * Webhooks des prestataires de paiement (Chargily Pay) reçus avec une signature valide et traités, gardés pour la
+ * traçabilité (services/payments.ts) : un par événement (provider, event_id), si bien qu'un événement reçu deux fois
+ * (Chargily réessaie, ou quelqu'un le rejoue) n'est traité qu'une fois. Montant, devise et mode sont ceux relus chez
+ * Chargily quand il a été interrogé, sinon ceux de l'événement. outcome : « validé » ou « refusé » (recharge réglée par
+ * cet événement), « déjà traité » (recharge déjà réglée), « ignoré » (type d'événement sans effet).
+ */
+export const paymentEvents = pgTable("payment_events", {
+  id: id(),
+  provider: text("provider").$type<PaymentProvider>().notNull(),
+  eventId: text("event_id").notNull(),
+  type: text("type").notNull(),
+  checkoutId: text("checkout_id"),
+  transactionId: text("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+  amount: integer("amount"),
+  currency: text("currency"),
+  livemode: boolean("livemode"),
+  outcome: text("outcome").$type<PaymentEventOutcome>().notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("payment_events_event_idx").on(t.provider, t.eventId), index("payment_events_transaction_idx").on(t.transactionId)]);
+export type PaymentEventOutcome = "validé" | "refusé" | "déjà traité" | "ignoré";
+
+/**
  * Primes du classement hebdomadaire des clippers (vues validées, semaine du lundi au dimanche, heure d'Alger) : une ligne
  * par rang classé (top 10) de chaque semaine clôturée (closeWeek, services/leaderboard.ts). week : « 2026-W43 » ;
  * views : vues validées de la semaine ; amount : prime du rang au moment de la clôture (réglage weeklyPrizes, 0 possible) ;

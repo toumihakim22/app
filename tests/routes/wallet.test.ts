@@ -177,7 +177,7 @@ test("paiement en ligne (mode simulé) : page de paiement de l'agence seulement,
   }
 });
 
-test("webhook de Chargily : signature vérifiée, montant contrôlé, paiement crédité une seule fois", async () => {
+test("webhook de Chargily : signature vérifiée, montant contrôlé, état relu chez Chargily, paiement crédité une seule fois", async () => {
   const agency = await signup("agence");
   const key = "test_sk_cle_des_tests";
   // Recharge commencée avant que la clé soit définie (mode simulé) : son identifiant Chargily n'est pas encore connu, le
@@ -187,19 +187,39 @@ test("webhook de Chargily : signature vérifiée, montant contrôlé, paiement c
   const chargily = client({ origin: null }); // appel des serveurs de Chargily, sans cookie ni origine
   const send = (raw: string, signature?: string) => chargily("POST", "/api/payments/chargily/webhook", undefined, { raw, headers: signature ? { signature } : {} });
   fails(await send(event("checkout.paid", 30_000), signPayload(event("checkout.paid", 30_000), key)), 503, "Paiement en ligne non configuré");
+  // Faux Chargily : un webhook ne crédite jamais seul, l'état du paiement est relu (GET /checkouts/<id>, API de test).
+  const reads: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith("https://pay.chargily.net/")) return realFetch(input, init);
+    assert.equal(url, `https://pay.chargily.net/test/api/v2/checkouts/checkout_${id}`);
+    assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${key}`);
+    reads.push(url);
+    const body = { id: `checkout_${id}`, entity: "checkout", livemode: false, amount: 30_000, currency: "dzd", status: "paid", metadata: { transaction_id: id } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
   setEnv({ CHARGILY_SECRET_KEY: key });
   try {
     fails(await send(event("checkout.paid", 30_000)), 401, "Signature invalide");
     fails(await send(event("checkout.paid", 30_000), signPayload(event("checkout.paid", 30_000), "une-autre-cle")), 401, "Signature invalide");
     fails(await send(event("checkout.paid", 1_000), signPayload(event("checkout.paid", 1_000), key)), 400, "Montant du paiement inattendu");
     assert.deepEqual(ok(await send(event("checkout.pending", 30_000), signPayload(event("checkout.pending", 30_000), key)), "événement ignoré").data, { ok: true, handled: false });
+    assert.equal(reads.length, 0);
     assert.deepEqual(ok(await send(event("checkout.paid", 30_000), signPayload(event("checkout.paid", 30_000), key)), "paiement confirmé").data, { ok: true, handled: true });
-    // Le même webhook reçu deux fois, puis un échec tardif : rien ne change.
+    assert.equal(reads.length, 1);
+    // Le même webhook reçu deux fois, puis un échec tardif : rien ne change, rien n'est relu.
     assert.deepEqual(ok(await send(event("checkout.paid", 30_000), signPayload(event("checkout.paid", 30_000), key)), "webhook répété").data, { ok: true, handled: false });
     assert.deepEqual(ok(await send(event("checkout.failed", 30_000), signPayload(event("checkout.failed", 30_000), key)), "échec tardif").data, { ok: true, handled: false });
+    assert.equal(reads.length, 1);
   } finally {
     setEnv({ CHARGILY_SECRET_KEY: undefined });
+    globalThis.fetch = realFetch;
   }
+  // Chaque événement traité est gardé (payment_events) : le paiement confirmé (montant et devise relus chez Chargily), puis
+  // l'échec tardif noté « déjà traité » (montant de l'événement, sans devise).
+  const logged = await (await getDb()).select().from(schema.paymentEvents).where(eq(schema.paymentEvents.transactionId, id));
+  assert.deepEqual(logged.map((e) => [e.type, e.outcome, e.amount, e.currency]).sort(), [["checkout.failed", "déjà traité", 30_000, null], ["checkout.paid", "validé", 30_000, "dzd"]]);
   const s = await state(agency);
   assert.equal(s.me.credit, 30_000);
   assert.equal(s.transactions.find((t: Tx) => t.id === id).status, "Validé");
