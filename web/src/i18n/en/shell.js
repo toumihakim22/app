@@ -459,6 +459,7 @@ Object.assign(I18N.en, {
   "Suppression demandée": "Deletion requested",
   "Demandée le {date}. L'équipe {brand} supprimera votre compte quand plus rien ne vous sera dû.": "Requested on {date}. The {brand} team will delete your account once nothing is owed to you.",
   "Annuler la demande": "Cancel the request",
+  "Retirez tout votre solde depuis le Portefeuille, même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.": "Withdraw your whole balance from the Wallet, even below the minimum withdrawal. After this withdrawal, the request can no longer be cancelled.",
   "Retrait de clôture demandé : la demande ne peut plus être annulée.": "Closing withdrawal requested: the request can no longer be cancelled.",
   "Supprimer votre compte ?": "Delete your account?",
   "Une fois supprimé par l'équipe {brand}, votre compte ne pourra pas être récupéré. D'ici là, vous pouvez continuer à l'utiliser et annuler la demande dans Paramètres.": "Once the {brand} team deletes it, your account cannot be recovered. Until then, you can keep using it and cancel the request in Settings.",

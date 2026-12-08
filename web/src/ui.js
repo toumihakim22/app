@@ -679,15 +679,19 @@ function deletionCard(u) {
       <button type="button" data-action="deletion-open" class="${btn("dangerSoft", "md", "mt-5 w-full")}">${icon("trash")}${t("Demander la suppression")}</button>`);
   }
   // Solde retirable maintenant : au-dessus du minimum de retrait, ou en entier en dernier (retrait de clôture : plus rien
-  // d'autre en cours). Le seul retrait en cours de traitement n'appelle pas d'explication.
+  // d'autre en cours ; il rend la demande définitive, ce que la carte annonce). Le seul retrait en cours de traitement
+  // n'appelle pas d'explication.
   const blockers = u.deletionBlockers || [], solde = clipper ? blockers.find((b) => b.code === "solde") : null;
-  const canWithdraw = !!solde && (blockers.length === 1 || solde.amount >= db.settings.minWithdraw), explain = !clipper || blockers.some((b) => b.code !== "retrait");
+  const closing = !!solde && blockers.length === 1 && solde.amount < db.settings.minWithdraw;
+  const canWithdraw = !!solde && (closing || solde.amount >= db.settings.minWithdraw);
+  const hint = !clipper
+    ? t("L'équipe {brand} termine vos campagnes en cours et vous rend votre crédit restant, puis supprime votre compte. Vous pouvez annuler vous-même une campagne en attente de vérification.")
+    : closing && !u.deletionFinal ? t("Retirez tout votre solde depuis le Portefeuille, même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.")
+    : blockers.some((b) => b.code !== "retrait") ? t("Retirez votre solde depuis le Portefeuille. Sous le minimum de retrait, il se retire en entier, une fois tout le reste terminé : les gains en rétention et les clips encore payés se débloquent avec le temps, le reste avec les décisions de l'équipe {brand}.") : "";
   const status = blockers.length
     ? `<p class="mt-4 text-sm font-medium text-fg">${t("Avant la suppression :")}</p>
       <div class="mt-2">${deletionBlockerList(blockers)}</div>
-      ${explain ? `<p class="mt-3 text-small text-fg-muted">${clipper
-        ? t("Retirez votre solde depuis le Portefeuille. Sous le minimum de retrait, il se retire en entier, une fois tout le reste terminé : les gains en rétention et les clips encore payés se débloquent avec le temps, le reste avec les décisions de l'équipe {brand}.")
-        : t("L'équipe {brand} termine vos campagnes en cours et vous rend votre crédit restant, puis supprime votre compte. Vous pouvez annuler vous-même une campagne en attente de vérification.")}</p>` : ""}
+      ${hint ? `<p class="mt-3 text-small text-fg-muted">${hint}</p>` : ""}
       ${canWithdraw ? `<button type="button" data-action="withdraw" class="${btn("primary", "md", "mt-4 w-full")}">${icon("wallet")}${t("Retirer mon solde")}</button>` : ""}`
     : `<div class="mt-4">${alertBox("success", t("Plus rien n'est dû ni en cours : l'équipe {brand} va supprimer votre compte."))}</div>`;
   const end = u.deletionFinal

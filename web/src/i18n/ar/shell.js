@@ -464,6 +464,7 @@ Object.assign(I18N.ar, {
   "Suppression demandée": "طُلب الحذف",
   "Demandée le {date}. L'équipe {brand} supprimera votre compte quand plus rien ne vous sera dû.": "طُلب في {date}. سيحذف فريق {brand} حسابك عندما لا يتبقى لك أي مستحق.",
   "Annuler la demande": "إلغاء الطلب",
+  "Retirez tout votre solde depuis le Portefeuille, même sous le minimum de retrait. Après ce retrait, la demande ne pourra plus être annulée.": "اسحب رصيدك كاملًا من المحفظة، حتى لو كان دون الحد الأدنى للسحب. بعد هذا السحب، لن يكون بالإمكان إلغاء الطلب.",
   "Retrait de clôture demandé : la demande ne peut plus être annulée.": "طُلب السحب الختامي: لم يعد بالإمكان إلغاء الطلب.",
   "Supprimer votre compte ?": "حذف حسابك؟",
   "Une fois supprimé par l'équipe {brand}, votre compte ne pourra pas être récupéré. D'ici là, vous pouvez continuer à l'utiliser et annuler la demande dans Paramètres.": "بعد أن يحذفه فريق {brand}، لا يمكن استرجاع حسابك. وحتى ذلك الحين، يمكنك مواصلة استخدامه وإلغاء الطلب من الإعدادات.",
