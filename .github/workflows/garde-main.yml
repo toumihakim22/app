@@ -1,0 +1,76 @@
+# Garde de la branche main. Le dépôt est privé sur l'offre gratuite de GitHub : main ne peut pas y être protégée (les
+# règles de branche d'un dépôt privé sont réservées aux offres payantes). Cette vérification signale après coup tout envoi
+# sur main qui n'est pas la fusion d'une pull request (commit envoyé directement, historique réécrit, branche supprimée) :
+# elle échoue et ouvre un ticket qui nomme l'envoi et mentionne le propriétaire du dépôt, que GitHub prévient (notification,
+# et email selon ses réglages). Elle n'empêche rien.
+# À la main (Actions → Garde de main → Run workflow) : vérifie le dernier commit de main ou celui donné, sans ouvrir de
+# ticket.
+name: Garde de main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit à vérifier (par défaut : le dernier de main)"
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  garde:
+    name: Fusion d'une pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Le dernier commit de main est la fusion d'une pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ inputs.sha || github.event.after || github.sha }}
+          FORCED: ${{ github.event.forced }}
+          DELETED: ${{ github.event.deleted }}
+          PUSHER: ${{ github.event.pusher.name || github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          COMPARE: ${{ github.event.compare }}
+        run: |
+          set -euo pipefail
+          problem=""
+          if [ "$DELETED" = "true" ]; then
+            problem="la branche main a été supprimée"
+          elif [ "$FORCED" = "true" ]; then
+            problem="l'historique de main a été réécrit (envoi forcé)"
+          elif ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            echo "::error::Commit invalide : $SHA"
+            exit 1
+          else
+            # Pull request fusionnée dont ce commit est le commit de fusion (GitHub peut mettre quelques secondes à les relier).
+            pr=""
+            for attempt in 1 2 3 4 5 6; do
+              pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and (.merge_commit_sha | startswith(\"$SHA\"))) | .number][0] // empty")
+              [ -n "$pr" ] && break
+              [ "$attempt" -lt 6 ] && sleep 10
+            done
+            if [ -n "$pr" ]; then
+              echo "Commit $SHA : fusion de la pull request #$pr."
+              exit 0
+            fi
+            problem="le commit $SHA n'est la fusion d'aucune pull request"
+          fi
+          echo "::error::Envoi sur main sans pull request : $problem."
+          if [ "$EVENT" = "push" ]; then
+            body=$(printf '%s\n' \
+              "Un envoi sur main n'est pas passé par une pull request : $problem." "" \
+              "- Envoyé par : $PUSHER" \
+              "- Commit : $SHA" \
+              "- Changements : ${COMPARE:-inconnus}" \
+              "- Vérification : $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" "" \
+              "Le dépôt est privé sur l'offre gratuite de GitHub : main n'y est pas protégée. @$OWNER : vérifiez cet envoi, puis fermez ce ticket.")
+            gh api "repos/$REPO/issues" -f title="Envoi sur main sans pull request (${SHA:0:7})" -f body="$body" --jq '.html_url'
+          fi
+          exit 1
