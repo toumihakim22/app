@@ -148,6 +148,7 @@ Object.assign(I18N.ar, {
   "J'ai déjà un compte": "لديّ حساب بالفعل",
   "Vérifiez votre email": "تحقّق من بريدك الإلكتروني",
   "Nous avons envoyé un code à 6 chiffres à {email}. Pensez à vérifier vos spams : le code expire dans 10 minutes.": "أرسلنا رمزًا من 6 أرقام إلى {email}. لا تنسَ تفقّد مجلد الرسائل غير المرغوب فيها: تنتهي صلاحية الرمز بعد 10 دقائق.",
+  "Si cette adresse a déjà un compte, vous recevrez à la place un email pour vous connecter.": "إذا كان لهذا البريد حساب بالفعل، فستصلك بدلًا من الرمز رسالة لتسجيل الدخول.",
   "Code de vérification": "رمز التحقق",
   "Valider et créer mon compte": "تأكيد وإنشاء حسابي",
   "Modifier l'email": "تعديل البريد الإلكتروني",
