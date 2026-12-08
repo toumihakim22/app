@@ -1,4 +1,4 @@
-// Espace Admin (14/14) : tableau de bord financier (#/admin/finances).
+// Espace Admin (14/15) : tableau de bord financier (#/admin/finances).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Données : GET /api/admin/finance (lib/server/services/finance.ts), chargées à l'affichage de la page et gardées 30 s
 // pour les mêmes filtres ; elles ne font pas partie de /api/state. Définitions des indicateurs : lib/server/ledger.ts.

@@ -1,4 +1,4 @@
-import { getDb, schema } from "./db";
+import { getDb, schema, type Db } from "./db";
 
 export const DEFAULT_SETTINGS = {
   maintenance: false,
@@ -32,9 +32,26 @@ export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...stored } as Settings;
 }
 
-export async function saveSettings(patch: Partial<Settings>) {
+/** Réglages dont la valeur change, avant et après. */
+export type SettingChanges = Record<string, { before: unknown; after: unknown }>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Enregistre les réglages donnés, ensemble (une transaction). `changed` reçoit, dans la même transaction, les réglages
+ * dont la valeur change, avant et après, s'il y en a : PATCH /api/admin/settings les inscrit au journal d'audit. Le
+ * journal n'est pas importé ici, car la version autonome importe ce fichier pour DEFAULT_SETTINGS sans sa base
+ * (web/offline/build.mjs).
+ */
+export async function saveSettings(patch: Partial<Settings>, changed?: (tx: Tx, changes: SettingChanges) => Promise<void>) {
   const db = await getDb();
-  for (const [key, value] of Object.entries(patch)) {
-    await db.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
-  }
+  await db.transaction(async (tx) => {
+    const stored = new Map((await tx.select().from(schema.settings)).map((r) => [r.key, r.value]));
+    const changes: SettingChanges = {};
+    for (const [key, value] of Object.entries(patch)) {
+      const before = stored.has(key) ? stored.get(key) : DEFAULT_SETTINGS[key as keyof Settings];
+      if (JSON.stringify(before) !== JSON.stringify(value)) changes[key] = { before, after: value };
+      await tx.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    }
+    if (changed && Object.keys(changes).length) await changed(tx, changes);
+  });
 }

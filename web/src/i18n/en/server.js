@@ -540,3 +540,18 @@ Object.assign(I18N.en, {
   "Transactions invalides": "Invalid transactions",
   "Trop de transactions demandées (50 au plus)": "Too many transactions requested (50 at most)",
 });
+
+// Journal d'audit de l'équipe (lib/server/validation.ts : auditListSchema) et motif obligatoire pour refuser un retrait ou
+// une recharge et pour suspendre un compte. « Compte introuvable », « Page invalide » et « Motif trop long (300 caractères
+// maximum) » sont déjà plus haut.
+Object.assign(I18N.en, {
+  "Famille d'opérations invalide": "Invalid action type",
+  "Élément introuvable": "Item not found",
+  "Indiquez le motif du refus (3 caractères minimum)": "Enter the reason for the rejection (3 characters minimum)",
+  "Indiquez le motif de la suspension (3 caractères minimum)": "Enter the reason for the suspension (3 characters minimum)",
+});
+// Refus d'un retrait ou d'une recharge : la notification cite le motif de l'équipe (texte libre, gardé tel quel).
+I18N_RX.en.push(
+  [/^Votre retrait de ([+-]?[\d\s]+ DA) a été refusé : ([\s\S]+)$/, "Your withdrawal of $1 has been declined: $2"],
+  [/^Votre recharge de ([+-]?[\d\s]+ DA) a été refusée? : ([\s\S]+)$/, "Your top-up of $1 has been declined: $2"],
+);

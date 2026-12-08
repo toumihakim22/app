@@ -548,6 +548,41 @@ export const activity = pgTable("activity", {
   createdAt: createdAt(),
 });
 
+/**
+ * Opération inscrite au journal d'audit (lib/server/audit.ts, AUDIT_GROUPS) : décisions de l'équipe sur les clips, les
+ * recours, les campagnes, les retraits et les recharges, les comptes et les badges ; écritures au registre ; réglages ;
+ * exports de données ; double authentification remise à zéro ; et changements du budget d'une campagne par son agence.
+ */
+export type AuditAction =
+  | "clip.valide" | "clip.refuse" | "clip.vues" | "clip.propriete"
+  | "recours.accepte" | "recours.refuse"
+  | "campagne.publiee" | "campagne.approuvee" | "campagne.refusee" | "campagne.pause" | "campagne.reprise" | "campagne.terminee" | "campagne.budget"
+  | "retrait.verse" | "retrait.refuse" | "recharge.confirmee" | "recharge.refusee" | "registre.correction" | "registre.frais"
+  | "compte.suspendu" | "compte.reactive" | "badge.accorde" | "badge.refuse" | "badge.retire" | "2fa.reinitialisee"
+  | "reglages.modifies" | "export.transactions" | "export.registre";
+/** Élément visé par une opération du journal d'audit : son type, et target_id son identifiant (ou le nom de l'export). */
+export type AuditTarget = "clip" | "recours" | "campagne" | "transaction" | "compte" | "reglages" | "registre" | "export";
+
+/**
+ * Journal d'audit (mission globale, phase 3 D) : une ligne par opération sensible (AuditAction), écrite dans la même
+ * transaction SQL que l'opération (une opération refusée ou annulée n'en laisse aucune, une opération enregistrée en a
+ * toujours une). actor_id : son auteur, membre de l'équipe ou agence (budget) ; null : une personne qui a accès au serveur
+ * (script). reason : le motif donné (refus, suspension, écriture au registre…), null sans motif ; details : les valeurs
+ * utiles (montants, avant et après, filtres d'un export). Sans clé étrangère : le journal survit à la suppression d'un
+ * compte, d'un clip ou d'une campagne. Jamais modifié ni effacé : un déclencheur de la base refuse toute modification et
+ * tout effacement d'une ligne (migration 0025).
+ */
+export const auditLog = pgTable("audit_log", {
+  id: id(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  actorId: text("actor_id"),
+  action: text("action").$type<AuditAction>().notNull(),
+  targetType: text("target_type").$type<AuditTarget>().notNull(),
+  targetId: text("target_id").notNull(),
+  reason: text("reason"),
+  details: jsonb("details").$type<Record<string, unknown>>(),
+}, (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_actor_idx").on(t.actorId, t.at), index("audit_log_target_idx").on(t.targetType, t.targetId)]);
+
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),

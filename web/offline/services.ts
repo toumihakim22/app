@@ -4,6 +4,7 @@ import type { CampaignStatus, CapScope, Handles, Locale, Role, SignupPayload } f
 import { GRADIENTS, PLATFORM_HOSTS } from "../../lib/server/gradients";
 import { fundingMove, gainMoves, rechargeMove, refundMove, withdrawalMoves } from "../../lib/server/ledger";
 import { link } from "../../lib/server/links";
+import { AUDIT_REASON_MIN } from "../../lib/server/audit";
 import {
   amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, HANDLE_INVALID, handlesAfterRemove, handlesAfterVerify, hasWithdrawalRisk,
   instantFee, instantFeeTooHighText, isHighRisk, isTeamCampaign, keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable,
@@ -674,13 +675,16 @@ export function validateRecharge(db: Store, t: TxRow, actorId: string | null) {
  * recharge annoncée (virement ; ancienne recharge par carte Visa / Mastercard). Une recharge payée en ligne ne se traite pas à la main : Chargily
  * la confirme (ici, la page de paiement simulée). Validation : montant confirmé (`expectedAmount`) égal à celui de
  * l'opération, et retrait à risque (withdrawalRisks) payé seulement avec `confirmRisk` (409 sinon), trace au journal.
+ * Refus : motif obligatoire, transmis au clipper ou à l'agence (le journal d'audit n'existe que sur le serveur).
  */
-export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decision: { approve: true; expectedAmount: number; confirmRisk?: boolean } | { approve: false }) {
+export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decision: { approve: true; expectedAmount: number; confirmRisk?: boolean } | { approve: false; reason: string }) {
   const { approve } = decision;
   const t = db.transactions.find((x) => x.id === id);
   if (!t) throw notFound("Transaction introuvable");
   if (t.status !== "En cours" || t.type === "gain") throw badRequest("Cette transaction a déjà été traitée");
   if (t.provider === "chargily") throw badRequest("Paiement en ligne : confirmé automatiquement par Chargily");
+  const reason = decision.approve ? "" : decision.reason.trim();
+  if (!decision.approve && reason.length < AUDIT_REASON_MIN) throw badRequest(`Indiquez le motif du refus (${AUDIT_REASON_MIN} caractères minimum)`);
   let riskAccepted = "";
   if (decision.approve) {
     const amount = Math.abs(t.amount);
@@ -711,7 +715,7 @@ export function reviewTransaction({ db }: Ctx, admin: UserRow, id: string, decis
   // Accord du participe : « le retrait » est validé, « la recharge » est validée.
   const done = `${approve ? "validé" : "refusé"}${t.type === "recharge" ? "e" : ""}`;
   const net = t.type === "retrait" && approve && t.fee ? ` (${fmt(-t.amount - t.fee)} versés après ${fmt(t.fee)} de frais)` : "";
-  notify(db, t.userId, approve ? "✅" : "⚠️", `Votre ${what} a été ${done}${net}.`, link.userTx(t.type, t.id));
+  notify(db, t.userId, approve ? "✅" : "⚠️", approve ? `Votre ${what} a été ${done}${net}.` : `Votre ${what} a été ${done} : ${sentence(reason)}`, link.userTx(t.type, t.id));
   logActivity(db, approve ? "✅" : "🚫", `${what[0].toUpperCase()}${what.slice(1)} ${done} par ${admin.name}.`);
   if (riskAccepted) logActivity(db, "⚠️", riskAccepted);
 }

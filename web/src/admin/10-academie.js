@@ -1,4 +1,4 @@
-// Espace Admin (10/14) : leçons de l'Académie et table des vues de l'espace (ADMIN_VIEWS).
+// Espace Admin (10/15) : leçons de l'Académie et table des vues de l'espace (ADMIN_VIEWS).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Académie ----------
@@ -85,4 +85,4 @@ function admLessonModal(m) {
   });
 }
 
-const ADMIN_VIEWS = { apercu: aApercu, messages: aMessages, utilisateurs: aUtilisateurs, utilisateur: aUtilisateur, campagnes: aCampagnes, moderation: aModeration, retraits: aRetraits, finances: aFinances, classement: aClassement, academie: aAcademie, parametres: aParametres, compte: aCompte };
+const ADMIN_VIEWS = { apercu: aApercu, messages: aMessages, utilisateurs: aUtilisateurs, utilisateur: aUtilisateur, campagnes: aCampagnes, moderation: aModeration, retraits: aRetraits, finances: aFinances, journal: aJournal, classement: aClassement, academie: aAcademie, parametres: aParametres, compte: aCompte };

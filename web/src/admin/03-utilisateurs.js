@@ -1,4 +1,4 @@
-// Espace Admin (3/14) : liste des utilisateurs et fiche d'un utilisateur.
+// Espace Admin (3/15) : liste des utilisateurs et fiche d'un utilisateur.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Utilisateurs ----------
@@ -185,6 +185,8 @@ function aUtilisateur() {
     : u.status === "Actif"
       ? `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("dangerSoft")}">${icon("ban")}${t("Suspendre le compte")}</button>`
       : `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("secondary")}">${icon("play")}${t("Réactiver le compte")}</button>`;
+  // Journal d'audit de ce compte : ses opérations (membre de l'équipe), ou les décisions prises sur lui (clipper, agence).
+  const journal = `<a href="#/admin/journal" data-action="adm-aud-user" data-id="${esc(u.id)}" data-value="${admin ? "actor" : "target"}" data-name="${esc(u.name)}" class="${btn("secondary")}">${icon("fileText")}${admin ? t("Ses opérations") : t("Journal d'audit")}</a>`;
   const fact = (label, value) => `<div class="min-w-0"><dt class="text-xs text-fg-subtle">${label}</dt><dd class="mt-0.5 flex min-w-0 items-center gap-1 text-sm text-fg">${value}</dd></div>`;
   const country = u.country || "Algérie";
   // Contact libre (nom, téléphone…) : dir="auto", un numéro reste lisible de gauche à droite en arabe.
@@ -208,7 +210,7 @@ function aUtilisateur() {
             <h1 class="mt-3 break-words text-title-sm text-fg sm:text-title">${nameWithBadge(u, "size-5 sm:size-6")}</h1>
             <div class="mt-2 flex flex-wrap items-center gap-1.5">${tags}</div>
           </div>
-          ${toggle ? `<div class="flex shrink-0 flex-wrap gap-2">${toggle}</div>` : ""}
+          <div class="flex shrink-0 flex-wrap gap-2">${journal}${toggle}</div>
         </div>
         ${u.bio ? `<p class="mt-4 max-w-2xl break-words text-sm leading-6 text-fg-muted" dir="auto">${esc(u.bio)}</p>` : ""}
         <dl class="mt-5 grid gap-x-8 gap-y-3 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-3">${facts}</dl>

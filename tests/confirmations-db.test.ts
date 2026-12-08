@@ -116,7 +116,7 @@ test("retraits et recharges : montant confirmé contrôlé, retrait à risque pa
   assert.equal((await db.select().from(A)).filter((a) => a.text.startsWith("Alerte de risque acceptée") && a.text.includes("Yacine")).length, 0);
   // Refus : aucun montant à confirmer, même pour un retrait à risque (l'argent revient au solde du clipper).
   const w4 = await op(lina.id, "retrait", -1500);
-  await reviewTransaction(admin, w4.id, { approve: false });
+  await reviewTransaction(admin, w4.id, { approve: false, reason: "Alertes de risque à examiner" });
   assert.equal(await status(w4.id), "Refusé");
 
   // Recharge annoncée : l'agence n'est créditée que si le montant confirmé est celui annoncé.
