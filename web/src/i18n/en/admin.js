@@ -668,7 +668,7 @@ Object.assign(I18N.en, {
   "La semaine écoulée est clôturée au premier relevé des vues du lundi.": "The past week is closed by Monday's first view reading.",
   "Primes du classement hebdomadaire": "Weekly leaderboard prizes",
   "Versées chaque lundi aux 10 clippers qui ont le plus de vues validées la semaine écoulée. {brand} les paie : aucune campagne n'est débitée. 0 DA : pas de prime pour ce rang.": "Paid every Monday to the 10 clippers with the most approved views in the past week. {brand} pays them: no campaign is charged. 0 DA: no prize for that rank.",
-  "Annonce, montants, délais et primes s'appliquent à tout le site dès l'enregistrement.": "Announcement, amounts, delays and prizes apply to the whole site as soon as they are saved.",
+  "Annonce, montants, délais, âge minimum et primes s'appliquent à tout le site dès l'enregistrement.": "Announcement, amounts, delays, minimum age and prizes apply to the whole site as soon as they are saved.",
   "Prime du {rank} : indiquez un nombre entier entre 0 et 1 000 000.": "{rank} prize: enter a whole number between 0 and 1,000,000.",
 });
 
@@ -1082,4 +1082,13 @@ Object.assign(I18N.en, {
   "Sans filtre": "No filter",
   "du {from} au {to}": "from {from} to {to}",
   "début": "start",
+});
+
+// Réglages : âge minimum pour s'inscrire (07-reglages.js ; libellé repris par le journal d'audit, 15-journal.js).
+Object.assign(I18N.en, {
+  "Inscriptions": "Sign-ups",
+  "Chaque clipper et chaque agence atteste avoir cet âge en acceptant les conditions d'utilisation.": "Every clipper and every agency confirms they are at least this age when accepting the terms of use.",
+  "Âge minimum pour s'inscrire": "Minimum age to sign up",
+  "De 16 à 21 ans. Le relever demande à chacun de confirmer son âge à sa prochaine visite.": "16 to 21 years. Raising it asks everyone to confirm their age on their next visit.",
+  "ans": { one: "year", other: "years" },
 });

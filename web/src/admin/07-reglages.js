@@ -28,12 +28,14 @@ const ADM_LIMITS = {
   minWithdraw: ["Retrait minimum", 0, Infinity], minBudget: ["Budget minimum d'une campagne", 0, Infinity], commissionRate: ["Commission {brand}", 0, 50],
   instantFeePercent: ["Frais du retrait instantané", 0, 20, true], instantMinFee: ["Frais minimum du retrait instantané", 0, Infinity],
   holdDays: ["Rétention des gains", 0, 60], earningDays: ["Fenêtre de gains", 1, 60], referralBonus: ["Prime de parrainage", 0, 1000000],
+  // Mêmes bornes que le serveur (MIN_AGE_MIN, MIN_AGE_MAX : lib/server/legal.ts).
+  minAge: ["Âge minimum pour s'inscrire", 16, 21],
 };
-// Valeur affichée avec séparateur de milliers (« 50 000 ») ou virgule décimale (« 2,5 »). unit : "DA", "%" ou "jours"
-// (accordé à la valeur enregistrée : « 1 jour », « 14 jours » ; « 14 يومًا » en arabe).
+// Valeur affichée avec séparateur de milliers (« 50 000 ») ou virgule décimale (« 2,5 »). unit : "DA", "%", "jours" ou
+// "ans" (accordé à la valeur enregistrée : « 1 jour », « 14 jours » ; « 14 يومًا » en arabe).
 const admNumber = (s, key, unit) => {
   const decimal = ADM_LIMITS[key][3], v = Number(s[key]) || 0;
-  const u = unit === "DA" ? t("DA") : unit === "jours" ? tPlural(v, "jour", "jours") : unit;
+  const u = unit === "DA" ? t("DA") : unit === "jours" ? tPlural(v, "jour", "jours") : unit === "ans" ? tPlural(v, "an", "ans") : unit;
   return unitInput(`id="set-${key}" name="${key}" type="text" ${decimal ? 'inputmode="decimal" ' : ""}value="${decimal ? String(v).replace(".", ",") : fmt(v)}" autocomplete="off" aria-describedby="set-${key}-desc"`, u);
 };
 
@@ -63,11 +65,13 @@ function aParametres() {
         ${group(t("Délais"), t("Contrôle et rémunération des clips validés."),
           admSettingRow(t("Rétention des gains"), t("Délai de contrôle avant qu'un gain validé devienne retirable."), admNumber(s, "holdDays", "jours"), "set-holdDays")
           + admSettingRow(t("Fenêtre de gains"), t("Après la validation, chaque nouveau relevé paie les vues supplémentaires pendant ce délai."), admNumber(s, "earningDays", "jours"), "set-earningDays"))}
+        ${group(t("Inscriptions"), t("Chaque clipper et chaque agence atteste avoir cet âge en acceptant les conditions d'utilisation."),
+          admSettingRow(t("Âge minimum pour s'inscrire"), t("De 16 à 21 ans. Le relever demande à chacun de confirmer son âge à sa prochaine visite."), admNumber(s, "minAge", "ans"), "set-minAge"))}
         ${card(`${cardHeader(t("Primes du classement hebdomadaire"), t("Versées chaque lundi aux 10 clippers qui ont le plus de vues validées la semaine écoulée. {brand} les paie : aucune campagne n'est débitée. 0 DA : pas de prime pour ce rang."))}
           <div class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">${(s.weeklyPrizes || []).map((v, i) => `<div data-field class="grid min-w-0 gap-1.5"><label for="set-prize-${i}" class="text-small font-medium text-fg">${lbOrdinal(i + 1)}</label>
             ${unitInput(`id="set-prize-${i}" name="prize-${i}" type="text" value="${fmt(v)}" autocomplete="off"`, t("DA"))}</div>`).join("")}</div>`)}
         <div data-sticky-save class="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-4 rounded-card border border-line bg-surface/95 px-4 py-3 shadow-popover backdrop-blur-md sm:px-5 lg:bottom-4">
-          <p class="hidden text-small text-fg-muted sm:block">${t("Annonce, montants, délais et primes s'appliquent à tout le site dès l'enregistrement.")}</p>
+          <p class="hidden text-small text-fg-muted sm:block">${t("Annonce, montants, délais, âge minimum et primes s'appliquent à tout le site dès l'enregistrement.")}</p>
           <button type="submit" class="${btn("primary", "md", "w-full sm:w-auto")}">${t("Enregistrer")}</button>
         </div>
       </form>

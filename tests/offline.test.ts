@@ -117,7 +117,7 @@ test("agences des campagnes : profil public pour les clippers, présentation mod
 
 test("inscription avec code, campagne financée, clip payé et retrait instantané", async () => {
   await call("POST", "/api/auth/logout");
-  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true });
+  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true, adult: true });
   assert.match(signup.data.devCode, /^\d{6}$/);
   assert.deepEqual(await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode === "000000" ? "111111" : "000000" }), { status: 400, data: { error: "Code incorrect" } });
   assert.equal((await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode })).status, 200);
@@ -1226,7 +1226,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   // Inscription d'un clipper avec le code (email + code) : filleul de Yacine, avec son propre code.
   const signup = async (email: string, ref: unknown, role = "clipper") => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
@@ -1330,7 +1330,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   await call("GET", "/api/state");
   const signup = async (name: string, email: string, ref: unknown) => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
