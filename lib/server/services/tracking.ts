@@ -2,7 +2,8 @@
 // système (npm run cron:views, scripts/track-views.mts), ou le bouton « Relever les vues maintenant » de la modération
 // (POST /api/admin/track-views). Chaque clip suivi est lu par l'API officielle de sa plateforme (lib/server/platforms.ts) ;
 // une plateforme sans ses clés, ou sans API branchée (TikTok), est en mode simulé (simulatedStats, lib/server/rules.ts) en
-// développement et dans les tests seulement : ailleurs, ses clips ne sont pas relevés (aucune vue inventée, rien n'est payé). Le relevé passe par
+// développement et dans les tests seulement : ailleurs, ses clips ne sont pas relevés (aucune vue inventée, rien n'est payé).
+// Facebook, même avec ses clés, n'a pas d'API des vues : ses clips sont relevés à la main par l'équipe. Le relevé passe par
 // recordViews (services/clips.ts) : historique du jour, score de risque, paiement des vues supplémentaires.
 // La dernière exécution de chaque tâche est gardée dans job_runs (relevé des vues : « views »). Chaque relevé clôture
 // aussi les semaines terminées du classement hebdomadaire (closeDueWeeks, services/leaderboard.ts).
@@ -17,7 +18,7 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { ApiError } from "../http";
 import { captureError } from "../monitoring";
-import { fetchClipStats, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys } from "../platforms";
+import { fetchClipStats, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, platformsWithoutStats } from "../platforms";
 import { simulatedStats } from "../rules";
 import { simulationAllowed } from "../simulation";
 import { getSettings } from "../settings";
@@ -48,8 +49,8 @@ export const VIEWS_RUNNING = "Un relevé des vues est déjà en cours. Réessaye
 export type TrackTrigger = "cron" | "script" | "admin" | "auto";
 /**
  * Bilan d'un relevé : clips suivis, relevés enregistrés (dont simulés), clips passés (API en erreur, vidéo introuvable,
- * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API ; `deferred` :
- * clips pas lus faute de temps (READ_BUDGET_MS), lus en premier au relevé suivant.
+ * plateforme sans clés d'API hors développement), dont `unconfigured` : clips passés faute de clés d'API ou d'API des vues
+ * (Facebook) ; `deferred` : clips pas lus faute de temps (READ_BUDGET_MS), lus en premier au relevé suivant.
  */
 export type TrackSummary = { by: TrackTrigger; total: number; updated: number; simulated: number; failed: number; unconfigured: number; deferred: number };
 /** Relevé terminé : bilan, heure du relevé et semaines du classement clôturées. */
@@ -101,6 +102,8 @@ export const simulatedPlatforms = () => (simulationAllowed() ? platformsWithoutK
 export const unconfiguredPlatforms = () => (simulationAllowed() ? [] : platformsWithoutKeys().filter((p) => !platformsWithoutApi().includes(p)));
 /** Plateformes sans API branchée (TikTok) hors développement : aucune clé à ajouter, ni vérification ni relevé (montré dans la modération). */
 export const unavailablePlatforms = () => (simulationAllowed() ? [] : platformsWithoutApi());
+/** Plateformes avec leurs clés dont l'API ne donne pas les vues (Facebook) : vues relevées à la main (montré dans la modération). */
+export const manualViewsPlatforms = () => platformsWithoutStats();
 
 /**
  * Clips suivis : en attente, ou validés depuis moins de earningDays (ils rapportent encore), dont la campagne est active
@@ -143,7 +146,8 @@ async function readClip(p: Tracked, now: number) {
  * introuvable est passé pour ce tour (compté dans `failed` ; une API en erreur est suivie par lib/server/monitoring.ts :
  * journaux, vue d'ensemble de l'espace Admin, alerte) : aucune vue inventée.
  * Un clip d'une plateforme sans clés d'API hors développement est passé aussi (TikTok compris, compté dans `failed` et
- * `unconfigured`, signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé.
+ * `unconfigured`, signalé une seule fois par plateforme dans les journaux) : rien n'est enregistré ni payé. De même pour
+ * un clip d'une plateforme dont l'API ne donne pas les vues (Facebook, StatsUnavailable), même avec ses clés.
  * Passé `budgetMs` (READ_BUDGET_MS), aucun nouveau lot n'est lu (au moins un l'est) : les clips restants sont comptés
  * dans `deferred` et lus en premier au relevé suivant.
  * Ensuite, les semaines terminées du classement sont clôturées (`closedWeeks`).

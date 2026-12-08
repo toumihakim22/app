@@ -2,7 +2,7 @@
 // réponses types de chaque API (forme des corps JSON et codes d'erreur documentés par Meta et Google). TikTok n'a aucune API branchée.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, videoIdOf } from "../lib/server/platforms";
+import { apiDate, fetchAccountId, fetchClipStats, fetchProfileBio, fetchVideoInfo, PLATFORM_ENV, PlatformError, platformConfigured, PlatformNotConfigured, platformsWithoutApi, platformsWithoutKeys, platformsWithoutStats, StatsUnavailable, videoIdOf } from "../lib/server/platforms";
 import { simulationAllowed } from "../lib/server/simulation";
 import { videoKeyOf } from "../lib/server/rules";
 import { setEnv } from "./fixtures";
@@ -164,6 +164,7 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   const none = mockFetch(() => [500, {}]);
   for (const [p, u] of [["YouTube", yt], ["TikTok", tk], ["Instagram", ig], ["Facebook", fb]]) assert.deepEqual(await fetchClipStats(p, u), { status: "simulated" });
   assert.equal(none.length, 0);
+  assert.deepEqual(platformsWithoutStats(), []);
 
   setKeys();
   const calls = mockFetch((url) => {
@@ -174,8 +175,6 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
       { permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", like_count: 512 },
       { permalink: "https://www.instagram.com/reel/D9vues_OK/", like_count: 77, view_count: 8100 },
     ] } } }];
-    if (url.includes("/v24.0/1234567890123")) return [200, { views: 22000, likes: { data: [], summary: { total_count: 640 } }, id: "1234567890123" }];
-    if (url.includes("/v24.0/1111111111111")) return [400, { error: { code: 100, error_subcode: 33, message: "Unsupported get request" } }];
     return [500, { error: { message: "inattendu" } }];
   });
   assert.deepEqual(await fetchClipStats("YouTube", yt), { status: "found", views: 48200, likes: 2110 });
@@ -191,11 +190,19 @@ test("statistiques d'un clip : simulées sans clés, lues par chaque API, introu
   assert.match(decodeURIComponent(calls.at(-1)!), /business_discovery\.username\(amira\.style\)\{media\.limit\(50\)\{permalink,like_count,view_count\}\}/);
   assert.deepEqual(await fetchClipStats("Instagram", ig, { handle: "amira.style" }), { status: "not_found" });
   assert.deepEqual(await fetchClipStats("Instagram", ig), { status: "not_found" });
-  assert.deepEqual(await fetchClipStats("Facebook", fb), { status: "found", views: 22000, likes: 640 });
-  assert.deepEqual(await fetchClipStats("Facebook", "https://www.facebook.com/watch?v=1111111111111"), { status: "not_found" });
-  // Lien sans identifiant de vidéo : introuvable, sans appel.
+  // Facebook : le nœud vidéo de la Graph API n'a pas de champ de vues (statistiques réservées au jeton de la page) : avec sa
+  // clé, aucun appel et StatsUnavailable, dans les tests comme en production ; vues relevées à la main par l'équipe.
   const before = calls.length;
-  assert.deepEqual(await fetchClipStats("Facebook", "https://fb.watch/abcDEF123/"), { status: "not_found" });
+  for (const env of [TEST_ENV, { NODE_ENV: "production" }]) {
+    setEnv(env);
+    for (const u of [fb, "https://fb.watch/abcDEF123/"]) {
+      await assert.rejects(fetchClipStats("Facebook", u), (e) => e instanceof StatsUnavailable && e instanceof PlatformNotConfigured && e.message === "Facebook : l'API ne donne pas les vues des clips, relevé à faire à la main par l'équipe");
+    }
+    assert.deepEqual(platformsWithoutStats(), ["Facebook"]);
+  }
+  setEnv(TEST_ENV);
+  // Lien sans identifiant de vidéo : introuvable, sans appel.
+  assert.deepEqual(await fetchClipStats("YouTube", "https://www.youtube.com/@yacineclips"), { status: "not_found" });
   assert.equal(calls.length, before);
 });
 

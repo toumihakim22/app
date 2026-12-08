@@ -156,7 +156,8 @@ function admOwnershipCheck(p, c, { alert = true } = {}) {
 // relevé suivant), relevé en retard (dernier passage il y a plus de l'intervalle plus 2 heures : la tâche planifiée ne
 // tourne peut-être plus, alerte), plateformes simulées faute de clés d'API (développement), plateformes sans clés d'API
 // hors développement (ni vérification ni relevé : alerte), plateformes sans API branchée, TikTok (même chose, aucune clé à
-// ajouter : alerte) ; le bouton lance un relevé tout de suite (POST
+// ajouter : alerte), plateformes avec leurs clés dont l'API ne donne pas les vues, Facebook (vues relevées à la main :
+// alerte) ; le bouton lance un relevé tout de suite (POST
 // /api/admin/track-views ; 409 pendant un relevé en cours). Vide sans ces données (réservées à l'admin).
 function admTrackingCard() {
   const tr = db.tracking;
@@ -173,6 +174,8 @@ function admTrackingCard() {
     ? `<div class="mt-3">${alertBox("warning", t("Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.", { platforms: esc(listAnd(tr.unconfigured)) }))}</div>` : "";
   const unavailable = tr.unavailable && tr.unavailable.length
     ? `<div class="mt-3">${alertBox("warning", t("Pas d'API branchée pour {platforms} : les comptes ne peuvent pas y être vérifiés et les clips n'y sont pas relevés (aucune clé à ajouter). Aucune vue n'est inventée ni payée.", { platforms: esc(listAnd(tr.unavailable)) }))}</div>` : "";
+  const manual = tr.manualViews && tr.manualViews.length
+    ? `<div class="mt-3">${alertBox("warning", t("Pas de relevé automatique des vues pour {platforms} : sans accès à la page du clipper, l'API officielle ne donne pas les vues de ses vidéos. Relevez-les à la main (« Relever les vues » dans la fiche du clip) ; aucune vue n'est inventée.", { platforms: esc(listAnd(tr.manualViews)) }))}</div>` : "";
   return card(`<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="flex min-w-0 items-start gap-3"><span class="grid size-10 shrink-0 place-items-center rounded-tile bg-brand-soft text-brand-fg" aria-hidden="true">${icon("trend", "size-5")}</span>
         <div class="min-w-0"><h2 class="text-section text-fg">${t("Relevé automatique des vues")}</h2>
@@ -183,7 +186,7 @@ function admTrackingCard() {
       ${admTile(t("Dernier relevé"), tr.lastRunAt ? ago(tr.lastRunAt) : admDash, tr.lastRunAt ? by : "")}
       ${admTile(t("Clips relevés"), tr.lastRunAt ? `<span dir="ltr">${fmt(s.updated || 0)}${NB}/${NB}${fmt(s.total || 0)}</span>` : admDash, s.deferred ? t("{count} lus en premier au prochain relevé", { count: fmt(s.deferred) }) : "")}
       ${admTile(t("Erreurs"), tr.lastRunAt ? fmt(s.failed || 0) : admDash, s.failed ? t("Réessayé au prochain relevé") : "")}
-    </dl>${late}${unconfigured}${unavailable}${simulated}`, "p-4 sm:p-5");
+    </dl>${late}${unconfigured}${unavailable}${manual}${simulated}`, "p-4 sm:p-5");
 }
 
 // ---------- Modération ----------

@@ -8,7 +8,7 @@
 // à leur envoi (services/ownership.ts : fetchVideoInfo, fetchAccountId) et le relevé automatique des vues
 // (services/tracking.ts : fetchClipStats) ; les clients (Graph API de Meta, requête avec délai) sont communs.
 // Seules les API officielles sont appelées, avec les droits de l'application : rien n'est lu en contournant une plateforme.
-// TikTok n'a aucune API branchée (voir PLATFORM_ENV).
+// TikTok n'a aucune API branchée (voir PLATFORM_ENV) ; l'API de Facebook ne donne pas les vues des clips (STATS_WITHOUT_API).
 import { BRAND_NAME } from "../brand";
 import { videoIdOf, type VideoFacts } from "./rules";
 import { simulationAllowed } from "./simulation";
@@ -46,6 +46,17 @@ export const platformsWithoutApi = () => Object.keys(PLATFORM_ENV).filter((p) =>
 /** Ce qui manque à une plateforme pour être interrogée : ses variables, ou une API (TikTok). */
 const missing = (platform: string) => (PLATFORM_ENV[platform]?.length ? `${PLATFORM_ENV[platform].join(", ")} absent(s)` : "aucune API branchée");
 
+/**
+ * Plateformes branchées dont l'API ne donne pas les vues des clips : Facebook. Le nœud vidéo de la Graph API n'a pas de
+ * champ de vues ; elles ne se lisent que dans les statistiques de la vidéo (video_insights), avec un jeton de la page qui
+ * l'a publiée, que le clipper n'a aujourd'hui aucun moyen de donner (connexion de sa page non développée). Avec leurs
+ * clés, leurs comptes sont vérifiés et la propriété de leurs clips contrôlée, mais leurs vues sont relevées à la main par
+ * l'équipe (« Relever les vues » d'un clip) ; sans clés, elles sont simulées en développement et refusées ailleurs.
+ */
+export const STATS_WITHOUT_API = ["Facebook"];
+/** Plateformes avec leurs clés dont les vues ne sont pas relevées automatiquement (montré dans la modération). */
+export const platformsWithoutStats = () => STATS_WITHOUT_API.filter(platformConfigured);
+
 /** Échec d'un appel à une plateforme (réseau, délai, quota, identifiants refusés…) ; le détail va dans les journaux. */
 export class PlatformError extends Error {}
 
@@ -53,6 +64,17 @@ export class PlatformError extends Error {}
 export class PlatformNotConfigured extends PlatformError {
   constructor(public platform: string) {
     super(`${platform} : ${missing(platform)}, appel refusé (mode simulé interdit hors développement)`);
+  }
+}
+
+/**
+ * Vues d'un clip d'une plateforme dont l'API ne les donne pas (STATS_WITHOUT_API), clés présentes : rien n'est appelé,
+ * aucune vue n'est inventée. Le relevé la compte comme une plateforme non configurée (`unconfigured`), sans erreur suivie.
+ */
+export class StatsUnavailable extends PlatformNotConfigured {
+  constructor(platform: string) {
+    super(platform);
+    this.message = `${platform} : l'API ne donne pas les vues des clips, relevé à faire à la main par l'équipe`;
   }
 }
 
@@ -169,13 +191,15 @@ const count = (v: unknown) => (v === undefined || v === null || v === "" || !Num
  * - TikTok : aucune API branchée (voir PLATFORM_ENV) : simulées en développement et dans les tests, refusées ailleurs ;
  * - Instagram : Business Discovery du compte vérifié du clipper (`handle`), ses 50 dernières publications, retrouvée par
  *   son code (like_count, view_count : compte professionnel seulement ; sans view_count, le clip est introuvable) ;
- * - Facebook : nœud vidéo de la Graph API (views, likes.summary).
+ * - Facebook : aucun appel, l'API ne donne pas les vues (STATS_WITHOUT_API) : StatsUnavailable avec ses clés.
  * Lève PlatformError si l'API ne répond pas ou refuse la requête, PlatformNotConfigured si la plateforme n'a pas ses
- * clés hors développement ; { status: "not_found" } si la vidéo n'est pas trouvée ou si l'API ne donne pas ses vues ;
+ * clés hors développement, StatsUnavailable si son API ne donne pas les vues ; { status: "not_found" } si la vidéo n'est
+ * pas trouvée ou si l'API ne donne pas ses vues ;
  * { status: "simulated" } seulement en développement et dans les tests.
  */
 export async function fetchClipStats(platform: string, url: string, opts: { handle?: string | null } = {}): Promise<StatsResult> {
   if (!platformConfigured(platform) && simulateOrRefuse(platform)) return { status: "simulated" };
+  if (STATS_WITHOUT_API.includes(platform)) throw new StatsUnavailable(platform);
   const id = videoIdOf(platform, url);
   if (!id) return { status: "not_found" };
   if (platform === "YouTube") {
@@ -194,15 +218,6 @@ export async function fetchClipStats(platform: string, url: string, opts: { hand
     const post = igPost(reply, id);
     const views = count(dig(post, "view_count"));
     return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(post, "like_count")) };
-  }
-  if (platform === "Facebook") {
-    const reply = await graphGet(id, { fields: "views,likes.summary(true)" }, env("FACEBOOK_ACCESS_TOKEN"));
-    if (!reply.ok) {
-      if (dig(reply.data, "error", "code") === 100 && dig(reply.data, "error", "error_subcode") === 33) return { status: "not_found" };
-      throw failed(platform, reply);
-    }
-    const views = count(dig(reply.data, "views"));
-    return views === null ? { status: "not_found" } : { status: "found", views, likes: count(dig(reply.data, "likes", "summary", "total_count")) };
   }
   throw new PlatformError(`Plateforme inconnue : ${platform}`);
 }
