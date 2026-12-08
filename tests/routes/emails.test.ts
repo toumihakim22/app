@@ -1,8 +1,9 @@
 // Emails des codes (inscription, mot de passe oublié) avec Resend : l'API de Resend est remplacée par un faux serveur
 // (fetch de ce processus) qui enregistre chaque appel et répond ce que le test prévoit. Envoi réussi, erreur passagère
 // réessayée une fois sans doublon (même clé d'idempotence), refus de Resend et quota atteints sans second essai, aucun
-// faux succès (503, code jamais reçu effacé), production sans clé refusée, un seul code par minute et par boîte mail,
-// email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié).
+// faux succès à l'inscription (503, code jamais reçu effacé), mot de passe oublié : même réponse qu'une adresse inconnue
+// même si l'email ne part pas (échec suivi, code effacé), production sans clé refusée, un seul code par minute et par
+// boîte mail, email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié).
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -61,6 +62,8 @@ async function account() {
   await (await getDb()).insert(schema.users).values({ id: newId(), role: "clipper", email, name: "Inscrit", passwordHash: await hashPassword(PASSWORD) });
   return email;
 }
+/** Échecs d'envoi des emails suivis (server_errors, source « email ») : nombre d'occurrences, toutes sortes confondues. */
+const emailFailures = async () => (await (await getDb()).select({ count: schema.serverErrors.count }).from(schema.serverErrors).where(eq(schema.serverErrors.source, "email"))).reduce((n, r) => n + r.count, 0);
 /** La minute d'attente entre deux codes de la boîte mail est passée. */
 const minuteLater = async (email: string) => (await getDb()).update(schema.rateLimits).set({ resetAt: sql`now() - interval '1 second'` }).where(eq(schema.rateLimits.key, rateLimitKey("codeResend", mailboxKey(email))));
 
@@ -93,7 +96,7 @@ test("erreur passagère (réseau, serveur de Resend) : un second essai avec la m
   }
 });
 
-test("échec de l'envoi : 503 et message clair, jamais de faux succès ; le code jamais reçu est effacé", async () => {
+test("échec de l'envoi : 503 à l'inscription, jamais de faux succès ; mot de passe oublié : réponse d'une adresse inconnue ; code effacé", async () => {
   const cases: [string, (() => Response)[], number][] = [
     ["domaine non vérifié", [resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." })], 1],
     ["quota du jour atteint", [resend(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." })], 1],
@@ -110,18 +113,26 @@ test("échec de l'envoi : 503 et message clair, jamais de faux succès ; le code
     assert.equal(await codeRow(email, "signup"), undefined, label);
     fails(await c("POST", "/api/auth/verify", { email, code: codeIn(sent[0]) }), 400, "Code expiré, demandez-en un nouveau");
   }
-  // Mot de passe oublié d'un compte inscrit : l'échec est signalé aussi.
-  const email = await account();
+  // Mot de passe oublié d'un compte inscrit (constat M6 de l'audit) : même réponse que pour une adresse inconnue, pour ne
+  // pas révéler que le compte existe ; l'échec est suivi (équipe, GET /api/health) et le code jamais reçu effacé.
+  const email = await account(), failures = await emailFailures();
+  sent.length = 0;
   replies = [resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." })];
-  fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), 503, EMAIL_FAILED);
+  const registered = ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), "compte inscrit, email non parti");
+  const unknown = ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email: newEmail() }), "adresse inconnue");
+  assert.deepEqual([registered.status, registered.data], [unknown.status, unknown.data]);
+  assert.deepEqual(registered.data, { ok: true });
+  assert.equal(sent.length, 1);
   assert.equal(await codeRow(email, "reset"), undefined);
+  assert.equal(await emailFailures(), failures + 1);
 });
 
-test("production sans clé Resend : aucun code envoyé ni affiché, 503 au lieu d'un faux succès", async () => {
+test("production sans clé Resend : aucun code envoyé ni affiché, 503 à l'inscription au lieu d'un faux succès", async () => {
   const email = await account();
   setEnv({ RESEND_API_KEY: undefined, NODE_ENV: "production" });
   try {
-    fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), 503, EMAIL_FAILED);
+    // Mot de passe oublié : réponse d'une adresse inconnue (rien ne révèle le compte), aucun code utilisable.
+    assert.deepEqual(ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), "mot de passe oublié").data, { ok: true });
     fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(newEmail())), 503, EMAIL_FAILED);
   } finally {
     setEnv({ NODE_ENV: "test" });
