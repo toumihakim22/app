@@ -196,6 +196,8 @@ const admQuoted = (title) => t("« {title} »", { title: bidi(title) });
 // Après chaque action, refresh() (data.js) redemande les pages affichées avec l'état (admPagesToReload) et les adopte
 // en même temps que lui (admPagesAdopt) : les autres pages gardées sont oubliées. Une erreur se réessaie au bout de
 // 10 secondes au plus tôt, ou par « Réessayer ».
+// L'espace Agence s'en sert aussi pour ses clips reçus (GET /api/agency/clips, web/src/agency/01-commun.js) : PAGED_AREAS.
+const PAGED_AREAS = ["admin", "agence"]; // espaces (et rôles) dont des listes arrivent page par page
 const admPageCache = new Map(); // adresse → entrée
 const admPageShown = new Map(); // liste par pages → adresse de la dernière page affichée
 let admPageGen = 0; // incrémenté à chaque adoption : une réponse d'avant est ignorée
@@ -266,7 +268,7 @@ function admPageLoad(e) {
     .then(() => {
       if (gen !== admPageGen) return;
       e.loading = false;
-      if (e.seq === renderSeq && state.route.area === "admin") admRerender();
+      if (e.seq === renderSeq && PAGED_AREAS.includes(state.route.area)) admRerender();
     });
 }
 // Page de cette adresse (voir plus haut), demandée au serveur si elle n'est pas encore là.

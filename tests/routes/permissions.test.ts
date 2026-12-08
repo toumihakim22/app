@@ -34,6 +34,7 @@ const ADMIN: Role[] = ["admin"], AGENCY: Role[] = ["agence"], CLIPPER: Role[] = 
 const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/admin/audit": { GET: ADMIN },
   "/api/admin/clips": { GET: ADMIN },
+  "/api/agency/clips": { GET: AGENCY },
   "/api/admin/users": { GET: ADMIN },
   "/api/admin/finance": { GET: ADMIN },
   "/api/admin/finance/entries": { POST: ADMIN },

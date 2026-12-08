@@ -7,6 +7,8 @@ function handleAgencyAction(action, el) {
     case "ag-status": state.ag.status = el.dataset.value; return render();
     case "ag-msg-filter": state.ag.msgFilter = el.dataset.value; return render();
     case "ag-clip-status": state.ag.clipStatus = el.dataset.value; return render();
+    // Page de clips reçus en erreur (Clips reçus, accueil, fiche d'une campagne) : redemandée au serveur.
+    case "adm-page-retry": return admPageRetry(el.dataset.value);
     case "ag-clear": state.ag.q = ""; state.ag.status = "Toutes"; return render();
     case "ag-show-refused": state.ag.q = ""; state.ag.status = "Refusée"; return navigate("#/agence/campagnes");
     case "ag-show-pending": state.ag.q = ""; state.ag.status = "En attente"; return navigate("#/agence/campagnes");

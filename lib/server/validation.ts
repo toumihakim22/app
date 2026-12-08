@@ -260,6 +260,11 @@ export const clipListSchema = z.object({
   page: listPage,
 });
 /**
+ * Clips reçus par une agence page par page (paramètres de GET /api/agency/clips) : mêmes règles que pour l'équipe, sans tri
+ * ni clipper ; statut, campagne (une des siennes), page ; ou ids (des clips de ses campagnes).
+ */
+export const agencyClipListSchema = clipListSchema.pick({ status: true, campaign: true, ids: true, page: true });
+/**
  * Comptes de l'équipe page par page (paramètres de GET /api/admin/users) : rôle, statut, recherche (nom, email, pays) et
  * countries (pays dont le nom traduit contient la recherche, séparés par des virgules), page ; ou ids : des comptes
  * précis (fiche ouverte par un lien). Un paramètre vide compte comme absent.
