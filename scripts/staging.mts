@@ -1,24 +1,27 @@
 // Commandes du workflow .github/workflows/staging.yml (logique dans scripts/staging.ts) :
 //   lire-env <deployer|verifier|tester>
 //                                 lit le secret STAGING_ENV, masque chaque valeur dans les journaux, refuse ce qui manque
-//                                 ou serait dangereux (clé Chargily réelle…), puis passe les clés aux étapes suivantes
+//                                 ou serait dangereux (clé Chargily réelle…), choisit l'adresse du staging (STAGING_DOMAIN,
+//                                 sinon celle du compte Vercel), puis passe les clés aux étapes suivantes
 //   projet-vercel                 crée ou met à jour le projet Vercel du staging et les variables du site
 //   config-vercel [fichier]       retire la tâche planifiée du vercel.json construit pour le staging (offre gratuite)
 //   page-de-garde <dossier>       écrit la toute première mise en ligne du projet (page statique, voir placeholderHtml)
 //   chercher-secrets <dossier>…   échoue si une valeur secrète se trouve dans les fichiers construits
 //   url-deploiement               lit la sortie de « vercel deploy » sur l'entrée standard et écrit l'adresse du déploiement
 //   verifier [adresse]            contrôle l'adresse publique du staging, ou celle donnée (pages, en-têtes, état, secrets)
-//   tester [adresse]              parcours automatiques sur le staging, ou sur l'adresse donnée (scripts/staging-tests.ts)
-//   releve                        appelle le relevé des vues du staging (workflow staging-releve.yml) ; sans STAGING_ENV,
-//                                 ne fait rien et réussit (dépôt sans staging)
+//   tester [adresse]              parcours automatiques sur le staging, ou sur l'adresse donnée (scripts/staging-tests.ts),
+//                                 après avoir vérifié que l'adresse du staging mène bien à son projet Vercel
+//   releve                        appelle le relevé des vues du staging (workflow staging-releve.yml), avec la même
+//                                 vérification ; sans STAGING_ENV, ne fait rien et réussit (dépôt sans staging)
 // Aucune valeur de clé n'est jamais affichée : seuls les noms le sont.
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   KNOWN_KEYS, STAGING_REGION, VercelApiError, deploymentUrlFrom, githubEnvLines, maskCommands, parseStagingEnv,
-  placeholderHtml, prepareVercelProject, runStagingViews, secretNeedles, secretsInDirectory, stagingCronSecret,
-  stagingDomain, stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
+  placeholderHtml, prepareVercelProject, resolveStagingDomain, runStagingViews, secretNeedles, secretsInDirectory,
+  stagingAddressOwned, stagingCronSecret, stagingDomain, stagingProblems, stagingSummary, stagingVercelConfig,
+  verifyStaging, type StagingEnv,
 } from "./staging";
 
 const fail = (message: string): never => {
@@ -58,6 +61,14 @@ if (command === "lire-env") {
   for (const key of unknown) console.log(`::warning::${key} n'est pas une clé connue du staging : ignorée.`);
   const all = [...problems, ...stagingProblems(env, mode)];
   console.log(`Clés lues : ${Object.keys(env).sort().join(", ") || "aucune"}`);
+  // Adresse du staging : STAGING_DOMAIN, sinon celle du compte Vercel du jeton (jamais une adresse supposée).
+  if (!all.length) {
+    try {
+      env.STAGING_DOMAIN = await resolveStagingDomain(env);
+    } catch (err) {
+      all.push(err instanceof VercelApiError ? err.message : `Adresse du staging : ${(err as Error).message}`);
+    }
+  }
   for (const line of stagingSummary(env)) console.log(line);
   if (all.length) {
     for (const problem of all) console.log(`::error::${problem}`);
@@ -72,10 +83,10 @@ if (command === "lire-env") {
     console.log(project.created ? "Projet Vercel créé." : "Projet Vercel existant.");
     console.log(`Variables du site envoyées : ${project.envSet.join(", ")}`);
     if (project.envRemoved.length) console.log(`Variables retirées (absentes de STAGING_ENV) : ${project.envRemoved.join(", ")}`);
-    if (project.firstDeployment) console.log("Aucun déploiement encore : la première mise en ligne sera la page de garde.");
+    if (project.placeholderNeeded) console.log("Page de garde à mettre en ligne : premier déploiement du projet, ou adresse du staging changée.");
     if (project.region) console.log(`Fonctions dans la région ${project.region} (Francfort), près de la base.`);
     else console.log(`::warning::Vercel a refusé la région ${STAGING_REGION} (offre gratuite) : les fonctions restent dans la région par défaut du compte, plus loin de la base. Le staging marche, en répondant plus lentement.`);
-    exportToSteps({ VERCEL_ORG_ID: project.orgId, VERCEL_PROJECT_ID: project.projectId, STAGING_PREMIER: project.firstDeployment ? "1" : "0" });
+    exportToSteps({ VERCEL_ORG_ID: project.orgId, VERCEL_PROJECT_ID: project.projectId, STAGING_PAGE_DE_GARDE: project.placeholderNeeded ? "1" : "0" });
   } catch (err) {
     fail(err instanceof VercelApiError ? err.message : `Projet Vercel : ${(err as Error).message}`);
   }
@@ -122,6 +133,12 @@ if (command === "lire-env") {
   // Adresse testée : celle du staging, ou une autre donnée en argument (serveur local pour l'essai).
   const env = envFromProcess();
   const base = args[0] ?? `https://${stagingDomain(env)}`;
+  // Comptes, codes et secret du relevé ne partent que vers le projet du staging de ce compte Vercel.
+  if (!args[0] && env.VERCEL_TOKEN) {
+    const owned = await stagingAddressOwned(env, stagingDomain(env)).catch((err: Error) => fail(err instanceof VercelApiError ? err.message : `Adresse du staging : ${err.message}`));
+    if (!owned.ok) fail(owned.label);
+    console.log(`Adresse contrôlée : ${owned.label}.`);
+  }
   const { openDb } = await import("./db");
   const { runStagingTests, testsSummary } = await import("./staging-tests");
   const { db, close } = await openDb();
@@ -146,7 +163,18 @@ if (command === "lire-env") {
   }
   const { env } = parseStagingEnv(text);
   process.stdout.write(maskCommands([...Object.values(env), stagingCronSecret(env), ...secretNeedles(env).map((n) => n.text)]));
-  const result = await runStagingViews(env);
+  const domain = await resolveStagingDomain(env).catch((err: Error) => fail(err instanceof VercelApiError ? err.message : `Adresse du staging : ${err.message}`));
+  // Le secret ne part que vers le projet du staging de ce compte Vercel ; pas encore déployé : rien à relever.
+  if (env.VERCEL_TOKEN) {
+    const owned = await stagingAddressOwned(env, domain).catch((err: Error) => fail(err instanceof VercelApiError ? err.message : `Adresse du staging : ${err.message}`));
+    if (!owned.ok && owned.missing) {
+      console.log(`::warning::Relevé des vues : ${owned.label}`);
+      summary(`### Relevé des vues du staging\n\n- ⚠️ ${owned.label}`);
+      process.exit(0);
+    }
+    if (!owned.ok) fail(owned.label);
+  }
+  const result = await runStagingViews({ ...env, STAGING_DOMAIN: domain });
   const mark = result.ok ? (result.warning ? "⚠️" : "✅") : "❌";
   console.log(result.warning ? `::warning::${result.label}` : `${mark} ${result.label}`);
   summary(`### Relevé des vues du staging\n\n- ${mark} ${result.label}`);

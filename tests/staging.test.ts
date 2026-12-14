@@ -16,14 +16,16 @@ import { codeKey, hashCode } from "../lib/server/codes";
 import { emailRedirect, productionConfigErrors } from "../lib/server/config";
 import { strongEnough } from "../lib/server/rules";
 import {
-  DEFAULT_STAGING_DOMAIN, VercelApiError, appEnvFor, assetPaths, deploymentUrlFrom, githubEnvLines, maskCommands,
-  parseStagingEnv, prepareVercelProject, runStagingViews, secretNeedles, secretsIn, secretsInDirectory, stagingCronSecret,
-  stagingEmailBox, stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
+  VercelApiError, appEnvFor, assetPaths, defaultStagingDomain, deploymentUrlFrom, githubEnvLines, maskCommands,
+  parseStagingEnv, prepareVercelProject, resolveStagingDomain, runStagingViews, secretNeedles, secretsIn,
+  secretsInDirectory, stagingAddressOwned, stagingCronSecret, stagingDomain, stagingEmailBox, stagingProblems,
+  stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
 } from "../scripts/staging";
 import { ApiSession, codeFromHash, testerPassword, testsSummary } from "../scripts/staging-tests";
 
-/** Clés complètes de test (aucune n'est une vraie clé). */
+/** Clés complètes de test (aucune n'est une vraie clé), avec l'adresse que lire-env choisit pour l'équipe « equipe-test ». */
 const FULL: StagingEnv = {
+  STAGING_DOMAIN: "loop-staging-equipe-test.vercel.app",
   VERCEL_TOKEN: "jeton_vercel_de_test_0123456789",
   DATABASE_URL: "postgresql://staging:mot-de-passe-base-test@base.example.test/clipboost?sslmode=require",
   RESEND_API_KEY: "re_cle_resend_de_test_0123",
@@ -77,16 +79,23 @@ test("STAGING_ENV : une clé Chargily réelle est refusée, quelle que soit l'ac
     assert.ok(problems.some((p) => p.startsWith("CHARGILY_SECRET_KEY n'est pas une clé de test")), mode);
     assert.ok(!problems.join("\n").includes("live_sk_cle_reelle_de_test"));
   }
-  assert.deepEqual(stagingProblems({ CHARGILY_SECRET_KEY: FULL.CHARGILY_SECRET_KEY }, "verifier"), []);
-  assert.deepEqual(stagingProblems({}, "verifier"), [], "le contrôle seul n'exige aucune clé");
+  assert.deepEqual(stagingProblems({ CHARGILY_SECRET_KEY: FULL.CHARGILY_SECRET_KEY, VERCEL_TOKEN: FULL.VERCEL_TOKEN }, "verifier"), []);
+  assert.deepEqual(stagingProblems({ STAGING_DOMAIN: "staging.example.test" }, "verifier"), [], "le contrôle seul n'exige que l'adresse");
+  const unknownAddress = stagingProblems({}, "verifier");
+  assert.equal(unknownAddress.length, 1);
+  assert.match(unknownAddress[0], /VERCEL_TOKEN \(ou STAGING_DOMAIN\)/);
   assert.ok(stagingProblems({ STAGING_DOMAIN: "https://staging.example.test/" }, "verifier")[0].startsWith("STAGING_DOMAIN invalide"));
 });
 
 test("variables du site : clés du site seulement, adresse publique et secret de la tâche planifiée stable", () => {
   const app = appEnvFor(FULL);
   assert.deepEqual(Object.keys(app).sort(), ["APP_URL", "CHARGILY_SECRET_KEY", "CRON_SECRET", "DATABASE_URL", "EMAIL_FROM", "RESEND_API_KEY", "YOUTUBE_API_KEY"]);
-  assert.equal(app.APP_URL, `https://${DEFAULT_STAGING_DOMAIN}`);
+  assert.equal(app.APP_URL, `https://${FULL.STAGING_DOMAIN}`);
   assert.equal(appEnvFor({ ...FULL, STAGING_DOMAIN: "Staging.Example.test" }).APP_URL, "https://staging.example.test");
+  // Adresse pas encore choisie (contrôle des clés) : aucune APP_URL, jamais une adresse supposée.
+  const { STAGING_DOMAIN: _domain, ...noDomain } = FULL;
+  assert.ok(!("APP_URL" in appEnvFor(noDomain)));
+  assert.throws(() => stagingDomain(noDomain), /Adresse du staging inconnue/);
   // Jamais envoyés au site : jeton Vercel, compte de l'équipe, sauvegarde.
   for (const key of ["VERCEL_TOKEN", "ADMIN_EMAIL", "ADMIN_PASSWORD", "R2_SECRET_ACCESS_KEY"]) assert.ok(!(key in app), key);
   const cron = stagingCronSecret(FULL);
@@ -192,8 +201,16 @@ test("contrôle de l'adresse : tout passe sur un site conforme, une clé dans un
 
 type Call = { method: string; path: string; query: Record<string, string>; auth: string | null; body: unknown };
 
-/** API de Vercel simulée : projet absent puis créé, variables existantes, aucun déploiement. */
-function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectExists?: boolean; failOn?: string; refuseRegion?: boolean } = {}) {
+/**
+ * API de Vercel simulée : projet absent puis créé, variables existantes, aucun déploiement de production (ou le dernier
+ * avec `productionMeta` et `productionState`), alias du staging rattaché au projet `aliasProject` (null : projet non
+ * indiqué, celui du déploiement `deploymentProject` ; absent : 404).
+ */
+function fakeVercel(options: {
+  teams?: { id: string; slug: string }[]; projectExists?: boolean; failOn?: string; refuseRegion?: boolean;
+  productionMeta?: Record<string, string>; productionState?: string; aliasProject?: string | null; deploymentProject?: string;
+  username?: string;
+} = {}) {
   const calls: Call[] = [];
   const fetchImpl = async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
@@ -203,6 +220,13 @@ function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectEx
     const reply = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     if (options.failOn && `${method} ${url.pathname}` === options.failOn) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
     if (url.pathname === "/v2/teams") return reply(200, { teams: options.teams ?? [{ id: "team_test", slug: "equipe-test" }], pagination: {} });
+    if (url.pathname.startsWith("/v2/teams/")) return reply(200, { id: url.pathname.slice("/v2/teams/".length), slug: "equipe-donnee" });
+    if (url.pathname === "/v2/user") return reply(200, { user: { id: "user_test", username: options.username ?? "perso-test", email: "perso@example.test" } });
+    if (url.pathname.startsWith("/v4/aliases/")) {
+      if (options.aliasProject === undefined) return reply(404, { error: { code: "not_found", message: "The alias was not found" } });
+      return reply(200, { alias: decodeURIComponent(url.pathname.slice("/v4/aliases/".length)), projectId: options.aliasProject, deploymentId: "dpl_test", uid: "als_test" });
+    }
+    if (url.pathname === "/v13/deployments/dpl_test") return reply(200, { id: "dpl_test", projectId: options.deploymentProject ?? "prj_test" });
     if (url.pathname === "/v9/projects/loop-staging" && method === "GET") return options.projectExists ? reply(200, { id: "prj_test", accountId: "team_test" }) : reply(404, { error: { code: "not_found" } });
     if (url.pathname === "/v11/projects") return reply(200, { id: "prj_test", accountId: "team_test" });
     if (url.pathname === "/v9/projects/prj_test" && method === "PATCH") {
@@ -219,7 +243,10 @@ function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectEx
     }
     if (method === "DELETE") return reply(200, {});
     if (url.pathname === "/v10/projects/prj_test/env" && method === "POST") return reply(201, { created: [] });
-    if (url.pathname === "/v7/deployments") return reply(200, { deployments: [], pagination: {} });
+    if (url.pathname === "/v7/deployments") {
+      const garde = { uid: "dpl_garde", target: "production", state: options.productionState ?? "READY", meta: options.productionMeta };
+      return reply(200, { deployments: options.productionMeta ? [garde] : [], pagination: {} });
+    }
     return reply(500, { error: { code: "inattendu" } });
   };
   return { calls, fetchImpl };
@@ -231,7 +258,7 @@ test("projet Vercel : créé, public, à Francfort, construit comme la CI, varia
   delete env.YOUTUBE_API_KEY;
   const result = await prepareVercelProject(env, fetchImpl);
   assert.deepEqual(result, {
-    orgId: "team_test", projectId: "prj_test", created: true, firstDeployment: true,
+    orgId: "team_test", projectId: "prj_test", created: true, placeholderNeeded: true,
     envSet: ["DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "CHARGILY_SECRET_KEY", "APP_URL", "CRON_SECRET"],
     envRemoved: ["YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN"],
     region: "fra1",
@@ -249,8 +276,8 @@ test("projet Vercel : créé, public, à Francfort, construit comme la CI, varia
   const sent = upsert.body as { key: string; value: string; type: string; target: string[] }[];
   assert.ok(sent.every((v) => v.type === "encrypted" && v.target.length === 1 && v.target[0] === "preview"), "déploiements de test seulement");
   assert.ok(!sent.some((v) => ["VERCEL_TOKEN", "ADMIN_PASSWORD", "R2_SECRET_ACCESS_KEY"].includes(v.key)));
-  assert.equal(sent.find((v) => v.key === "APP_URL")!.value, `https://${DEFAULT_STAGING_DOMAIN}`);
-  assert.deepEqual(calls.find((c) => c.path === "/v7/deployments")!.query, { teamId: "team_test", projectId: "prj_test", limit: "1" });
+  assert.equal(sent.find((v) => v.key === "APP_URL")!.value, `https://${FULL.STAGING_DOMAIN}`);
+  assert.deepEqual(calls.find((c) => c.path === "/v7/deployments")!.query, { teamId: "team_test", projectId: "prj_test", target: "production", limit: "1" });
 });
 
 test("projet Vercel : équipe donnée par VERCEL_TEAM, plusieurs équipes refusées, erreur de Vercel sans le jeton", async () => {
@@ -287,6 +314,97 @@ test("projet Vercel, offre gratuite : région refusée, second essai sans elle ;
   const denied = fakeVercel({ failOn: "PATCH /v9/projects/prj_test" });
   await assert.rejects(prepareVercelProject(FULL, denied.fetchImpl), (err: Error) => err instanceof VercelApiError && /^Réglages du projet .*réponse 403/.test(err.message));
   assert.equal(denied.calls.filter((c) => c.method === "PATCH").length, 2);
+});
+
+test("adresse du staging : STAGING_DOMAIN donnée, sinon propre au compte Vercel du jeton, jamais une adresse supposée", async () => {
+  // Donnée : prise telle quelle (en minuscules), sans appel à Vercel.
+  const given = fakeVercel();
+  assert.equal(await resolveStagingDomain({ ...FULL, STAGING_DOMAIN: "Mon-Staging.example.test" }, given.fetchImpl), "mon-staging.example.test");
+  assert.equal(given.calls.length, 0);
+  const { STAGING_DOMAIN: _domain, ...noDomain } = FULL;
+  // Compte Hobby : la seule équipe du jeton (son équipe personnelle).
+  const hobby = fakeVercel();
+  assert.equal(await resolveStagingDomain(noDomain, hobby.fetchImpl), "loop-staging-equipe-test.vercel.app");
+  assert.deepEqual(hobby.calls.map((c) => c.path), ["/v2/teams"]);
+  assert.ok(hobby.calls.every((c) => c.auth === `Bearer ${FULL.VERCEL_TOKEN}`));
+  // VERCEL_TEAM : son nom court tel quel, ou celui de l'équipe team_… lu chez Vercel.
+  const bySlug = fakeVercel();
+  assert.equal(await resolveStagingDomain({ ...noDomain, VERCEL_TEAM: "Mon-Equipe" }, bySlug.fetchImpl), "loop-staging-mon-equipe.vercel.app");
+  assert.equal(bySlug.calls.length, 0);
+  const byId = fakeVercel();
+  assert.equal(await resolveStagingDomain({ ...noDomain, VERCEL_TEAM: "team_donnee" }, byId.fetchImpl), "loop-staging-equipe-donnee.vercel.app");
+  assert.deepEqual(byId.calls.map((c) => c.path), ["/v2/teams/team_donnee"]);
+  // Aucune équipe : le compte personnel du jeton.
+  const personal = fakeVercel({ teams: [] });
+  assert.equal(await resolveStagingDomain(noDomain, personal.fetchImpl), "loop-staging-perso-test.vercel.app");
+  assert.deepEqual(personal.calls.map((c) => c.path), ["/v2/teams", "/v2/user"]);
+  // Refus : plusieurs équipes, ni jeton ni adresse, nom de compte inutilisable, réponse d'erreur (sans citer le jeton).
+  const several = fakeVercel({ teams: [{ id: "team_a", slug: "perso" }, { id: "team_b", slug: "societe" }] });
+  await assert.rejects(resolveStagingDomain(noDomain, several.fetchImpl), (err: Error) => err instanceof VercelApiError && /VERCEL_TEAM=/.test(err.message));
+  const { VERCEL_TOKEN: _token, ...nothing } = noDomain;
+  const none = fakeVercel();
+  await assert.rejects(resolveStagingDomain(nothing, none.fetchImpl), (err: Error) => err instanceof VercelApiError && /ni STAGING_DOMAIN ni VERCEL_TOKEN/.test(err.message));
+  assert.equal(none.calls.length, 0);
+  for (const username of ["", "nom_invalide"]) {
+    await assert.rejects(resolveStagingDomain(noDomain, fakeVercel({ teams: [], username }).fetchImpl), /STAGING_DOMAIN=<nom>\.vercel\.app/);
+  }
+  await assert.rejects(resolveStagingDomain(noDomain, fakeVercel({ failOn: "GET /v2/teams" }).fetchImpl), (err: Error) => {
+    assert.ok(err instanceof VercelApiError);
+    assert.ok(!err.message.includes(FULL.VERCEL_TOKEN));
+    return /réponse 403/.test(err.message);
+  });
+  // Les étapes suivantes n'utilisent que l'adresse choisie par lire-env.
+  assert.throws(() => stagingDomain(noDomain), /Adresse du staging inconnue/);
+  assert.equal(defaultStagingDomain("Loop-0990"), "loop-staging-loop-0990.vercel.app");
+});
+
+test("adresse contrôlée avant tout secret : ce projet seulement ; pas encore déployée, autre projet ou refus de Vercel", async () => {
+  const domain = FULL.STAGING_DOMAIN!;
+  const ours = fakeVercel({ projectExists: true, aliasProject: "prj_test" });
+  assert.deepEqual(await stagingAddressOwned(FULL, domain, ours.fetchImpl), { ok: true, label: `${domain} mène au projet loop-staging de ce compte Vercel` });
+  assert.deepEqual(ours.calls.map((c) => `${c.method} ${c.path}`), ["GET /v2/teams", "GET /v9/projects/loop-staging", `GET /v4/aliases/${domain}`]);
+  assert.ok(ours.calls.filter((c) => c.path !== "/v2/teams").every((c) => c.query.teamId === "team_test"), "lue dans l'équipe du staging");
+  assert.ok(ours.calls.every((c) => c.method === "GET"), "rien n'est modifié chez Vercel");
+  // Projet non indiqué sur l'adresse : celui du déploiement vers lequel elle mène.
+  const viaDeployment = fakeVercel({ projectExists: true, aliasProject: null });
+  assert.equal((await stagingAddressOwned(FULL, domain, viaDeployment.fetchImpl)).ok, true);
+  assert.ok(viaDeployment.calls.some((c) => c.path === "/v13/deployments/dpl_test" && c.query.teamId === "team_test"));
+  // Pas encore déployé : aucune adresse de ce nom dans ce compte, ou pas de projet du tout.
+  const notYet = await stagingAddressOwned(FULL, domain, fakeVercel({ projectExists: true }).fetchImpl);
+  assert.deepEqual([notYet.ok, notYet.missing], [false, true]);
+  assert.match(notYet.label, /lancez d'abord l'action deployer/);
+  const noProject = fakeVercel();
+  const noProjectResult = await stagingAddressOwned(FULL, domain, noProject.fetchImpl);
+  assert.deepEqual([noProjectResult.ok, noProjectResult.missing], [false, true]);
+  assert.ok(!noProject.calls.some((c) => c.path.startsWith("/v4/aliases/")));
+  // Adresse qui mène à un autre projet : refus (pas un simple « pas encore déployé »).
+  for (const other of [fakeVercel({ projectExists: true, aliasProject: "prj_autre" }), fakeVercel({ projectExists: true, aliasProject: null, deploymentProject: "prj_autre" })]) {
+    const result = await stagingAddressOwned(FULL, domain, other.fetchImpl);
+    assert.deepEqual([result.ok, result.missing], [false, undefined]);
+    assert.match(result.label, /autre projet Vercel que loop-staging : rien n'est envoyé/);
+  }
+  // Refus de Vercel : une erreur, jamais un « oui », et le jeton jamais cité.
+  const denied = fakeVercel({ projectExists: true, aliasProject: "prj_test", failOn: `GET /v4/aliases/${domain}` });
+  await assert.rejects(stagingAddressOwned(FULL, domain, denied.fetchImpl), (err: Error) => err instanceof VercelApiError && /réponse 403/.test(err.message) && !err.message.includes(FULL.VERCEL_TOKEN));
+});
+
+test("page de garde : remise en ligne seulement si elle ne renvoie pas déjà, en ligne, vers l'adresse du staging", async () => {
+  const same = await prepareVercelProject(FULL, fakeVercel({ projectExists: true, productionMeta: { loopStagingDomain: FULL.STAGING_DOMAIN! } }).fetchImpl);
+  assert.equal(same.placeholderNeeded, false);
+  // Ancienne page de garde (sans meta, ou vers une autre adresse), ou mise en ligne échouée : remise en ligne.
+  const stale: { productionMeta: Record<string, string>; productionState?: string }[] = [
+    { productionMeta: {} },
+    { productionMeta: { loopStagingDomain: "loop-staging.vercel.app" } },
+    { productionMeta: { loopStagingDomain: FULL.STAGING_DOMAIN! }, productionState: "ERROR" },
+  ];
+  for (const options of stale) {
+    assert.equal((await prepareVercelProject(FULL, fakeVercel({ projectExists: true, ...options }).fetchImpl)).placeholderNeeded, true);
+  }
+  // Adresse inconnue : rien n'est fait chez Vercel.
+  const { STAGING_DOMAIN: _domain, ...noDomain } = FULL;
+  const unknown = fakeVercel();
+  await assert.rejects(prepareVercelProject(noDomain, unknown.fetchImpl), /Adresse du staging inconnue/);
+  assert.equal(unknown.calls.length, 0);
 });
 
 test("vercel.json du staging : sans tâche planifiée, le reste gardé ; celui du dépôt n'est pas touché", () => {
@@ -326,7 +444,9 @@ test("boîte unique du staging : automatique avec l'expéditeur de test de Resen
 
 test("STAGING_ENV pour les tests automatiques : base et jeton (ou CRON_SECRET) seulement", () => {
   assert.deepEqual(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, VERCEL_TOKEN: FULL.VERCEL_TOKEN }, "tester"), []);
-  assert.deepEqual(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, CRON_SECRET: "secret-donne-de-test-0123" }, "tester"), []);
+  assert.deepEqual(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, CRON_SECRET: "secret-donne-de-test-0123", STAGING_DOMAIN: "staging.example.test" }, "tester"), []);
+  // Sans jeton, l'adresse ne peut pas être trouvée : STAGING_DOMAIN est alors demandée.
+  assert.match(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, CRON_SECRET: "secret-donne-de-test-0123" }, "tester").join(), /STAGING_DOMAIN/);
   const missing = stagingProblems({}, "tester");
   assert.equal(missing.length, 2);
   assert.match(missing[0], /DATABASE_URL/);
@@ -343,7 +463,7 @@ test("relevé des vues du staging : bon secret à la bonne adresse, réponses lu
   const skipped = await runStagingViews(FULL, answer(200, { ok: true, by: "cron", skipped: "not_due", lastRunAt: "2026-12-14T12:00:00.000Z", dueAt: "2026-12-14T18:00:00.000Z" }));
   assert.deepEqual([skipped.ok, skipped.warning, skipped.status], [true, undefined, 200]);
   assert.match(skipped.label, /^Relevé des vues : 200 \(by cron, skipped not_due, lastRunAt 2026-12-14T12:00:00.000Z, dueAt 2026-12-14T18:00:00.000Z\)$/);
-  assert.deepEqual(calls[0], { url: `https://${DEFAULT_STAGING_DOMAIN}/api/cron/views`, auth: `Bearer ${stagingCronSecret(FULL)}`, redirect: "manual" });
+  assert.deepEqual(calls[0], { url: `https://${FULL.STAGING_DOMAIN}/api/cron/views`, auth: `Bearer ${stagingCronSecret(FULL)}`, redirect: "manual" });
   const done = await runStagingViews({ ...FULL, STAGING_DOMAIN: "staging.example.test" }, answer(200, { ok: true, by: "cron", checked: 12, paid: 3, closedWeeks: [] }));
   assert.equal(done.label, "Relevé des vues : 200 (by cron, checked 12, paid 3)");
   assert.equal(calls[1].url, "https://staging.example.test/api/cron/views");
@@ -360,6 +480,10 @@ test("relevé des vues du staging : bon secret à la bonne adresse, réponses lu
   });
   assert.deepEqual([down.ok, down.status], [false, null]);
   assert.equal((await runStagingViews({ STAGING_DOMAIN: "staging.example.test" }, answer(200, {}))).ok, false);
+  // Adresse inconnue : aucun appel, jamais vers une adresse supposée.
+  const { STAGING_DOMAIN: _domain, ...noDomain } = FULL;
+  const before = calls.length;
+  assert.deepEqual([(await runStagingViews(noDomain, answer(200, {}))).ok, calls.length], [false, before]);
   for (const result of [skipped, done, refused, absent, down]) assert.ok(!result.label.includes(stagingCronSecret(FULL)), "secret jamais cité");
 });
 

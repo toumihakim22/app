@@ -63,14 +63,15 @@ jobs:
         run: npx tsx scripts/staging.mts projet-vercel
 
       # Le tout premier déploiement d'un projet est toujours en production chez Vercel : c'est une page statique qui
-      # renvoie vers le staging, sans fonction ni variable. Le site n'est ensuite déployé qu'en test.
-      - name: Première mise en ligne du projet (page de garde)
-        if: inputs.action == 'deployer' && env.STAGING_PREMIER == '1'
+      # renvoie vers le staging, sans fonction ni variable. Le site n'est ensuite déployé qu'en test. La page est remise
+      # en ligne seulement si l'adresse du staging a changé (meta loopStagingDomain).
+      - name: Page de garde du projet (premier passage ou adresse changée)
+        if: inputs.action == 'deployer' && env.STAGING_PAGE_DE_GARDE == '1'
         run: |
           dir="$RUNNER_TEMP/page-de-garde"
           npx tsx scripts/staging.mts page-de-garde "$dir"
           cd "$dir"
-          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --yes
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --yes --meta "loopStagingDomain=$STAGING_DOMAIN"
 
       # Offre gratuite de Vercel : une tâche planifiée plus fréquente qu'une fois par jour fait échouer le déploiement.
       # Seule la copie de vercel.json de ce runner est réécrite ; le relevé des vues du staging passe par staging-releve.yml.
