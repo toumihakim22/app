@@ -19,7 +19,7 @@ import { hashPassword } from "../../lib/server/password";
 
 withTestDb("cb-routes-emails-");
 
-const KEY = "re_test_123456789", FROM = "ClipBoost <no-reply@exemple.dz>";
+const KEY = "re_test_123456789", FROM = "LOOP <no-reply@exemple.dz>";
 type Sent = { headers: Record<string, string>; body: { from: string; to: string; subject: string; text: string } };
 const sent: Sent[] = [];
 let replies: (() => Response)[] = [];
@@ -130,13 +130,14 @@ test("échec de l'envoi : 503 à l'inscription, jamais de faux succès ; mot de 
 
 test("production sans clé Resend : aucun code envoyé ni affiché, 503 à l'inscription au lieu d'un faux succès", async () => {
   const email = await account();
-  setEnv({ RESEND_API_KEY: undefined, NODE_ENV: "production" });
+  // CRON_SECRET : toujours présente en production (le serveur refuse de démarrer sans elle) ; la clé des codes en dérive.
+  setEnv({ RESEND_API_KEY: undefined, NODE_ENV: "production", CRON_SECRET: "secret-de-production-0123456789" });
   try {
     // Mot de passe oublié : réponse d'une adresse inconnue (rien ne révèle le compte), aucun code utilisable.
     assert.deepEqual(ok(await client({ ip: ip() })("POST", "/api/auth/forgot", { email }), "mot de passe oublié").data, { ok: true });
     fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(newEmail())), 503, EMAIL_FAILED);
   } finally {
-    setEnv({ NODE_ENV: "test" });
+    setEnv({ NODE_ENV: "test", CRON_SECRET: undefined });
   }
   assert.equal(sent.length, 0);
   assert.equal(await codeRow(email, "reset"), undefined);

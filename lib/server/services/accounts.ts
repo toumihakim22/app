@@ -1,5 +1,5 @@
-import { createHash, randomInt, randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { randomInt, randomUUID } from "node:crypto";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { Locale, SignupPayload } from "../db/schema";
 import { createSession, endOtherSessions, forgetOtherDevices, openSession, type User } from "../auth";
@@ -17,10 +17,10 @@ import { recordConsent } from "./consent";
 import { CONSENT_VERSION } from "../legal";
 import { referralFields } from "./referrals";
 import { BRAND_NAME } from "../../brand";
+import { hashCode, sameHash } from "../codes";
 
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
-const hashCode = (email: string, code: string) => createHash("sha256").update(`${email}:${code}`).digest("hex");
 // Empreinte factice : le mot de passe est toujours haché, même sans compte ou sans mot de passe (même durée de réponse).
 const DUMMY_HASH = "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA";
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -81,7 +81,7 @@ const codesOnScreen = () => process.env.NODE_ENV !== "production" && !process.en
 async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr", { discreet = false, taken = false } = {}) {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const values = { email, purpose, codeHash: hashCode(email, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
+  const values = { email, purpose, codeHash: hashCode(email, purpose, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
   const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
   const texts = CODE_EMAIL[locale] ?? CODE_EMAIL.fr;
@@ -101,18 +101,29 @@ async function issueCode(email: string, purpose: "signup" | "reset", payload: Si
   return codesOnScreen() && !taken ? code : undefined;
 }
 
+/**
+ * Consomme un code, sans course possible entre deux requêtes simultanées (constat de l'audit du 14 décembre) :
+ * 1. l'essai est compté d'abord, en une seule requête (attempts + 1 tant que le code vit et que la limite n'est pas
+ *    atteinte) : des essais envoyés en même temps ne peuvent pas dépasser MAX_ATTEMPTS ;
+ * 2. un bon code est ensuite effacé par une requête qui exige la même empreinte : si deux requêtes arrivent avec le bon
+ *    code, une seule l'efface et passe, l'autre reçoit « Code expiré ».
+ * L'empreinte est un HMAC (lib/server/codes.ts), comparé à temps constant.
+ */
 async function consumeCode(email: string, purpose: "signup" | "reset", code: string) {
   const db = await getDb();
-  const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose));
-  const [row] = await db.select().from(schema.emailCodes).where(where);
-  if (!row || row.expiresAt < new Date()) throw badRequest("Code expiré, demandez-en un nouveau");
-  if (row.attempts >= MAX_ATTEMPTS) throw badRequest("Trop d'essais, demandez un nouveau code");
-  if (row.codeHash !== hashCode(email, code)) {
-    await db.update(schema.emailCodes).set({ attempts: row.attempts + 1 }).where(where);
-    throw badRequest("Code incorrect");
+  const T = schema.emailCodes;
+  const where = and(eq(T.email, email), eq(T.purpose, purpose));
+  const [row] = await db.update(T).set({ attempts: sql`${T.attempts} + 1` })
+    .where(and(where, lt(T.attempts, MAX_ATTEMPTS), gt(T.expiresAt, new Date()))).returning();
+  if (!row) {
+    const [left] = await db.select({ attempts: T.attempts, expiresAt: T.expiresAt }).from(T).where(where);
+    if (left && left.expiresAt > new Date() && left.attempts >= MAX_ATTEMPTS) throw badRequest("Trop d'essais, demandez un nouveau code");
+    throw badRequest("Code expiré, demandez-en un nouveau");
   }
-  await db.delete(schema.emailCodes).where(where);
-  return row;
+  if (!sameHash(row.codeHash, hashCode(email, purpose, code))) throw badRequest("Code incorrect");
+  const [consumed] = await db.delete(T).where(and(where, eq(T.codeHash, row.codeHash))).returning();
+  if (!consumed) throw badRequest("Code expiré, demandez-en un nouveau");
+  return consumed;
 }
 
 async function emailTaken(email: string) {
@@ -183,7 +194,7 @@ export async function login(emailInput: string, password: string) {
 /**
  * Connexion avec Google, Apple ou Discord (identité vérifiée par lib/server/oauth.ts) :
  * 1. compte déjà relié à ce compte du fournisseur ;
- * 2. sinon compte ClipBoost de la même adresse email (vérifiée par le fournisseur), relié au passage ;
+ * 2. sinon compte LOOP de la même adresse email (vérifiée par le fournisseur), relié au passage ;
  * 3. sinon, en mode inscription, nouveau compte sans mot de passe avec le rôle choisi (il pourra en définir un dans Paramètres).
  * Mêmes règles que la connexion par mot de passe (suspension, maintenance) et que l'inscription (inscriptions fermées).
  * Les administrateurs se connectent uniquement avec leur mot de passe. ref : code de parrainage gardé dans le cookie du
