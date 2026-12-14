@@ -36,7 +36,7 @@ export default async function RootLayout({ children, params }: { children: React
   return (
     <html lang={lang} dir={LANG_META[lang].dir} suppressHydrationWarning>
       <head>
-        <meta name="theme-color" content="#f5f6f8" />
+        <meta name="theme-color" content="#f5f0eb" />
         <meta name="color-scheme" content="light dark" />
         {/* Polices latines du texte et des titres (app/theme.css) : demandées dès l'en-tête, avant la feuille de style. */}
         <link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />

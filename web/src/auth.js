@@ -269,7 +269,7 @@ function authModal() {
         <div class="flex items-center gap-3 text-fg-subtle" aria-hidden="true">
           <span class="grid size-12 place-items-center rounded-full border border-line bg-surface text-fg shadow-control">${P.mark("size-6")}</span>
           ${AUTH_EXCHANGE}
-          <span class="grid size-12 place-items-center rounded-full bg-brand text-on-brand">${icon("play", "size-5 translate-x-px", true)}</span>
+          <span class="grid size-12 place-items-center rounded-full bg-brand text-on-accent">${icon("play", "size-5 translate-x-px", true)}</span>
         </div>
         <p class="mt-3 text-sm text-fg-muted">${t("{provider} partagera votre nom et votre adresse email avec {brand}.", { provider: P.name })}</p>
       </div>
@@ -381,7 +381,7 @@ function authPwdField({ id, label, name, autocomplete, toggle = false, meter = f
 
 // Erreur renvoyée par le serveur (ou contrôle local) : alerte en tête de formulaire, dans la langue choisie.
 const authError = (msg) => (msg ? alertBox("danger", esc(tServer(msg))) : "");
-// Bouton principal : violet sur tous les écrans d'authentification.
+// Bouton principal : orange LOOP (texte noir) sur tous les écrans d'authentification.
 const authSubmit = (label) => `<button type="submit" class="${btn("primary", "lg", "w-full")}">${label}</button>`;
 const authLinkLine = (text, href, label) => `<p class="mt-6 text-center text-sm text-fg-muted">${text} <a href="${href}" class="${btn("link")}">${label}</a></p>`;
 const AUTH_BACK = `inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-fg-muted transition-colors duration-150 hover:text-fg [&_svg]:size-4 [&_svg]:rtl:-scale-x-100 ${FOCUS}`;

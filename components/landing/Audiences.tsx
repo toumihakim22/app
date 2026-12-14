@@ -8,7 +8,7 @@ const BTN = `inline-flex shrink-0 items-center justify-center gap-2 whitespace-n
 const LG = "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5";
 const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle";
 const ON_COLOR = "bg-on-brand text-brand-700 shadow-control hover:bg-brand-50";
-// Sur le panneau violet, l'anneau violet (#7c3aed sur #7c3aed) est invisible : anneau blanc (on-brand).
+// Sur le panneau noir de la marque, l'anneau orange foncé se verrait mal : anneau blanc (on-brand).
 const BTN_ON_COLOR = "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand";
 
 // Icônes au trait (mêmes tracés que icons de web/src/ui.js), trait 1,75.
@@ -62,7 +62,7 @@ export default function Audiences({ t }: { t: LandingText }) {
             </div>
           </div>
 
-          {/* Marque : grande surface brand-panel (violet en clair, violet profond en sombre), bouton blanc fixe */}
+          {/* Marque : grande surface brand-panel (noir LOOP en clair, gris relevé en sombre), bouton blanc fixe */}
           <div className="flex flex-col rounded-card border border-transparent bg-brand-panel p-8 text-on-brand shadow-card sm:p-10">
             <span className="grid size-11 place-items-center rounded-tile bg-on-brand/15 text-on-brand">
               <Icon className="size-[22px]">

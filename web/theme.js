@@ -13,7 +13,7 @@
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
     var metas = document.querySelectorAll('meta[name="theme-color"]');
-    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", dark ? "#0b0d12" : "#f5f6f8");
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", dark ? "#0b0b0b" : "#f5f0eb");
     var btns = document.querySelectorAll("[data-theme-set]");
     for (var j = 0; j < btns.length; j++) btns[j].setAttribute("aria-pressed", String(btns[j].getAttribute("data-theme-set") === m));
   }

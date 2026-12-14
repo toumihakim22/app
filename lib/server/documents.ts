@@ -129,9 +129,10 @@ function methodText(t: DocumentData["transaction"], L: Labels) {
   return text;
 }
 
-// Palette du document : violet de la marque, encre, gris de texte secondaire et de filets, fond des encadrés.
-const BRAND = hex("#7c3aed"), BRAND_DARK = hex("#5b21b6"), BRAND_SOFT = hex("#f3eefe"), BRAND_ON = hex("#e9ddff");
-const INK = hex("#1f1b2d"), MUTED = hex("#6b6880"), LINE = hex("#e4e1ee"), PANEL = hex("#f7f6fb"), WHITE: Rgb = [1, 1, 1], SUCCESS = hex("#15803d");
+// Palette du document (LOOP) : bandeau et total en noir, accents orange, encre, gris de texte secondaire et de filets,
+// fond crème des encadrés. BRAND_DARK (orange foncé #c2410c, 5,2:1 sur blanc) pour les petits textes orange.
+const BRAND = hex("#0b0b0b"), BRAND_DARK = hex("#c2410c"), BRAND_SOFT = hex("#fff6ee"), BRAND_ON = hex("#ff8a00");
+const INK = hex("#0b0b0b"), MUTED = hex("#52525b"), LINE = hex("#e8e1d9"), PANEL = hex("#faf7f3"), WHITE: Rgb = [1, 1, 1], SUCCESS = hex("#15803d");
 
 /** Facture ou reçu : un document A4 d'une page (bandeau, parties, informations, lignes, totaux, mentions, pied). */
 function renderDocument(d: DocumentData): Uint8Array<ArrayBuffer> {

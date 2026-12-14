@@ -6,7 +6,7 @@ import TransactionRow from "./TransactionRow";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 const BTN = `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors duration-150 ease-standard ${FOCUS}`;
 const LG = "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5";
-const PRIMARY = "bg-brand text-on-brand shadow-control hover:bg-brand-hover active:bg-brand-active";
+const PRIMARY = "bg-brand text-on-accent shadow-control hover:bg-brand-hover active:bg-brand-active";
 const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle";
 
 // Fonds d'avatars : classes complètes (Tailwind ne détecte pas une classe construite par concaténation).

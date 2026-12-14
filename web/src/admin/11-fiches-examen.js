@@ -60,7 +60,7 @@ function admCampSheet(m) {
           <p class="flex min-w-0 text-sm font-medium text-fg">${admUserLink(o, "", { inModal: true })}</p>
           <p class="truncate text-xs text-fg-subtle"><span dir="ltr">${esc(o.email || "")}</span>${o.contact ? ` · <span dir="auto">${esc(o.contact)}</span>` : ""}</p></div>
         <div class="shrink-0 text-end"><p class="text-xs text-fg-subtle">${t("Crédit")}</p><p class="text-sm font-semibold">${money(credit)}</p></div></div>`
-    : `<div class="mt-4 flex items-center gap-3 rounded-tile border border-line p-3"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand">${icon("play", "size-4 translate-x-px", true)}</span>
+    : `<div class="mt-4 flex items-center gap-3 rounded-tile border border-line p-3"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-on-accent">${icon("play", "size-4 translate-x-px", true)}</span>
         <div class="min-w-0"><p class="text-xs text-fg-subtle">${t("Organisateur")}</p><p class="text-sm font-medium text-fg">${c.ownerId ? t("Agence supprimée") : t("Campagne gérée par {brand}")}</p></div></div>`;
 
   // Catégorie hors liste : précisée par l'agence (« Autre »), affichée telle quelle.

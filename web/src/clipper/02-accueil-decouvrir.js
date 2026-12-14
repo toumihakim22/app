@@ -45,7 +45,7 @@ function cAccueil() {
             <ol class="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-x-6 xl:grid-cols-4">${steps.map((s, i) =>
               `<li class="flex items-start gap-2.5 text-small ${s.done ? "text-fg-subtle" : "text-fg-muted"}">${s.done
                 ? `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-income-soft text-income">${icon("check", "size-3.5")}</span>`
-                : `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-brand">${i + 1}</span>`}
+                : `<span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-on-accent">${i + 1}</span>`}
                 <span class="min-w-0 pt-0.5">${s.label}${s.done ? `<span class="sr-only"> ${t("(fait)")}</span>` : ""}${s.required && !s.done ? `<span class="block text-xs font-medium text-brand-fg">${t("Obligatoire")}</span>` : ""}</span></li>`).join("")}</ol></div>
           <div class="shrink-0">${nextStep}</div></div></section>`
     : "";
