@@ -31,7 +31,7 @@ export async function signup(role: "clipper" | "agence", { ref, email }: { ref?:
   const i = n;
   const name = `${role === "agence" ? "Agence" : "Clipper"} ${i}`;
   email ??= `${role}${i}-${newId().slice(0, 6)}@test.dz`;
-  const r = ok(await c("POST", "/api/auth/signup", { role, name, contact: role === "agence" ? "Contact" : undefined, email, country: "Algérie", password: PASSWORD, terms: true, ref }), "inscription");
+  const r = ok(await c("POST", "/api/auth/signup", { role, name, contact: role === "agence" ? "Contact" : undefined, email, country: "Algérie", password: PASSWORD, terms: true, adult: true, ref }), "inscription");
   ok(await c("POST", "/api/auth/verify", { email, code: r.data.devCode }), "code email");
   const me = (await c("GET", "/api/state")).data.me;
   return Object.assign(c, { id: me.id as string, email, displayName: name });
@@ -57,6 +57,8 @@ export const state = async (c: Client) => ok(await c("GET", "/api/state"), "éta
  * clips (audit final, constat C3). undefined s'il n'existe pas.
  */
 export const teamClip = async (team: Client, id: string) => ok(await team("GET", `/api/admin/clips?ids=${encodeURIComponent(id)}`), "clip de l'équipe").data.items[0];
+/** Clip reçu par une agence, demandé par son identifiant (GET /api/agency/clips?ids=…) : son état n'en a que les compteurs. */
+export const agencyClip = async (agency: Client, id: string) => ok(await agency("GET", `/api/agency/clips?ids=${encodeURIComponent(id)}`), "clip reçu par l'agence").data.items[0];
 
 /**
  * Opération d'un compte vue par l'équipe (retrait, recharge), par sa référence ou la première de sa liste (les demandes en

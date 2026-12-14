@@ -1,11 +1,12 @@
-// Clips de l'équipe, page par page (GET /api/admin/clips) et leurs compteurs dans l'état : mêmes réponses que
-// lib/server/services/clip-pages.ts, sur les données du navigateur. Seule différence : l'historique jour par jour de chaque
-// clip est inclus (p.history), comme dans le reste de la version autonome (le serveur l'envoie à part).
+// Clips de l'équipe et clips reçus par une agence, page par page (GET /api/admin/clips, /api/agency/clips), et leurs
+// compteurs dans l'état : mêmes réponses que lib/server/services/clip-pages.ts, sur les données du navigateur. Seule
+// différence : l'historique jour par jour de chaque clip est inclus pour l'équipe (p.history), comme dans le reste de la
+// version autonome (le serveur l'envoie à part).
 import { newestFirst, type PubRow, type Store } from "./db";
 import { dailyGains, HIGH_RISK_SCORE, ownershipPayable, RISK_WINDOW_DAYS, utcDay } from "../../lib/server/rules";
 import { CLIP_PAGE_SIZE } from "../../lib/server/validation";
-import type { ClipListQuery } from "../../lib/server/services/clip-pages";
-import { adminUserViews } from "./user-pages";
+import type { AgencyClipQuery, ClipListQuery } from "../../lib/server/services/clip-pages";
+import { adminUserViews, publicUser } from "./user-pages";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -47,24 +48,26 @@ export function pendingUnderThreshold(db: Store) {
   }).length;
 }
 
-/** Clips de chaque campagne : reçus, en attente, vues des clips validés (campaignClipStats). */
-export function campaignClipStats(db: Store) {
-  const stats = new Map<string, { total: number; pending: number; views: number }>();
+/** Clips de chaque campagne : reçus, par statut, vues des clips validés (campaignClipStats) ; campaignIds : ces campagnes seulement. */
+export function campaignClipStats(db: Store, campaignIds?: Set<string>) {
+  const stats = new Map<string, typeof NO_CLIP_STATS>();
   for (const p of db.publications) {
-    const s = stats.get(p.campaignId) ?? { total: 0, pending: 0, views: 0 };
+    if (campaignIds && !campaignIds.has(p.campaignId)) continue;
+    const s = stats.get(p.campaignId) ?? { ...NO_CLIP_STATS };
     s.total++;
     if (p.status === "En attente") s.pending++;
-    if (p.status === "Validée") s.views += p.views;
+    if (p.status === "Validée") { s.validated++; s.views += p.views; }
+    if (p.status === "Refusée") s.refused++;
     stats.set(p.campaignId, s);
   }
   return stats;
 }
-export const NO_CLIP_STATS = { total: 0, pending: 0, views: 0 };
+export const NO_CLIP_STATS = { total: 0, pending: 0, validated: 0, refused: 0, views: 0 };
 
-/** Autres plateformes des mêmes envois que ces clips, absentes de la liste (batchSiblings). */
-function batchSiblings(db: Store, rows: PubRow[]) {
+/** Autres plateformes des mêmes envois que ces clips, absentes de la liste (batchSiblings) ; within : dans cette portée seulement. */
+function batchSiblings(db: Store, rows: PubRow[], within: (p: PubRow) => boolean = () => true) {
   const batches = new Set(rows.flatMap((p) => (p.batch ? [p.batch] : []))), listed = new Set(rows.map((p) => p.id));
-  return batches.size ? newestFirst(db.publications.filter((p) => p.batch !== null && batches.has(p.batch) && !listed.has(p.id))) : [];
+  return batches.size ? newestFirst(db.publications.filter((p) => p.batch !== null && batches.has(p.batch) && !listed.has(p.id) && within(p))) : [];
 }
 
 /**
@@ -78,15 +81,18 @@ export function adminWorkingSet(db: Store) {
   return [...rows, ...batchSiblings(db, rows)];
 }
 
-/** Une page de clips pour l'équipe → { items, related, users, total, page, pageSize, counts } (adminClipPage du serveur). */
-export function adminClipPage(db: Store, q: ClipListQuery) {
-  const view = publicationViews(db, true);
-  const scoped = q.ids ? db.publications : db.publications.filter((p) => (!q.user || p.userId === q.user) && (!q.campaign || p.campaignId === q.campaign));
+/**
+ * Une page de clips → { items, related, users, total, page, pageSize, counts } (clipPage du serveur) : within, clips que le
+ * rôle peut voir ; admin : champs de contrôle et comptes vus par l'équipe, sinon profil public des auteurs.
+ */
+function clipPage(db: Store, q: ClipListQuery, within: (p: PubRow) => boolean, admin: boolean) {
+  const view = publicationViews(db, admin), visible = db.publications.filter(within);
+  const scoped = q.ids ? visible : visible.filter((p) => (!q.user || p.userId === q.user) && (!q.campaign || p.campaignId === q.campaign));
   const counts = clipCounts(scoped);
   let items: PubRow[], total: number, page = 0;
   if (q.ids) {
     const wanted = new Set(q.ids);
-    items = newestFirst(db.publications.filter((p) => wanted.has(p.id)));
+    items = newestFirst(visible.filter((p) => wanted.has(p.id)));
     total = items.length;
   } else {
     // Les plus récents ; risque : score décroissant, puis les plus récents (tri stable).
@@ -96,6 +102,16 @@ export function adminClipPage(db: Store, q: ClipListQuery) {
     page = Math.min(Math.max(0, q.page ?? 0), Math.max(1, Math.ceil(total / CLIP_PAGE_SIZE)) - 1);
     items = sorted.slice(page * CLIP_PAGE_SIZE, (page + 1) * CLIP_PAGE_SIZE);
   }
-  const related = batchSiblings(db, items), authorIds = new Set([...items, ...related].map((p) => p.userId));
-  return { items: items.map(view), related: related.map(view), users: adminUserViews(db, newestFirst(db.users.filter((u) => authorIds.has(u.id)))), total, page, pageSize: CLIP_PAGE_SIZE, counts };
+  const related = batchSiblings(db, items, within), authorIds = new Set([...items, ...related].map((p) => p.userId));
+  const authors = newestFirst(db.users.filter((u) => authorIds.has(u.id)));
+  return { items: items.map(view), related: related.map(view), users: admin ? adminUserViews(db, authors) : authors.map(publicUser), total, page, pageSize: CLIP_PAGE_SIZE, counts };
+}
+
+/** Une page de clips pour l'équipe (adminClipPage du serveur) : tous les clips, avec leurs champs de contrôle. */
+export const adminClipPage = (db: Store, q: ClipListQuery) => clipPage(db, q, () => true, true);
+
+/** Une page des clips reçus par une agence (agencyClipPage du serveur) : ceux de ses campagnes seulement. */
+export function agencyClipPage(db: Store, agencyId: string, q: AgencyClipQuery) {
+  const own = new Set(db.campaigns.filter((c) => c.ownerId === agencyId).map((c) => c.id));
+  return clipPage(db, q, (p) => own.has(p.campaignId), false);
 }

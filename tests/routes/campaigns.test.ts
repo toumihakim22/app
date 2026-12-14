@@ -1,9 +1,13 @@
 // Routes des campagnes (POST /api/campaigns, PUT, PATCH, DELETE /api/campaigns/[id], POST /api/campaigns/[id]/budget) :
 // connexion, rôle et propriétaire contrôlés par le serveur, règles de la campagne, approbation par l'équipe avec le
-// montant débité confirmé, crédit de l'agence débité, ajout de budget, refus et relance, fin avec remboursement (avant
-// et après des gains).
+// montant débité confirmé, crédit de l'agence débité, ajout de budget (aussi plusieurs à la fois), refus et relance, fin
+// avec remboursement (avant et après des gains).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq, inArray } from "drizzle-orm";
+import { getDb, schema } from "../../lib/server/db";
+import { agencyAccount, campaignAccount, campaignReserveLeft, ledgerBalances } from "../../lib/server/ledger";
+import { topUpCost } from "../../lib/server/rules";
 import { admin, campaignBody, fails, fund, liveCampaign, ok, signup, state, submitClip, verifiedClipper, type Actor } from "./actors";
 import { client, withTestDb } from "./harness";
 
@@ -129,4 +133,32 @@ test("fin d'une campagne entamée : budget non consommé et commission correspon
   assert.equal((await state(clipper)).me.earned, 8_000);
   const after = (await state(agency)).campaigns.find((x: { id: string }) => x.id === id);
   assert.deepEqual([after.spent, after.reserved], [8_000, 9_200]);
+});
+
+test("ajouts de budget simultanés sur deux campagnes financées : jamais plus que le crédit, chaque débit une fois au registre", async () => {
+  const team = await admin(), agency = await signup("agence");
+  const ids = [await liveCampaign(agency, team), await liveCampaign(agency, team)];
+  const db = await getDb(), C = schema.campaigns;
+  const rows = async () => db.select().from(C).where(inArray(C.id, ids));
+  const credit = async () => (await db.select({ credit: schema.users.credit }).from(schema.users).where(eq(schema.users.id, agency.id)))[0].credit;
+  const before = await rows(), sum = (list: typeof before, k: "budget" | "reserved") => list.reduce((n, c) => n + c[k], 0);
+  // Crédit de deux ajouts de 10 000 DA exactement (commission comprise) ; un troisième ajout coûterait autant.
+  const [{ budget, commissionRate }] = before, cost = topUpCost(budget, 10_000, commissionRate);
+  assert.equal(topUpCost(budget + 10_000, 10_000, commissionRate), cost);
+  assert.equal(await credit(), 0);
+  await fund(agency, team, 2 * cost);
+  // Six ajouts envoyés en même temps, trois par campagne : deux passent, les autres sont refusés sans rien débiter.
+  const results = await Promise.all([...ids, ...ids, ...ids].map((id) => agency("POST", `/api/campaigns/${id}/budget`, { amount: 10_000 })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 200, 400, 400, 400, 400]);
+  for (const r of results.filter((x) => x.status !== 200)) fails(r, 400, "Crédit insuffisant");
+  const after = await rows();
+  assert.equal(await credit(), 0);
+  assert.equal(sum(after, "budget") - sum(before, "budget"), 20_000);
+  assert.equal(sum(after, "reserved") - sum(before, "reserved"), 2 * cost);
+  // Registre : deux compléments de ce coût ; crédit de l'agence et réserve de chaque campagne égaux à leurs soldes.
+  const L = schema.ledgerEntries, moves = await db.select().from(L);
+  assert.deepEqual(moves.filter((m) => m.kind === "complement" && ids.includes(m.campaignId ?? "")).map((m) => m.amount), [cost, cost]);
+  const balances = ledgerBalances(moves);
+  assert.equal(balances.get(agencyAccount(agency.id)) ?? 0, await credit());
+  for (const c of after) assert.equal(balances.get(campaignAccount(c.id)) ?? 0, campaignReserveLeft(c), c.title);
 });

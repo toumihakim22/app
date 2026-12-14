@@ -89,7 +89,7 @@ function gProfil() {
       <div data-live-out="preview">${agPublicHeader(u, cat)}</div>
       <dl class="grid grid-cols-2 gap-2 border-t border-line p-4">
         <div class="${TILE}"><dt class="text-xs text-fg-subtle">${t("Campagnes")}</dt><dd class="mt-0.5 text-sm font-semibold tabular-nums text-fg">${fmt(list.length)}</dd></div>
-        <div class="${TILE}"><dt class="text-xs text-fg-subtle">${t("Clips reçus")}</dt><dd class="mt-0.5 text-sm font-semibold tabular-nums text-fg">${fmt(clipsOf(list.map((c) => c.id)).length)}</dd></div>
+        <div class="${TILE}"><dt class="text-xs text-fg-subtle">${t("Clips reçus")}</dt><dd class="mt-0.5 text-sm font-semibold tabular-nums text-fg">${fmt(agClipTotals(list).total)}</dd></div>
       </dl>
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-3 text-xs text-fg-subtle"><span>${t("Membre depuis le {date}", { date: date(u.joined) })}</span>${agMoreLink("#/agence/parametres", t("Compte, langue et thème"))}</div>
     </section>`;
@@ -117,7 +117,7 @@ function gParametres() {
   return `${pageHeader(t("Paramètres"), t("Langue, thème et sécurité de votre compte."))}
     <div class="mt-6 grid items-start gap-4 lg:gap-5 xl:grid-cols-2">
       <div class="grid content-start gap-4 lg:gap-5">${prefs}${profile}</div>
-      ${accountCard(u)}
+      <div class="grid content-start gap-4 lg:gap-5">${accountCard(u)}${deletionCard(u)}</div>
     </div>`;
 }
 

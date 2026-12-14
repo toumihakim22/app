@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { trackViews, VIEWS_JOB } from "../../lib/server/services/tracking";
-import { admin, fails, liveCampaign, ok, signup, state, submitClip, teamClip, verifiedClipper, type Actor } from "./actors";
+import { admin, agencyClip, fails, liveCampaign, ok, signup, state, submitClip, teamClip, verifiedClipper, type Actor } from "./actors";
 import { client, setEnv, withTestDb, warmPool } from "./harness";
 
 withTestDb("cb-routes-views-");
@@ -27,10 +27,11 @@ async function cronRun(times = 1) {
 }
 
 type Pub = { id: string; views: number; paid: number };
-// Clip tel qu'un rôle le voit : dans son état (clipper, agence) ; l'équipe le demande par son identifiant (teamClip).
+// Clip tel qu'un rôle le voit : dans son état (clipper) ; l'équipe et l'agence le demandent par son identifiant (teamClip,
+// agencyClip).
 const pubOf = async (c: Actor, id: string): Promise<Pub> => {
   const s = await state(c);
-  return s.me.role === "admin" ? teamClip(c, id) : s.publications.find((p: Pub) => p.id === id);
+  return s.me.role === "admin" ? teamClip(c, id) : s.me.role === "agence" ? agencyClip(c, id) : s.publications.find((p: Pub) => p.id === id);
 };
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
 /** Six heures passent (simulé en base) : le dernier relevé a 7 heures, la tâche planifiée relève de nouveau. */

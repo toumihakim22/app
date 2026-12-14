@@ -1,4 +1,5 @@
 import { getDb, schema, type Db } from "./db";
+import { MIN_AGE_DEFAULT } from "./legal";
 
 export const DEFAULT_SETTINGS = {
   maintenance: false,
@@ -21,6 +22,11 @@ export const DEFAULT_SETTINGS = {
   weeklyPrizes: [10000, 7000, 5000, 4000, 3000, 2500, 2000, 1500, 1000, 1000] as number[],
   /** Prime de parrainage, en DA : versée au parrain quand son filleul fait son premier retrait (payée par ClipBoost). */
   referralBonus: 1000,
+  /**
+   * Âge minimum pour s'inscrire : chaque clipper et chaque agence atteste l'avoir en acceptant les conditions (table
+   * consents). Le relever redemande l'attestation à chacun à sa visite suivante (lib/server/legal.ts).
+   */
+  minAge: MIN_AGE_DEFAULT,
 };
 
 export type Settings = typeof DEFAULT_SETTINGS;

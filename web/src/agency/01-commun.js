@@ -21,9 +21,24 @@ const AGENCY_NAV = [
 
 const myCampaigns = () => db.campaigns.filter((c) => c.ownerId === state.session);
 const agMine = (id) => myCampaigns().find((c) => c.id === id) || null;
-const clipsOf = (ids) => db.publications.filter((p) => ids.includes(p.campaign));
+// Clips reçus : l'état n'en envoie que les compteurs de chaque campagne (c.clipStats : reçus, par statut, vues des clips
+// validés) ; les clips arrivent page par page du serveur (GET /api/agency/clips), avec le cache des pages de l'équipe
+// (admPage, web/src/admin/01-commun.js) : page Clips reçus, derniers clips de l'accueil et de la fiche d'une campagne.
+// Ils rejoignent db.publications (plafond partagé d'un envoi, « Aussi publié sur ») et leurs auteurs db.users.
+const AG_NO_CLIPS = { total: 0, pending: 0, validated: 0, refused: 0, views: 0 };
+const agClipStats = (c) => c.clipStats || AG_NO_CLIPS;
+// Compteurs des clips reçus sur ces campagnes, additionnés.
+const agClipTotals = (list) => Object.fromEntries(Object.keys(AG_NO_CLIPS).map((k) => [k, list.reduce((s, c) => s + agClipStats(c)[k], 0)]));
 // Vues cumulées des clips validés de la campagne.
-const campaignViews = (c) => clipsOf([c.id]).filter((p) => p.status === "Validée").reduce((s, p) => s + p.views, 0);
+const campaignViews = (c) => agClipStats(c).views;
+// Adresse d'une page de clips reçus : filtres dans un ordre fixe (même page, même adresse).
+function agClipUrl({ status, campaign, page } = {}) {
+  const q = new URLSearchParams();
+  if (status) q.set("status", status);
+  if (campaign) q.set("campaign", campaign);
+  if (page) q.set("page", String(page));
+  return admPageUrl("/api/agency/clips", q);
+}
 // Montant prélevé sur le crédit : budget + commission ClipBoost.
 const withCommission = (amount, rate = db.settings.commissionRate) => amount + Math.round((amount * rate) / 100);
 // Ajout de budget à une campagne financée : montant + sa commission, calculée sur le budget total (topUpCost du serveur :

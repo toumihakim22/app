@@ -1,7 +1,9 @@
-# Sauvegarde chiffrée de la base de production, chaque nuit, vers un bucket privé Cloudflare R2 (README, « Sauvegardes et
-# restauration »). Tant que les secrets du dépôt ne sont pas tous définis, rien n'est fait : le passage le signale et se
-# termine sans erreur. Les journaux d'un dépôt public sont publics : ils ne montrent ni l'adresse de la base, ni le nom du
-# bucket, ni le volume des données (les journaux des outils restent sur la machine, effacée après le passage).
+# Sauvegarde chiffrée de la base de production, chaque nuit, vers un bucket privé Cloudflare R2, puis sa preuve : la copie
+# est relue depuis R2, comparée au fichier envoyé, déchiffrée et restaurée dans une base neuve, elle-même comparée table
+# par table à la base sauvegardée (README, « Sauvegardes et restauration »). Tant que les secrets ne sont pas tous définis,
+# le passage échoue (rouge) : une sauvegarde verte mais vide n'existe pas. Les journaux montrent le nombre de tables et de
+# lignes, jamais l'adresse de la base, le nom du bucket ni les données (les journaux des outils restent sur la machine,
+# effacée après le passage).
 name: Sauvegarde de la base
 
 on:
@@ -18,9 +20,22 @@ concurrency:
 
 jobs:
   sauvegarde:
-    name: Sauvegarde chiffrée vers R2
+    name: Sauvegarde chiffrée vers R2, relue et restaurée
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      # Base neuve et vide où la copie relue depuis R2 est restaurée, de la version majeure de la production.
+      restauration:
+        image: postgres:${{ vars.PG_MAJOR || '17' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       # Base de production : adresse directe (pas celle d'un pooler de connexions), de préférence d'un rôle en lecture seule.
       BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
@@ -29,39 +44,37 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      # Facultatifs : email d'alerte si une sauvegarde échoue (mêmes valeurs que sur le serveur).
+      # Facultatifs : email d'alerte si la sauvegarde échoue ou n'est pas configurée (mêmes valeurs que sur le serveur).
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
     steps:
       - name: Configuration
-        id: config
         run: |
           missing=""
           for name in BACKUP_DATABASE_URL BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
-            echo "::notice::Sauvegarde non configurée : rien n'a été fait. Secrets du dépôt manquants :$missing (voir le README)."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Sauvegarde non configurée : aucune copie de la base n'a été faite. Secrets du dépôt manquants :$missing (README, « Sauvegardes et restauration »)."
+            {
+              echo "## Aucune sauvegarde"
+              echo
+              echo "La sauvegarde n'est pas configurée : rien n'a été copié. Secrets du dépôt manquants :$missing."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
 
-      - if: steps.config.outputs.ready == 'true'
-        uses: actions/checkout@v4
-      - if: steps.config.outputs.ready == 'true'
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - if: steps.config.outputs.ready == 'true'
-        run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
 
       # pg_dump doit être d'une version au moins égale à celle du serveur : PG_MAJOR (variable du dépôt) donne la version
       # majeure du serveur de production, 17 par défaut.
       - name: Outils de PostgreSQL
-        if: steps.config.outputs.ready == 'true'
         env:
           PG_MAJOR: ${{ vars.PG_MAJOR || '17' }}
         run: |
@@ -76,7 +89,6 @@ jobs:
           "/usr/lib/postgresql/$PG_MAJOR/bin/pg_dump" --version
 
       - name: Sauvegarde chiffrée
-        if: steps.config.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           BACKUP_DIR: ${{ runner.temp }}/sauvegardes
@@ -85,12 +97,14 @@ jobs:
           if npm run --silent db:backup > "$RUNNER_TEMP/sauvegarde.log" 2>&1; then
             echo "Sauvegarde chiffrée écrite."
           else
-            echo "::error::La sauvegarde a échoué. Son journal n'est pas affiché (journaux publics) : lancez npm run db:backup sur votre poste avec la même base pour voir l'erreur."
+            echo "::error::La sauvegarde a échoué. Son journal n'est pas affiché : lancez npm run db:backup sur votre poste avec la même base pour voir l'erreur."
             exit 1
           fi
 
-      - name: Copie vers le bucket R2 privé
-        if: steps.config.outputs.ready == 'true'
+      # Copie dans le bucket, puis preuve (scripts/sauvegarde-r2.sh) : objet présent et de la même taille, relu octet pour
+      # octet identique, chiffré, déchiffré par la phrase secrète, restauré dans la base neuve du service « restauration »
+      # (rôle sans droits de superutilisateur) et identique au manifeste de la sauvegarde, table par table.
+      - name: Copie vers R2, relue et restaurée dans une base neuve
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -98,17 +112,14 @@ jobs:
           # R2 ne demande pas les sommes de contrôle ajoutées par défaut par les versions récentes de l'outil aws.
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-        run: |
-          file=$(ls "$RUNNER_TEMP"/sauvegardes/*.backup)
-          if aws s3 cp "$file" "s3://$R2_BUCKET/$(basename "$file")" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors > "$RUNNER_TEMP/copie.log" 2>&1; then
-            echo "Copie envoyée dans le bucket."
-          else
-            echo "::error::La copie vers R2 a échoué (journal non affiché). Vérifiez le nom du bucket, l'identifiant du compte Cloudflare et les droits de la clé (lecture et écriture sur ce bucket)."
-            exit 1
-          fi
+          S3_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bash scripts/sauvegarde-r2.sh "$(ls "$RUNNER_TEMP"/sauvegardes/*.backup)"
 
       - name: Alerte par email
-        if: failure() && steps.config.outputs.ready == 'true' && env.RESEND_API_KEY != '' && env.EMAIL_FROM != '' && env.ALERT_EMAIL != ''
+        if: failure() && env.RESEND_API_KEY != '' && env.EMAIL_FROM != '' && env.ALERT_EMAIL != ''
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -116,7 +127,7 @@ jobs:
             from: $from,
             to: ($to | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))),
             subject: "Sauvegarde de la base en échec",
-            text: ("La sauvegarde chiffrée de cette nuit a échoué : la base n'a pas été copiée vers R2.\n\nPassage : " + $url)
+            text: ("La sauvegarde chiffrée de cette nuit a échoué ou n'\''est pas configurée : aucune copie vérifiée de la base n'\''est dans R2 pour cette nuit.\n\nPassage : " + $url)
           }' > "$RUNNER_TEMP/alerte.json"
           status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 -X POST https://api.resend.com/emails \
             -H "Authorization: Bearer $RESEND_API_KEY" -H "Content-Type: application/json" --data @"$RUNNER_TEMP/alerte.json")

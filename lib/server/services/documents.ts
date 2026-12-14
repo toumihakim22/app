@@ -7,7 +7,8 @@ import type { Tx } from "../events";
 import { notFound } from "../http";
 import { newId } from "../ids";
 import {
-  companyFrom, csvCategory, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, gainSource, transactionsCsv, type ExportFilters,
+  companyFrom, csvCategory, documentCustomer, documentFilename, documentKindOf, documentNumber, documentPdf, documentSeq, exportRange, gainSource, transactionsCsv,
+  type ExportFilters,
 } from "../documents";
 import { isTeamCampaign } from "../rules";
 
@@ -18,18 +19,22 @@ type Transaction = typeof T.$inferSelect;
  * Facture (recharge) ou reçu (retrait) d'une transaction qui devient « Validé », dans la transaction SQL de l'appelant :
  * validateRecharge (services/wallet.ts) pour une recharge, reviewTransaction pour un retrait. Numéro suivant de la suite
  * du type et de l'année : un verrou de transaction PostgreSQL par suite évite que deux validations simultanées prennent
- * le même numéro (index unique en dernier recours). Sans effet si la transaction a déjà son document.
+ * le même numéro (index unique en dernier recours). Le client (nom, email, contact d'une agence) est figé sur le document :
+ * il ne change plus, même si le compte change de nom ou est supprimé ensuite. Sans effet si la transaction a déjà son document.
  */
 export async function issueDocument(tx: Tx, t: Transaction) {
   const kind = documentKindOf(t.type);
   if (!kind) return null;
   const [existing] = await tx.select({ number: D.number }).from(D).where(eq(D.transactionId, t.id));
   if (existing) return existing.number;
+  const U = schema.users;
+  const [owner] = await tx.select({ name: U.name, email: U.email, role: U.role, contact: U.contact }).from(U).where(eq(U.id, t.userId));
+  if (!owner) throw notFound("Compte introuvable");
   const now = new Date(), year = now.getUTCFullYear(), prefix = documentNumber(kind, year, 0).slice(0, -5);
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`clipboost-documents:${prefix}`}))`);
   const [last] = await tx.select({ number: D.number }).from(D).where(sql`${D.number} like ${`${prefix}%`}`).orderBy(desc(sql`length(${D.number})`), desc(D.number)).limit(1);
   const number = documentNumber(kind, year, documentSeq(last?.number ?? "") + 1);
-  await tx.insert(D).values({ id: newId(), number, kind, transactionId: t.id, userId: t.userId, amount: Math.abs(t.amount), createdAt: now });
+  await tx.insert(D).values({ id: newId(), number, kind, transactionId: t.id, userId: t.userId, amount: Math.abs(t.amount), customer: documentCustomer(owner), createdAt: now });
   return number;
 }
 
@@ -43,18 +48,18 @@ export async function documentNumbers(ids: string[]) {
 
 /**
  * PDF du document d'une transaction, pour son titulaire ou l'équipe (sinon 404, comme une transaction inconnue).
- * Le PDF est dans la langue du titulaire (français pour l'arabe) ; les mentions de l'émetteur viennent de COMPANY_*.
+ * Le PDF est dans la langue du titulaire (français pour l'arabe), avec le client figé à l'émission ; les mentions de
+ * l'émetteur viennent de COMPANY_*.
  */
 export async function transactionDocument(user: User, txId: string) {
   const db = await getDb();
-  const [row] = await db.select({ t: T, owner: schema.users }).from(T).innerJoin(schema.users, eq(T.userId, schema.users.id)).where(eq(T.id, txId));
+  const [row] = await db.select({ t: T, locale: schema.users.locale }).from(T).innerJoin(schema.users, eq(T.userId, schema.users.id)).where(eq(T.id, txId));
   if (!row || (user.role !== "admin" && row.t.userId !== user.id)) throw notFound("Transaction introuvable");
   const [doc] = await db.select().from(D).where(eq(D.transactionId, txId));
   if (!doc) throw notFound("Aucun document pour cette transaction");
-  const { t, owner } = row;
+  const { t, locale } = row;
   const bytes = documentPdf({
-    kind: doc.kind, number: doc.number, locale: owner.locale, issuedAt: doc.createdAt, company: companyFrom(process.env),
-    customer: { name: owner.name, email: owner.email, contact: owner.role === "agence" ? owner.contact : null },
+    kind: doc.kind, number: doc.number, locale, issuedAt: doc.createdAt, company: companyFrom(process.env), customer: doc.customer,
     transaction: { ref: t.ref, label: t.label, amount: t.amount, fee: t.fee, method: t.method, provider: t.provider, createdAt: t.createdAt },
   });
   return { bytes, filename: documentFilename(doc.number) };

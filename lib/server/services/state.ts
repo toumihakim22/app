@@ -15,9 +15,11 @@ import { adminWorkingSet, campaignClipStats, clipCounts, NO_CLIP_STATS, pendingU
 import { adminUserViews, adminUserWorkingSet, fullUser, publicUser, userCounts } from "./user-pages";
 import { pendingTransactions, transactionViews } from "./transaction-pages";
 import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WINDOW_DAYS, utcDay } from "../rules";
-import { simulatedPlatforms, TRACK_EVERY_HOURS, unavailablePlatforms, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
+import { manualViewsPlatforms, simulatedPlatforms, TRACK_EVERY_HOURS, unavailablePlatforms, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
+import { consentState } from "./consent";
+import { closingRequested, deletionBlockers } from "./deletion";
 import { academyState } from "./academy";
 import { alertRecipients, recentServerErrors } from "../monitoring";
 
@@ -59,7 +61,7 @@ function daily30(rows: { d: string; v: number }[]) {
 
 /**
  * Tout ce que l'interface affiche pour l'utilisateur connecté, filtré selon son rôle.
- * Un clipper ne voit que ses données, une agence ses campagnes et les clips reçus, l'admin tout.
+ * Un clipper ne voit que ses données, une agence ses campagnes et les compteurs des clips reçus, l'admin tout.
  */
 export async function stateFor(user: User) {
   const db = await getDb();
@@ -77,12 +79,10 @@ export async function stateFor(user: User) {
     : [];
   const clippersOf = new Map(memberCounts.map((r) => [r.id, Number(r.n)]));
 
-  // Clips : les siens pour un clipper, ceux reçus sur ses campagnes pour une agence. L'équipe n'en reçoit ici que les
-  // compteurs et les clips dont ses pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page
-  // (GET /api/admin/clips, services/clip-pages.ts).
-  const pubRows = isAdmin ? [] : await db.select().from(P).where(
-    isAgency ? (campaignIds.length ? inArray(P.campaignId, campaignIds) : sql`false`) : eq(P.userId, user.id),
-  ).orderBy(desc(P.createdAt));
+  // Clips : les siens pour un clipper. Une agence n'en reçoit ici que les compteurs de chaque campagne (clipStats, plus
+  // bas) : ses clips reçus arrivent page par page (GET /api/agency/clips) ; l'équipe, les compteurs et les clips dont ses
+  // pages ont besoin d'emblée (plus bas) : ses listes arrivent page par page (GET /api/admin/clips, services/clip-pages.ts).
+  const pubRows = isClipper ? await db.select().from(P).where(eq(P.userId, user.id)).orderBy(desc(P.createdAt)) : [];
 
   // Conversations de campagne : les siennes pour un clipper (campagnes qu'il voit), celles de ses campagnes pour une
   // agence, celles des campagnes de ClipBoost pour l'admin (une agence répond seule à ses clippers).
@@ -96,10 +96,10 @@ export async function stateFor(user: User) {
     msgRows = team.length ? await db.select().from(MS).where(inArray(MS.campaignId, team)) : [];
   }
 
-  // Utilisateurs visibles : les auteurs des clips et des conversations pour une agence, soi-même pour un clipper. L'équipe
-  // reçoit plus bas les comptes que ses données nomment (adminUserWorkingSet) ; sa liste des comptes arrive page par page
-  // (GET /api/admin/users, services/user-pages.ts).
-  const seenIds = [...new Set([...pubRows.map((p) => p.userId), ...(isAgency ? msgRows.map((m) => m.clipperId) : [])])];
+  // Utilisateurs visibles : les auteurs des conversations pour une agence (ceux de ses clips arrivent avec leurs pages),
+  // soi-même pour un clipper. L'équipe reçoit plus bas les comptes que ses données nomment (adminUserWorkingSet) ; sa liste
+  // des comptes arrive page par page (GET /api/admin/users, services/user-pages.ts).
+  const seenIds = isAgency ? [...new Set(msgRows.map((m) => m.clipperId))] : [];
   const userRows = isAdmin ? []
     : await db.select().from(schema.users).where(or(eq(schema.users.id, user.id), seenIds.length ? inArray(schema.users.id, seenIds) : sql`false`));
 
@@ -139,8 +139,9 @@ export async function stateFor(user: User) {
   const appealRows = isAdmin ? await db.select().from(A).orderBy(desc(A.createdAt))
     : isClipper ? await db.select().from(A).where(eq(A.userId, user.id)).orderBy(desc(A.createdAt)) : [];
   // Équipe : clips des recours et des retraits à risque (adminWorkingSet), compteurs de tous les clips et de chaque campagne.
+  // Agence : compteurs des clips de chacune de ses campagnes.
   const adminClips = isAdmin ? await adminWorkingSet(db, appealRows.map((a) => a.publicationId)) : [];
-  const clipStats = isAdmin ? await campaignClipStats(db) : null;
+  const clipStats = isAdmin ? await campaignClipStats(db) : isAgency ? await campaignClipStats(db, campaignIds) : null;
   // Classement hebdomadaire (clippers et admin) : semaine en cours en direct, dernière semaine clôturée ; historique pour l'admin.
   const leaderboard = isClipper || isAdmin ? await leaderboardState(user, settings.weeklyPrizes) : null;
   // Équipe : comptes que ses données nomment (opérations, recours et leur décideur, clips, conversations, classement), avec
@@ -157,8 +158,10 @@ export async function stateFor(user: User) {
     const rows = await db.select({ d: sql<string>`to_char(${schema.users.createdAt}, 'YYYY-MM-DD')`, v: sql<number>`count(*)` }).from(schema.users).where(and(ne(schema.users.role, "admin"), gte(schema.users.createdAt, since))).groupBy(sql`1`);
     series = { daily: daily30(rows), label: "Inscriptions par jour" };
   } else {
+    // Agence : gains versés pour les clips de ses campagnes.
+    const received = isAgency && campaignIds.length ? inArray(T.publicationId, db.select({ id: P.id }).from(P).where(inArray(P.campaignId, campaignIds))) : sql`false`;
     const rows = await db.select({ d: sql<string>`to_char(${T.createdAt}, 'YYYY-MM-DD')`, v: sql<number>`sum(${T.amount})` }).from(T)
-      .where(and(eq(T.type, "gain"), gte(T.createdAt, since), isAgency ? (campaignIds.length ? inArray(T.publicationId, pubRows.map((p) => p.id).concat("_")) : sql`false`) : eq(T.userId, user.id)))
+      .where(and(eq(T.type, "gain"), gte(T.createdAt, since), isAgency ? received : eq(T.userId, user.id)))
       .groupBy(sql`1`);
     series = { daily: daily30(rows), label: isAgency ? "Budget consommé par jour (DA)" : "Gains par jour (DA)" };
   }
@@ -166,6 +169,7 @@ export async function stateFor(user: User) {
   // Soldes : pour soi-même (clipper) ; ceux des clippers vus par l'équipe avec leur compte (adminUserViews).
   const balanceTargets = user.role === "clipper" ? [user] : [];
   const balanceOf = await balancesOf(db, balanceTargets.map((u) => u.id));
+  const consent = await consentState(db, user, settings.minAge);
 
   // Notifications antérieures aux liens : lien déduit du texte (voir inferLink). Équipe : les opérations que leur texte
   // cite par leur référence (« réf. … »), lues en base, l'état ne lui envoyant que celles en cours.
@@ -177,21 +181,29 @@ export async function stateFor(user: User) {
       ...fullUser(user), favorites: mine.filter((m) => m.favorite).map((m) => m.campaignId), joinedCampaigns: mine.filter((m) => m.joined).map((m) => m.campaignId),
       ...(balanceOf.get(user.id) ?? {}), hasPassword: user.passwordHash !== "", providers: OAUTH_PROVIDERS.filter((p) => providers.includes(p)),
       ...(isClipper ? { socialAccounts: socialOf(user.id) } : {}),
+      // Conditions d'utilisation (clipper, agence) : à accepter avant tout (écran des conditions), ou date de l'acceptation.
+      ...(consent ? { consent } : {}),
+      // Suppression demandée (Paramètres) : ce qui l'empêche encore, pour que le titulaire sache quoi faire, et si elle est
+      // devenue définitive (deletionFinal : retrait de clôture demandé, elle ne peut plus être annulée).
+      ...(user.deletionRequestedAt && !isAdmin ? {
+        deletionBlockers: await deletionBlockers(db, user, settings), deletionFinal: await closingRequested(db, user.id, user.deletionRequestedAt),
+      } : {}),
     },
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
     users: isAdmin ? adminUsers : userRows.map((u) => ({
       ...(u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && u.id === user.id ? { socialAccounts: socialOf(u.id) } : {}),
     })),
     // Équipe : nombre de comptes par rôle et de clippers suspendus (vue d'ensemble, liste des utilisateurs).
     ...(isAdmin ? { userCounts: await userCounts(db) } : {}),
-    // clipStats (équipe) : clips reçus, en attente et vues des clips validés de la campagne (ses clips arrivent page par page).
+    // clipStats (équipe, agence) : clips reçus de la campagne, par statut, et vues des clips validés (ses clips arrivent page
+    // par page).
     campaigns: campaignRows.map((c) => (isClipper ? clipperCampaign(c, clippersOf.get(c.id) ?? 0)
       : { ...c, createdAt: day(c.createdAt), updatedAt: c.updatedAt.toISOString(), startedAt: c.startedAt?.toISOString() ?? null, clippers: clippersOf.get(c.id) ?? 0,
         ...(clipStats ? { clipStats: clipStats.get(c.id) ?? NO_CLIP_STATS } : {}) })),
     agencies: agencyRows.map(publicAgency).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id)),
     // Score de risque, signaux et propriété de la vidéo : pour l'admin seulement (publicationView) ; son historique jour
-    // par jour à part (clipHistory).
+    // par jour à part (clipHistory). Agence : aucun (ses clips reçus arrivent page par page).
     publications: (isAdmin ? adminClips : pubRows).map((p) => publicationView(p, isAdmin)),
     // Équipe : nombre de clips par statut, vues des clips validés, clips en attente sous le seuil de paiement (vue d'ensemble,
     // modération, badge de la navigation).
@@ -217,7 +229,7 @@ export async function stateFor(user: User) {
     ...(isClipper ? { referral: await referralState(user) } : {}),
     // Académie : leçons publiées pour un clipper ; toutes (brouillons et corps brut pour l'éditeur) pour l'admin.
     ...(isClipper || isAdmin ? { lessons: await academyState(user) } : {}),
-    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms(), unavailable: unavailablePlatforms() } } : {}),
+    ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun?.lastRunAt.toISOString() ?? null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: unconfiguredPlatforms(), unavailable: unavailablePlatforms(), manualViews: manualViewsPlatforms() } } : {}),
     // Erreurs du serveur des dernières 24 heures (admin, vue d'ensemble ; lib/server/monitoring.ts) : nombre de sortes
     // d'erreur, les plus récentes, et si les alertes par email sont actives (ALERT_EMAIL).
     ...(isAdmin ? { serverErrors: { ...(await recentServerErrors()), alerts: alertRecipients().length > 0 } } : {}),
@@ -276,7 +288,7 @@ export async function publicState() {
   const campaigns = await db.select({ id: C.id, title: C.title, brand: C.brand, category: C.category, rate: C.rate, budget: C.budget, spent: C.spent, minPayout: C.minPayout, maxPayout: C.maxPayout, emoji: C.emoji, gradient: C.gradient, image: C.image, top: C.top, platforms: C.platforms, createdAt: C.createdAt })
     .from(C).where(eq(C.status, "Active")).orderBy(desc(C.top), desc(C.createdAt)).limit(12);
   return {
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge },
     campaigns: campaigns.map((c) => ({ ...c, createdAt: day(c.createdAt) })),
     // Boutons « Continuer avec … » des écrans de connexion et d'inscription : fournisseurs configurés sur ce serveur.
     oauth: configuredProviders(),

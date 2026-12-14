@@ -154,7 +154,7 @@ test("appareil connu : propre au compte, oublié après un an sans connexion, et
 test("chaque route compte sa limite pour son sujet : adresse IP, compte ou boîte mail", async () => {
   const team = await admin(), agency = await signup("agence"), clipper = await signup("clipper");
   const unknown = `inconnu-${Date.now()}@test.dz`, newcomer = `nouveau-${Date.now()}@test.dz`;
-  const signupBody = (email: string) => ({ role: "clipper", name: "Nouveau", email, country: "Algérie", password: PASSWORD, terms: true });
+  const signupBody = (email: string) => ({ role: "clipper", name: "Nouveau", email, country: "Algérie", password: PASSWORD, terms: true, adult: true });
   type Case = { limit: LimitName; subject: string; call: () => Promise<ApiResult> };
   const byIp = (limit: LimitName, method: string, path: string, body?: unknown): Case => {
     const ip = freshIp(), c = client({ ip });
@@ -215,7 +215,7 @@ test("chaque route compte sa limite pour son sujet : adresse IP, compte ou boît
 
 test("codes email : 5 par boîte mail et par heure, « +étiquette » comprise ; les inscriptions refusées avant l'envoi ne comptent pas", async () => {
   const email = `boite-${Date.now()}@test.dz`;
-  const send = (address: string, password = PASSWORD) => client({ ip: freshIp() })("POST", "/api/auth/signup", { role: "clipper", name: "Boîte", email: address, country: "Algérie", password, terms: true });
+  const send = (address: string, password = PASSWORD) => client({ ip: freshIp() })("POST", "/api/auth/signup", { role: "clipper", name: "Boîte", email: address, country: "Algérie", password, terms: true, adult: true });
   // Mot de passe trop faible : refusé avant l'envoi du code, non compté.
   for (let i = 0; i < 3; i++) assert.equal((await send(email, "faible")).status, 400);
   // Chaque envoi attend la minute imposée entre deux codes (simulée : limite « codeResend » remise à zéro).
