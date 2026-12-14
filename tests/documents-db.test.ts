@@ -16,7 +16,7 @@ import { exportTransactions, transactionDocument } from "../lib/server/services/
 import { settleOnlinePayment } from "../lib/server/services/payments";
 import { reviewTransaction } from "../lib/server/services/wallet";
 
-const dir = mkdtempSync(join(tmpdir(), "clipboost-documents-"));
+const dir = mkdtempSync(join(tmpdir(), "loop-documents-"));
 process.env.PGLITE_DIR = join(dir, "db");
 after(() => rmSync(dir, { recursive: true, force: true }));
 

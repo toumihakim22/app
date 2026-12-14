@@ -39,7 +39,7 @@ function agClipUrl({ status, campaign, page } = {}) {
   if (page) q.set("page", String(page));
   return admPageUrl("/api/agency/clips", q);
 }
-// Montant prélevé sur le crédit : budget + commission ClipBoost.
+// Montant prélevé sur le crédit : budget + commission LOOP.
 const withCommission = (amount, rate = db.settings.commissionRate) => amount + Math.round((amount * rate) / 100);
 // Ajout de budget à une campagne financée : montant + sa commission, calculée sur le budget total (topUpCost du serveur :
 // commission du nouveau budget moins celle de l'ancien).

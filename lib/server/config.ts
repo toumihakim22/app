@@ -12,13 +12,16 @@ const SENDER = /^(?:[^<>@\r\n]+<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>
 /** Adresse email simple (destinataires des alertes, ALERT_EMAIL). */
 const ADDRESS = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
 
+/** Déploiement preview ou development de Vercel (le staging en est un) : ni la production, ni un serveur hors de Vercel. */
+const onVercelPreview = (env: Env) => env.VERCEL_ENV === "preview" || env.VERCEL_ENV === "development";
+
 /** Problèmes qui empêchent la production de fonctionner (liste vide : configuration valide). */
 export function productionConfigErrors(env: Env = process.env): string[] {
   const errors: string[] = [];
   if (!env.DATABASE_URL) errors.push("DATABASE_URL manquante : adresse de la base PostgreSQL.");
   if (!env.RESEND_API_KEY) errors.push("RESEND_API_KEY manquante : clé de l'API Resend, sans laquelle aucun code email (inscription, mot de passe oublié) n'est envoyé.");
   else if (!/^re_[\w-]+$/.test(env.RESEND_API_KEY)) errors.push("RESEND_API_KEY invalide : une clé Resend commence par « re_ », sans espace ni guillemet.");
-  if (!env.EMAIL_FROM) errors.push("EMAIL_FROM manquante : expéditeur des emails, par exemple « ClipBoost <no-reply@votre-domaine> », sur un domaine vérifié chez Resend.");
+  if (!env.EMAIL_FROM) errors.push("EMAIL_FROM manquante : expéditeur des emails, par exemple « LOOP <no-reply@votre-domaine> », sur un domaine vérifié chez Resend.");
   else if (!SENDER.test(env.EMAIL_FROM)) errors.push("EMAIL_FROM invalide : « Nom <adresse@domaine> » ou « adresse@domaine ».");
   if (!env.CRON_SECRET || env.CRON_SECRET.length < 16) errors.push("CRON_SECRET manquante ou trop courte (16 caractères au moins) : secret de la tâche planifiée qui relève les vues.");
   if (env.ALERT_EMAIL?.trim() && !env.ALERT_EMAIL.split(",").every((a) => ADDRESS.test(a.trim()))) {
@@ -34,10 +37,21 @@ export function productionConfigErrors(env: Env = process.env): string[] {
     }
     if (origin !== env.APP_URL) errors.push("APP_URL invalide : adresse publique du site en https, sans chemin ni / final (par exemple https://clipboost.dz).");
   }
-  // Déploiement de production sur Vercel avec la clé de test de Chargily : une agence pourrait se créditer avec une
-  // carte de test, sans rien payer.
-  if (env.VERCEL_ENV === "production" && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
+  // Clé de test de Chargily : une agence pourrait se créditer avec une carte de test, sans rien payer. Ces contrôles ne
+  // tournent qu'au démarrage d'un serveur de production (instrumentation.ts) et au build de production de Vercel. Sur
+  // Vercel, seuls les déploiements preview et development (dont le staging) gardent la clé de test ; hors de Vercel
+  // (VERCEL_ENV absent), un serveur de production est la production : la clé de test y est refusée aussi (audit du
+  // 14 décembre : avant, seul VERCEL_ENV=production la refusait).
+  if (!onVercelPreview(env) && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
     errors.push("CHARGILY_SECRET_KEY est une clé de test (« test_sk_… ») : en production, une recharge serait créditée sans paiement réel. Utilisez la clé « live_sk_… ».");
+  }
+  // Clé des codes envoyés par email (lib/server/codes.ts) : facultative (vide : dérivée de CRON_SECRET), longue si donnée.
+  if (env.CODE_SECRET?.trim() && env.CODE_SECRET.trim().length < 32) {
+    errors.push("CODE_SECRET trop courte (32 caractères au moins) : clé des codes envoyés par email. Supprimez-la pour utiliser une clé dérivée de CRON_SECRET.");
+  }
+  // Proxys de confiance devant le serveur hors de Vercel (lib/server/http.ts, clientIp) : un nombre de 1 à 5.
+  if (env.TRUSTED_PROXY_HOPS?.trim() && !/^[1-5]$/.test(env.TRUSTED_PROXY_HOPS.trim())) {
+    errors.push("TRUSTED_PROXY_HOPS invalide : nombre de proxys de confiance devant le serveur, de 1 à 5 (1 si absente).");
   }
   return errors;
 }
@@ -46,7 +60,7 @@ export function productionConfigErrors(env: Env = process.env): string[] {
 export function productionConfigWarnings(env: Env = process.env): string[] {
   const warnings: string[] = [];
   if (!env.ALERT_EMAIL?.trim()) warnings.push("ALERT_EMAIL absente : les erreurs du serveur ne sont envoyées à personne par email (vue d'ensemble de l'espace Admin et journaux seulement).");
-  if (env.VERCEL_ENV !== "production" && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
+  if (onVercelPreview(env) && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
     warnings.push("CHARGILY_SECRET_KEY est une clé de test : les recharges en ligne sont créditées sans paiement réel. À remplacer par « live_sk_… » sur le site public.");
   }
   return warnings;

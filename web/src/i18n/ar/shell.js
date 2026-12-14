@@ -3,7 +3,7 @@
 // Ce dictionnaire est chargé après ceux des espaces (ordre alphabétique des zones) : il fait foi pour le vocabulaire
 // partagé (statuts, catégories, pays, moyens de paiement, rôles, thème), affiché via t(valeur) par toutes les zones.
 // Arabe standard tel qu'employé par les applications algériennes : « فضاء » (espace), « دج » (DA), mois algériens (Intl
-// ar-DZ, voir ui.js). Noms de marques en caractères latins (ClipBoost, Google, BaridiMob, CCP, CIB, Edahabia, Visa…).
+// ar-DZ, voir ui.js). Noms de marques en caractères latins (LOOP, Google, BaridiMob, CCP, CIB, Edahabia, Visa…).
 // Pluriels (plural / tPlural) : clé = forme plurielle française ; catégories CLDR : zero (0), one (1), two (2),
 // few (3 à 10), many (11 à 99), other (100 et plus) ; le nombre est ajouté par plural().
 Object.assign(I18N.ar, {

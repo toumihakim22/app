@@ -2,8 +2,8 @@
 // Les fichiers de web/src/clipper/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Messages : une conversation par campagne (#/clipper/messages/<campagne>) ----------
-// Le clipper pose sa question depuis la fiche d'une campagne (« Poser une question ») ; l'agence, ou l'équipe ClipBoost
-// pour une campagne de ClipBoost, répond. Une campagne active ou en pause accepte de nouveaux messages.
+// Le clipper pose sa question depuis la fiche d'une campagne (« Poser une question ») ; l'agence, ou l'équipe LOOP
+// pour une campagne de LOOP, répond. Une campagne active ou en pause accepte de nouveaux messages.
 const clThreadOf = (campaignId) => msgThreads().find((x) => x.campaignId === campaignId) || null;
 const clAskable = (c) => c.status === "Active" || c.status === "En pause";
 const clAnswerer = (c) => (c.ownerId ? clOrgName(c) : t("l'équipe {brand}"));

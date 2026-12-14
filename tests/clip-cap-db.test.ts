@@ -14,7 +14,7 @@ import { recordViews, reviewClip } from "../lib/server/services/clips";
 import { campaignSchema } from "../lib/server/validation";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-cap-"));
+after(tempPglite("loop-cap-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

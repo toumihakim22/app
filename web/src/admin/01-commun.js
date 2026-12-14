@@ -71,7 +71,7 @@ const admEndRefund = (c) => {
 const admDash = `<span class="font-normal text-fg-subtle">—</span>`;
 // Montant secondaire (frais) : même rendu que money(), en text-fg-muted.
 const admMuted = (n) => money(n).replace("text-fg ", "text-fg-muted ");
-// Gain de la plateforme en KPI : grand montant (comme bigMoney), signe « + » et vert, car l'argent entre chez ClipBoost.
+// Gain de la plateforme en KPI : grand montant (comme bigMoney), signe « + » et vert, car l'argent entre chez LOOP.
 // uiSigned garde le signe devant les chiffres en arabe (isolat LTR).
 const admIncome = (n) => `<span class="whitespace-nowrap text-income ${BIG.kpi[0]}">${uiSigned(n > 0 ? "+" : "", fmt(n))}<span class="font-medium tracking-normal text-fg-subtle ${BIG.kpi[1]}">${NB}${t("DA")}</span></span>`;
 // label (aria-label, title) et msg (toast) : textes déjà traduits, échappés ici.

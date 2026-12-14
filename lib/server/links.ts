@@ -33,7 +33,7 @@ export const link = {
   clipperThread: (campaignId: string) => `#/clipper/messages/${campaignId}`,
   /** Conversation avec un clipper sur une campagne de l'agence : « <campagne>~<clipper> » (threadKey, rules.ts). */
   agencyThread: (campaignId: string, clipperId: string) => `#/agence/messages/${campaignId}~${clipperId}`,
-  /** Conversation avec un clipper sur une campagne de ClipBoost, à laquelle l'équipe répond. */
+  /** Conversation avec un clipper sur une campagne de LOOP, à laquelle l'équipe répond. */
   adminThread: (campaignId: string, clipperId: string) => `#/admin/messages/${campaignId}~${clipperId}`,
   /** Paramètres du compte (demande de suppression enregistrée : on peut l'y annuler). */
   settings: (role: Role) => (role === "agence" ? "#/agence/parametres" : role === "admin" ? "#/admin/parametres" : "#/clipper/parametres"),

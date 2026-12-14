@@ -229,7 +229,7 @@ function logo(opts = {}) {
   const { wordmark = true, tone = "text-fg", size = "md", href = siteHref() } = o;
   const S = { md: ["size-9 rounded-tile", "text-[1.375rem]"], sm: ["size-8 rounded-[10px]", "text-[1.125rem]"] }[size];
   return `<a href="${href}" class="inline-flex items-center gap-2.5 rounded-control" aria-label="${esc(t("{brand}, retour au site"))}">
-    <span class="grid ${S[0]} shrink-0 place-items-center bg-brand text-on-brand">${icon("play", "size-[18px] translate-x-px", true)}</span>
+    <span class="grid ${S[0]} shrink-0 place-items-center bg-brand text-on-accent">${icon("play", "size-[18px] translate-x-px", true)}</span>
     ${wordmark ? `<span class="inline-block -skew-x-6 font-display ${S[1]} font-extrabold leading-none tracking-[-0.03em] ${tone}" aria-hidden="true">${esc(BRAND)}</span>` : ""}</a>`;
 }
 
@@ -248,7 +248,7 @@ const BTN = {
   sm: "h-10 rounded-lg px-3 text-small md:h-8 [&_svg]:size-4", // 40 px sous md (cible tactile, §3.5)
   md: "h-10 rounded-control px-4 text-sm [&_svg]:size-4",
   lg: "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5",
-  primary: "bg-brand text-on-brand shadow-control hover:bg-brand-hover active:bg-brand-active",
+  primary: "bg-brand text-on-accent shadow-control hover:bg-brand-hover active:bg-brand-active",
   secondary: "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle active:bg-muted",
   soft: "bg-brand-soft text-brand-fg hover:bg-brand-soft-hover",
   ghost: "text-fg-muted hover:bg-muted hover:text-fg active:bg-line",
@@ -380,7 +380,7 @@ const platformTag = (p) => `<span class="inline-flex h-6 items-center gap-1.5 wh
 // Liseré : brand-soft et info-bg se confondent avec le fond canvas en clair (même correction que countBadge).
 const roleBadge = (role) => ({ agence: `<span class="inline-flex h-5 items-center rounded-[4px] bg-info-bg px-1.5 text-micro font-semibold text-info-fg ring-1 ring-inset ring-info-border">${t("Agence")}</span>`, admin: `<span class="inline-flex h-5 items-center rounded-[4px] bg-brand-soft px-1.5 text-micro font-semibold text-brand-fg ring-1 ring-inset ring-brand-line/70">${t("Admin")}</span>` }[role] || "");
 // queue : liseré brand-line, sinon la pastille brand-soft se confond avec le fond canvas en clair.
-const COUNT = { queue: "bg-brand-soft text-brand-fg ring-1 ring-inset ring-brand-line/70", unread: "bg-brand text-on-brand", total: "bg-muted text-fg-muted" };
+const COUNT = { queue: "bg-brand-soft text-brand-fg ring-1 ring-inset ring-brand-line/70", unread: "bg-brand text-on-accent", total: "bg-muted text-fg-muted" };
 // Facture (recharge) ou reçu (retrait) PDF d'une transaction validée (x.document : son numéro), sinon rien. compact : icône
 // seule (lignes étroites), le type de document en infobulle ; le nom accessible donne le numéro. Action : tx-document (main.js).
 const txDocBtn = (x, { compact = false, size = "sm", variant = "ghost", extra = "" } = {}) => {
@@ -430,7 +430,7 @@ const emptyState = (ic, title, text = "", action = "", { inCard = false } = {}) 
   `<div class="flex flex-col items-center justify-center px-6 text-center ${inCard ? "py-10" : "rounded-card border border-dashed border-line-strong bg-surface py-12"}">
     <span class="grid size-10 place-items-center rounded-full bg-muted text-fg-subtle">${icon(ic, "size-5")}</span>
     <p class="mt-3 text-sm font-semibold text-fg">${title}</p>${text ? `<p class="mt-1 max-w-sm text-small text-fg-muted">${text}</p>` : ""}${action ? `<div class="mt-4">${action}</div>` : ""}</div>`;
-// progress(dépensé, budget, { label, aria }) : violet ; ≥ 85 % ambre ; 100 % gris. Jamais rouge.
+// progress(dépensé, budget, { label, aria }) : orange ; ≥ 85 % jaune ; 100 % gris. Jamais rouge.
 function progress(spent, budget, { label = true, aria = t("Budget utilisé") } = {}) {
   const p = budget ? (spent / budget) * 100 : 0;
   const fill = p >= 100 ? "bg-idle-solid" : p >= 85 ? "bg-warning-solid" : "bg-brand";
@@ -495,7 +495,7 @@ const coverArt = (c, emojiCls = "text-5xl") => c.image
   ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 size-full object-cover"/>`
   : `<span class="absolute inset-0 grid place-items-center ${emojiCls} drop-shadow-[0_6px_14px_rgb(0_0_0/0.22)]" aria-hidden="true">${c.emoji}</span>`;
 
-// ---------- Avatar : 6 fonds AA (texte blanc ≥ 5:1), admin = violet ----------
+// ---------- Avatar : 6 fonds AA (texte blanc ≥ 5:1), admin = orange foncé ----------
 const AVATARS = ["bg-avatar-1", "bg-avatar-2", "bg-avatar-3", "bg-avatar-4", "bg-avatar-5", "bg-avatar-6"];
 const AVATAR_SIZE = { xs: "size-6 text-[10px]", sm: "size-8 text-xs", md: "size-9 text-small", lg: "size-16 text-xl", xl: "size-20 text-2xl" };
 // Photo de profil (u.avatar) si elle existe, sinon les initiales (2 lettres) sur une teinte stable.
@@ -506,7 +506,7 @@ function avatar(u, size = "md") {
   return `<span class="inline-grid ${cls} shrink-0 select-none place-items-center rounded-full font-semibold text-on-brand ${tone}" aria-hidden="true">${esc(initials(shownName(u.name)))}</span>`;
 }
 
-// Badge de vérification (agence vérifiée par l'équipe ClipBoost) : sceau bleu et coche blanche, à côté du nom.
+// Badge de vérification (agence vérifiée par l'équipe LOOP) : sceau bleu et coche blanche, à côté du nom.
 const verifiedBadge = (cls = "size-4", label = t("Agence vérifiée")) =>
   `<svg viewBox="0 0 24 24" class="${cls} inline-block shrink-0 align-[-0.125em] text-verified" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path fill="currentColor" d="M10.80 1.91Q12.00 0.80 13.20 1.91Q14.41 3.02 16.00 2.66Q17.60 2.30 18.09 3.86Q18.58 5.42 20.14 5.91Q21.70 6.40 21.34 8.00Q20.98 9.59 22.09 10.80Q23.20 12.00 22.09 13.20Q20.98 14.41 21.34 16.00Q21.70 17.60 20.14 18.09Q18.58 18.58 18.09 20.14Q17.60 21.70 16.00 21.34Q14.41 20.98 13.20 22.09Q12.00 23.20 10.80 22.09Q9.59 20.98 8.00 21.34Q6.40 21.70 5.91 20.14Q5.42 18.58 3.86 18.09Q2.30 17.60 2.66 16.00Q3.02 14.41 1.91 13.20Q0.80 12.00 1.91 10.80Q3.02 9.59 2.66 8.00Q2.30 6.40 3.86 5.91Q5.42 5.42 5.91 3.86Q6.40 2.30 8.00 2.66Q9.59 3.02 10.80 1.91Z"/><path d="M8.2 12.3l2.6 2.6 5-5.3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 // Nom + badge si l'utilisateur (ou l'agence publique) est vérifié : u.verified === true.
@@ -1009,7 +1009,7 @@ function msgAutoRead(thread, payload) {
   setTimeout(() => api("POST", "/api/messages/read", payload).then(refresh).then(render).catch(() => {}), 0);
 }
 
-// Messages de l'agence (ses campagnes) et de l'équipe (campagnes de ClipBoost) : conversations ouvertes par les clippers,
+// Messages de l'agence (ses campagnes) et de l'équipe (campagnes de LOOP) : conversations ouvertes par les clippers,
 // filtre « À répondre » (dernier message du clipper), réponse seulement (aucun premier message).
 // area : « agence » ou « admin » ; form : formulaire de réponse ; campaignAction : action qui ouvre la fiche de la campagne ;
 // filter : filtre courant ("all" | "awaiting"), filterAction : action du filtre.

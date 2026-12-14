@@ -19,7 +19,7 @@ import { recordViews } from "../lib/server/services/clips";
 import { closeWeek, lastReadingsBefore, leaderboardState } from "../lib/server/services/leaderboard";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-leaderboard-"));
+after(tempPglite("loop-leaderboard-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

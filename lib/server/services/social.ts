@@ -1,4 +1,4 @@
-// Comptes sociaux des clippers (Profil → Comptes sociaux) : un compte par plateforme, prouvé par un code « CB-XXXX »
+// Comptes sociaux des clippers (Profil → Comptes sociaux) : un compte par plateforme, prouvé par un code « LOOP-XXXX »
 // que le clipper colle dans la bio du compte, lu par l'API officielle de la plateforme (lib/server/platforms.ts ; sans
 // identifiants : mode simulé, la vérification réussit, en développement et dans les tests seulement ; ailleurs, refusée et
 // le compte reste en attente). Seuls les clips publiés depuis un compte vérifié sont acceptés
@@ -35,7 +35,7 @@ async function assertFree(db: Tx, platform: string, handle: string, userId: stri
   if (other) throw badRequest(SOCIAL_TAKEN);
 }
 
-/** Code « CB-XXXX » libre (environ un million de codes possibles ; l'index unique couvre une collision simultanée). */
+/** Code « LOOP-XXXX » libre (environ un million de codes possibles ; l'index unique couvre une collision simultanée). */
 async function freeCode(db: Tx) {
   for (let i = 0; i < 20; i++) {
     const code = socialCode(randomBytes(4));

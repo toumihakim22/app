@@ -1,9 +1,9 @@
-// Thème clair, sombre ou celui du système (par défaut), mémorisé dans le navigateur (clé clipboost-theme :
+// Thème clair, sombre ou celui du système (par défaut), mémorisé dans le navigateur (clé loop-theme :
 // "light", "dark" ou absente = système). Boutons : [data-theme-set="light|dark|system"] (menu du compte, écrans de
 // connexion) et [data-theme-toggle] (bascule simple de l'accueil). La couleur de la barre du navigateur mobile
 // (meta theme-color) suit le thème affiché.
 (function () {
-  var KEY = "clipboost-theme";
+  var KEY = "loop-theme";
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   function mode() {
     try { var m = localStorage.getItem(KEY); return m === "light" || m === "dark" ? m : "system"; } catch (e) { return "system"; }
@@ -13,7 +13,7 @@
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
     var metas = document.querySelectorAll('meta[name="theme-color"]');
-    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", dark ? "#0b0d12" : "#f5f6f8");
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", dark ? "#0b0b0b" : "#f5f0eb");
     var btns = document.querySelectorAll("[data-theme-set]");
     for (var j = 0; j < btns.length; j++) btns[j].setAttribute("aria-pressed", String(btns[j].getAttribute("data-theme-set") === m));
   }

@@ -3,16 +3,20 @@ import Hero from "@/components/landing/Hero";
 import StatsStrip from "@/components/landing/StatsStrip";
 import HowItWorks from "@/components/landing/HowItWorks";
 import Audiences from "@/components/landing/Audiences";
+import Platforms from "@/components/landing/Platforms";
+import Pricing from "@/components/landing/Pricing";
 import Testimonials from "@/components/landing/Testimonials";
 import Faq from "@/components/landing/Faq";
 import FinalCta from "@/components/landing/FinalCta";
 import Footer from "@/components/landing/Footer";
 import LangSwitch from "@/components/landing/LangSwitch";
+import { notFound } from "next/navigation";
 import { LANDING, LANG_META, isLang } from "@/data/landing";
 
 export default async function Home({ params }: { params: Promise<{ lang: string }> }) {
   const { lang: raw } = await params;
-  const lang = isLang(raw) ? raw : "fr";
+  if (!isLang(raw)) notFound();
+  const lang = raw;
   const t = LANDING[lang];
   return (
     <>
@@ -38,6 +42,8 @@ export default async function Home({ params }: { params: Promise<{ lang: string 
         <StatsStrip t={t} />
         <HowItWorks t={t} />
         <Audiences t={t} />
+        <Platforms t={t} />
+        <Pricing t={t} />
         <Testimonials t={t} />
         <Faq t={t} />
         <FinalCta t={t} />

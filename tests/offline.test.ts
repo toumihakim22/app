@@ -30,7 +30,7 @@ async function call(method: string, path: string, body?: unknown) {
   const res = await offlineApi.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, data: await res.json() };
 }
-const login = (email: string, password = "Clipboost2026") => call("POST", "/api/auth/login", { email, password });
+const login = (email: string, password = "Loop2026") => call("POST", "/api/auth/login", { email, password });
 const state = async () => (await call("GET", "/api/state")).data;
 // Clips vus par l'équipe : l'état ne les envoie plus tous (audit final, constat C3 : leurs compteurs, et seuls les clips des
 // recours et des retraits à risque) ; ses listes passent par GET /api/admin/clips, page par page. Tous les clips, du plus
@@ -64,8 +64,8 @@ test("données d'exemple, connexion et contrôle d'accès", async () => {
   assert.equal(anon.data.public.campaigns.length, 4);
   assert.deepEqual(anon.data.public.oauth, ["google", "apple", "discord"]);
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 401);
-  assert.deepEqual(await login("yacine@clipboost.dz", "faux"), { status: 400, data: { error: "Email ou mot de passe incorrect" } });
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.deepEqual(await login("yacine@loop.demo", "faux"), { status: 400, data: { error: "Email ou mot de passe incorrect" } });
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   const s = (await call("GET", "/api/state")).data;
   const prize = prizeSplit(s);
   // Prime de parrainage de 1 000 DA (premier retrait de Karim, il y a 2 jours) : encore en rétention.
@@ -86,12 +86,12 @@ test("données d'exemple, connexion et contrôle d'accès", async () => {
   assert.ok(goal[0].batch && goal[0].batch === goal[1].batch);
   assert.match(s.campaigns[0].updatedAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal((await call("PATCH", "/api/admin/settings", { maintenance: true })).status, 403);
-  assert.ok(!JSON.stringify([...storage.values()]).includes("Clipboost2026"), "mot de passe en clair");
+  assert.ok(!JSON.stringify([...storage.values()]).includes("Loop2026"), "mot de passe en clair");
 });
 
 test("agences des campagnes : profil public pour les clippers, présentation modifiable par l'agence", async () => {
   type Agency = { id: string; name: string; bio: string };
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   let s = (await call("GET", "/api/state")).data;
   // Seules les agences des campagnes visibles (Hoggar Boissons n'a qu'une campagne en attente) ; aucune donnée privée.
   assert.deepEqual(s.agencies.map((a: Agency) => a.name), ["Djurdjura Médias", "Tassili Sport"]);
@@ -100,17 +100,17 @@ test("agences des campagnes : profil public pour les clippers, présentation mod
   const tassili = s.agencies.find((a: Agency) => a.name === "Tassili Sport");
   assert.match(tassili.bio, /^Équipementier sportif algérien/);
   assert.ok(s.campaigns.filter((c: { ownerId: string | null }) => c.ownerId === tassili.id).length >= 2);
-  assert.ok(s.campaigns.some((c: { ownerId: string | null }) => c.ownerId === null), "campagnes gérées par ClipBoost (organisateur : la marque)");
+  assert.ok(s.campaigns.some((c: { ownerId: string | null }) => c.ownerId === null), "campagnes gérées par LOOP (organisateur : la marque)");
   assert.ok(!/agence@clipboost\.dz|Nassim|400000/.test(JSON.stringify(s.agencies)));
 
   const bio = "Équipementier sportif algérien. Nouveaux défis chaque semaine !";
-  assert.equal((await login("agence@clipboost.dz")).status, 200);
+  assert.equal((await login("agence@loop.demo")).status, 200);
   assert.equal((await call("PATCH", "/api/me", { bio: "x".repeat(301) })).status, 400);
   assert.equal((await call("PATCH", "/api/me", { bio: `  ${bio}  ` })).status, 200);
   const agency = (await call("GET", "/api/state")).data;
   assert.equal(agency.me.bio, bio);
   assert.deepEqual(agency.agencies, []);
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   s = (await call("GET", "/api/state")).data;
   assert.equal(s.agencies.find((a: Agency) => a.id === tassili.id).bio, bio);
 });
@@ -126,7 +126,7 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   const { data: { ref } } = await call("POST", "/api/credit", { amount: 250000, method: "virement bancaire" });
   assert.match(ref, /^T-[0-9A-Z]{8}$/);
 
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const recharge = (await call("GET", "/api/state")).data.transactions.find((t: { ref: string }) => t.ref === ref);
   // Confirmations de l'équipe contrôlées par le serveur : montant affiché obligatoire et égal à celui de l'opération…
   assert.deepEqual(await call("POST", `/api/transactions/${recharge.id}/review`, { approve: true }), { status: 400, data: { error: "Confirmez le montant de l'opération" } });
@@ -141,20 +141,20 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   const atlas = (await call("GET", "/api/state")).data.users.find((u: { email: string }) => u.email === "atlas@test.dz");
   assert.equal(atlas.credit, 250000 - 230000);
 
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   await call("POST", `/api/campaigns/${campaignId}/membership`, { joined: true });
   // Un lien TikTok qui nomme un autre compte que le compte vérifié du clipper est refusé.
   assert.deepEqual(await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@x/video/7300000000000000001" }] }), { status: 400, data: { error: "Ce lien ne vient pas de votre compte TikTok vérifié (@yacine.clips)" } });
   const { data: { id: clipId } } = await call("POST", "/api/clips", { campaignId, title: "Course dans les dunes", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000001" }] });
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000, instant: true })).status, 201);
 
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   await call("POST", `/api/clips/${clipId}/views`, { views: 45000 });
   await call("POST", `/api/clips/${clipId}/review`, { approve: true });
   const withdrawal = (await call("GET", "/api/state")).data.transactions.find((t: { type: string; fee: number }) => t.type === "retrait" && t.fee === 100);
   assert.equal((await call("POST", `/api/transactions/${withdrawal.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
 
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const s = (await call("GET", "/api/state")).data;
   assert.equal(s.publications.find((p: { id: string }) => p.id === clipId).paid, 6750);
   const prize = prizeSplit(s);
@@ -166,27 +166,27 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   assert.deepEqual(s.notifications.slice(0, 3).map((n: { link: string }) => n.link), [`#/clipper/portefeuille/${withdrawal.id}`, `#/clipper/portefeuille/${gain.id}`, `#/clipper/decouvrir/${campaignId}`]);
   const linkOf = (list: { text: string; link: string }[], text: RegExp) => list.find((n) => text.test(n.text))?.link;
 
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   let notes = (await call("GET", "/api/state")).data.notifications;
   assert.equal(linkOf(notes, /^Atlas Média a soumis la campagne/), `#/admin/campagnes/${campaignId}`);
   assert.equal(linkOf(notes, /^Atlas Média annonce une recharge/), `#/admin/retraits/${recharge.id}`);
   assert.equal(linkOf(notes, /^Yacine Benali demande un retrait/), `#/admin/retraits/${withdrawal.id}`);
   // Clip refusé, compte réactivé, fin de campagne (budget rendu).
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const { data: { id: refusedId } } = await call("POST", "/api/clips", { campaignId, title: "Hors sujet", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000002" }] });
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   await call("POST", `/api/clips/${refusedId}/review`, { approve: false, reason: "Hors sujet" });
-  const yacine = (await call("GET", "/api/state")).data.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz");
+  const yacine = (await call("GET", "/api/state")).data.users.find((u: { email: string }) => u.email === "yacine@loop.demo");
   assert.equal((await call("PATCH", `/api/admin/users/${yacine.id}`, { status: "Actif" })).status, 200);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const { data: { id: lateId } } = await call("POST", "/api/clips", { campaignId, title: "Dernier clip", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@yacine.clips/video/7300000000000000003" }] });
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("PATCH", `/api/campaigns/${campaignId}`, { status: "Terminée" })).status, 200);
   // Campagne terminée : budget restant rendu à l'agence, plus aucun clip ne peut être validé ni payé.
   await call("POST", `/api/clips/${lateId}/views`, { views: 90000 });
   assert.deepEqual(await call("POST", `/api/clips/${lateId}/review`, { approve: true }), { status: 400, data: { error: "Cette campagne est terminée : ce clip ne peut plus être validé" } });
   await call("POST", `/api/clips/${clipId}/views`, { views: 200000 });
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await state()).publications.find((p: { id: string }) => p.id === clipId).paid, 6750);
   notes = (await call("GET", "/api/state")).data.notifications;
   assert.deepEqual(notes.slice(0, 2).map((n: { link: string }) => n.link), ["#/clipper/accueil", `#/clipper/publications/${refusedId}`]);
@@ -215,7 +215,7 @@ test("écran de connexion de la version autonome : chaque compte d'exemple propo
 
 test("anciennes notifications sans lien : lien déduit du texte", async () => {
   // Copie du navigateur antérieure aux liens : la propriété link n'existe pas dans les notifications enregistrées.
-  const accounts: [string, string?][] = [["yacine@clipboost.dz"], ["lina@clipboost.dz"], ["agence@clipboost.dz"], ["atlas@test.dz", "Atlas2026x"], ["admin@clipboost.dz", "AdminClip2026"]];
+  const accounts: [string, string?][] = [["yacine@loop.demo"], ["lina@loop.demo"], ["agence@loop.demo"], ["atlas@test.dz", "Atlas2026x"], ["admin@loop.demo", "AdminLoop2026"]];
   const linksOf = async () => {
     const out: Record<string, string | null>[] = [];
     for (const [email, pwd] of accounts) {
@@ -247,7 +247,7 @@ test("anciennes notifications sans lien : lien déduit du texte", async () => {
 test("campagne refusée : modification, relance, refus motivé, annulation et suppression", async () => {
   type Campaign = { id: string; title: string; status: string; reviewNote: string | null; updatedAt: string; image: string | null };
   await offlineApi.reset();
-  assert.equal((await login("agence@clipboost.dz")).status, 200);
+  assert.equal((await login("agence@loop.demo")).status, 200);
   let s = await state();
   const refused = s.campaigns.find((c: Campaign) => c.status === "Refusée");
   assert.match(refused.reviewNote, /^Les règles doivent préciser/);
@@ -264,7 +264,7 @@ test("campagne refusée : modification, relance, refus motivé, annulation et su
   // Modification d'une campagne en attente : l'image actuelle est gardée telle quelle.
   assert.equal((await call("PUT", `/api/campaigns/${refused.id}`, { ...input, budget: 260000 })).status, 200);
 
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   let notes = (await state()).notifications;
   assert.equal(notes[0].text, "Tassili Sport a modifié la campagne « Coupe d'Algérie 2027 ».");
   assert.equal(notes[1].link, `#/admin/campagnes/${refused.id}`);
@@ -275,7 +275,7 @@ test("campagne refusée : modification, relance, refus motivé, annulation et su
   assert.deepEqual(await call("PATCH", `/api/campaigns/${derby.id}`, { status: "Refusée", reason: "Hors charte" }), { status: 400, data: { error: "Seule une campagne en attente peut être refusée" } });
   assert.equal((await call("PATCH", `/api/campaigns/${refused.id}`, { status: "Refusée", reason: "Logo officiel manquant." })).status, 200);
 
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   s = await state();
   assert.equal(s.campaigns.find((c: Campaign) => c.id === refused.id).reviewNote, "Logo officiel manquant.");
   assert.equal(s.notifications[0].text, "Votre campagne « Coupe d'Algérie 2027 » a été refusée : Logo officiel manquant.");
@@ -284,17 +284,17 @@ test("campagne refusée : modification, relance, refus motivé, annulation et su
   assert.ok(!(await state()).campaigns.some((c: Campaign) => c.id === refused.id));
 
   // Annulation d'une campagne en attente, avant sa vérification.
-  assert.equal((await login("hoggar@clipboost.dz")).status, 200);
+  assert.equal((await login("hoggar@loop.demo")).status, 200);
   const pending = (await state()).campaigns.find((c: Campaign) => c.status === "En attente");
   assert.equal((await call("DELETE", `/api/campaigns/${pending.id}`)).status, 200);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   notes = (await state()).notifications;
   assert.deepEqual([notes[0].text, notes[0].link], ["Hoggar Boissons a annulé la campagne « Spécial Soirées d'Été » avant sa vérification.", "#/admin/campagnes"]);
 });
 
 test("clip publié sur plusieurs plateformes : un lien par plateforme, un seul lot", async () => {
   type Pub = { id: string; batch: string | null; platform: string };
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const festival = (await state()).campaigns.find((c: { title: string }) => c.title === "Festival du court-métrage");
   const links = [{ platform: "YouTube", url: "https://youtube.com/shorts/festival001" }, { platform: "Facebook", url: "https://www.facebook.com/reel/1000000000001" }];
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: festival.id, title: "Le court de clôture", links }), { status: 400, data: { error: "Rejoignez la campagne avant de soumettre un clip" } });
@@ -329,30 +329,30 @@ test("clip publié sur plusieurs plateformes : un lien par plateforme, un seul l
 });
 
 test("badge de vérification : demande de l'agence, décision de l'équipe", async () => {
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await call("POST", "/api/verification", { message: "Marque déposée." })).status, 200);
   assert.deepEqual(await call("POST", "/api/verification", {}), { status: 400, data: { error: "Votre demande est déjà en cours d'examen" } });
   const tassili = (await state()).me;
   assert.deepEqual([tassili.verification, tassili.verificationNote, tassili.verified], ["pending", "Marque déposée.", false]);
 
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const s = await state();
   assert.deepEqual([s.notifications[0].text, s.notifications[0].link], ["Tassili Sport demande le badge de vérification.", `#/admin/utilisateur/${tassili.id}`]);
-  const yacine = s.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz");
+  const yacine = s.users.find((u: { email: string }) => u.email === "yacine@loop.demo");
   assert.deepEqual(await call("POST", `/api/admin/users/${yacine.id}/verification`, { decision: "approve" }), { status: 400, data: { error: "Seules les agences peuvent être vérifiées" } });
   assert.deepEqual(await call("POST", `/api/admin/users/${tassili.id}/verification`, { decision: "reject" }), { status: 400, data: { error: "Indiquez le motif du refus" } });
   assert.deepEqual(await call("POST", `/api/admin/users/${tassili.id}/verification`, { decision: "revoke" }), { status: 400, data: { error: "Action impossible pour ce compte" } });
   assert.equal((await call("POST", `/api/admin/users/${tassili.id}/verification`, { decision: "approve" })).status, 200);
 
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await state()).agencies.find((a: { id: string }) => a.id === tassili.id).verified, true);
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.deepEqual(await call("POST", "/api/verification", {}), { status: 400, data: { error: "Votre agence est déjà vérifiée" } });
   assert.equal((await state()).notifications[0].link, "#/agence/profil");
 });
 
 test("profil : photo, couverture, langue ; recharge par virement, carte Visa / Mastercard refusée", async () => {
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await call("PATCH", "/api/me", { avatar: PNG, cover: PNG, locale: "ar" })).status, 200);
   let me = (await state()).me;
   assert.deepEqual([me.avatar, me.cover, me.locale], [PNG, PNG, "ar"]);
@@ -361,12 +361,12 @@ test("profil : photo, couverture, langue ; recharge par virement, carte Visa / M
   me = (await state()).me;
   assert.deepEqual([me.avatar, me.cover], [null, null]);
   // Couverture réservée aux agences : ignorée pour un clipper.
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.equal((await call("PATCH", "/api/me", { avatar: PNG, cover: PNG })).status, 200);
   me = (await state()).me;
   assert.deepEqual([me.avatar, me.cover], [PNG, null]);
 
-  await login("djurdjura@clipboost.dz");
+  await login("djurdjura@loop.demo");
   // Carte Visa / Mastercard : moyen retiré, comme sur le serveur (même schéma de validation).
   assert.deepEqual(await call("POST", "/api/credit", { amount: 50000, method: "carte Visa / Mastercard", card: { brand: "Visa", last4: "4242" } }), { status: 400, data: { error: "Moyen de paiement inconnu" } });
   const { data: { ref } } = await call("POST", "/api/credit", { amount: 50000, method: "virement bancaire" });
@@ -378,7 +378,7 @@ test("connexion Google, Apple ou Discord simulée et mot de passe défini ensuit
   await call("POST", "/api/auth/logout");
   const google = { provider: "google", name: "Sofiane Haddad", email: "Sofiane@Gmail.com" };
   assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { ...google, mode: "login" }), { status: 400, data: { error: `Aucun compte ${BRAND_NAME} n'est associé à cette adresse. Inscrivez-vous d'abord.` } });
-  assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { ...google, email: "admin@clipboost.dz" }), { status: 403, data: { error: "Les comptes administrateurs se connectent avec leur mot de passe." } });
+  assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { ...google, email: "admin@loop.demo" }), { status: 403, data: { error: "Les comptes administrateurs se connectent avec leur mot de passe." } });
   assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { ...google, role: "agence" }), { status: 200, data: { ok: true, role: "agence" } });
   let me = (await state()).me;
   assert.deepEqual([me.email, me.name, me.hasPassword, me.providers, me.country], ["sofiane@gmail.com", "Sofiane Haddad", false, ["google"], "Algérie"]);
@@ -391,7 +391,7 @@ test("connexion Google, Apple ou Discord simulée et mot de passe défini ensuit
   assert.deepEqual(await call("POST", "/api/auth/password", { next: "Sofiane2027" }), { status: 400, data: { error: "Mot de passe actuel incorrect" } });
   assert.equal((await login("sofiane@gmail.com", "Sofiane2026")).status, 200);
   // Un compte existant avec cet email est relié au fournisseur, quel que soit le mode.
-  assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { provider: "discord", name: "Yacine", email: "yacine@clipboost.dz", mode: "login" }), { status: 200, data: { ok: true, role: "clipper" } });
+  assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { provider: "discord", name: "Yacine", email: "yacine@loop.demo", mode: "login" }), { status: 200, data: { ok: true, role: "clipper" } });
   me = (await state()).me;
   assert.deepEqual([me.name, me.providers, me.hasPassword], ["Yacine Benali", ["discord"], true]);
 });
@@ -399,7 +399,7 @@ test("connexion Google, Apple ou Discord simulée et mot de passe défini ensuit
 test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens, doublons historiques ni validés ni payés", async () => {
   type Pub = { id: string; title: string; status: string; paid: number; views: number; riskScore: number; riskFlags: string[]; duplicateOf: string | null };
   await offlineApi.reset();
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   // Copie d'avant la clé de vidéo (comme une base d'avant la migration 0012), avec la même vidéo YouTube sous trois liens :
   // la première validée et payée, une deuxième validée (gains en cours), une troisième en attente.
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
@@ -429,7 +429,7 @@ test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens
   const saved = JSON.parse(storage.get(STORAGE_KEY)!).publications.filter((p: { id: string }) => p.id.startsWith("legacy"));
   assert.deepEqual(saved.map((p: { videoKey: string; duplicateOf: string | null }) => [p.videoKey, p.duplicateOf]), [["YouTube:legacyvid01", null], ["YouTube:legacyvid01", "legacy1"], ["YouTube:legacyvid01", "legacy1"]]);
   // Nouvel envoi de la même vidéo sous une quatrième forme de lien : refusé.
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const derby = (await state()).campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
   assert.deepEqual(await call("POST", "/api/clips", { campaignId: derby.id, title: "Encore", links: [{ platform: "YouTube", url: "https://m.youtube.com/watch?v=legacyvid01&feature=share" }] }),
     { status: 400, data: { error: "Cette vidéo a déjà été soumise : https://m.youtube.com/watch?v=legacyvid01&feature=share" } });
@@ -438,7 +438,7 @@ test("ancienne copie du navigateur sans clé de vidéo : clés tirées des liens
 test("ancienne copie du navigateur sans contrôle de propriété : clips à vérifier par l'équipe, ni validés, ni payés, ni classés avant confirmation", async () => {
   type Pub = { id: string; title: string; status: string; views: number; paid: number; ownership?: string; ownershipNote?: string | null; ownershipCheckedAt?: string | null; ownershipToConfirm?: boolean };
   await offlineApi.reset();
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const top = async () => (await state()).leaderboard.top.map((r: { userId: string }) => r.userId);
   assert.ok((await top()).length >= 3);
   // Copie d'avant le contrôle de propriété (comme une base d'avant la migration 0013) : ni mise en ligne des campagnes, ni
@@ -446,7 +446,7 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
   const model = store.publications.find((p: { status: string }) => p.status === "En attente");
   const derby = store.campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
-  const yacine = store.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz");
+  const yacine = store.users.find((u: { email: string }) => u.email === "yacine@loop.demo");
   const legacy = (id: string, title: string, key: string, extra: object) => ({
     ...model, id, userId: yacine.id, campaignId: derby.id, title, platform: "YouTube", url: `https://youtu.be/${key}`, videoKey: `YouTube:${key}`, duplicateOf: null, batch: null, createdAt: Date.now() - 86_400_000, ...extra,
   });
@@ -491,9 +491,9 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   assert.deepEqual([p.views, p.paid], [40_000, 1_000]);
   assert.deepEqual(await top(), []);
   // … jusqu'à la confirmation : réservée à l'équipe, case cochée exigée, une seule fois ; ses vues sont ensuite payées.
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("POST", "/api/clips/ancien1/ownership", { confirm: true })).status, 403);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.deepEqual(await call("POST", "/api/clips/ancien1/ownership", {}), { status: 400, data: { error: "Confirmez avoir vérifié la propriété de la vidéo" } });
   assert.deepEqual(await call("POST", "/api/clips/inconnu/ownership", { confirm: true }), { status: 404, data: { error: "Clip introuvable" } });
   assert.equal((await call("POST", "/api/clips/ancien1/ownership", { confirm: true })).status, 200);
@@ -507,12 +507,12 @@ test("ancienne copie du navigateur sans contrôle de propriété : clips à vér
   assert.ok((await pub("ancien1")).paid > 1_000);
 
   // Nouveau clip : propriété simulée (version de démonstration, sans API), avec sa note ; contrôle invisible pour le clipper.
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const sent = await call("POST", "/api/clips", { campaignId: derby.id, title: "Nouveau clip", links: [{ platform: "YouTube", url: "https://youtu.be/nouveauvid1" }] });
   assert.equal(sent.status, 201);
   const mine = (await state()).publications.find((x: Pub) => x.title === "Nouveau clip");
   assert.deepEqual([mine.ownership, mine.ownershipNote, mine.ownershipToConfirm], [undefined, undefined, undefined]);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   p = await pub(mine.id);
   assert.deepEqual([p.ownership, p.ownershipNote, p.ownershipToConfirm], ["simulated", "Mode simulé (sans clés d'API YouTube) : propriété non vérifiée", false]);
   assert.ok(p.ownershipCheckedAt);
@@ -532,24 +532,24 @@ test("ancienne copie du navigateur : colonnes ajoutées complétées ; stockage 
   delete store.appeals;
   delete store.messages;
   storage.set(STORAGE_KEY, JSON.stringify(store));
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   const s = await state();
   assert.deepEqual([s.me.avatar, s.me.verification, s.me.locale, s.me.providers], [null, "none", "fr", []]);
   assert.ok(s.transactions.every((t: { provider: string | null }) => t.provider === null));
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.deepEqual([(await state()).me.socialAccounts, (await state()).appeals], [[], []]);
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.ok(s.campaigns.every((c: { updatedAt: string; createdAt: string }) => c.updatedAt.startsWith(c.createdAt)));
   // Base d'avant le choix du plafond (comme la migration 0016) : plafond par clip.
   assert.ok(s.campaigns.length > 0 && s.campaigns.every((c: { capScope: string }) => c.capScope === "clip"));
   // Sans historique ni dernier relevé : le relevé des vues a été lancé au premier chargement, l'historique commence.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const adm = await state();
   assert.equal(adm.tracking.summary.by, "auto");
   const clips = await adminClips();
   assert.ok(clips.every((p: { riskScore: number; riskFlags: string[]; history: unknown[] }) => typeof p.riskScore === "number" && Array.isArray(p.riskFlags) && Array.isArray(p.history)));
   assert.ok(clips.some((p: { history: unknown[] }) => p.history.length === 1));
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
 
   const saved = storage.get(STORAGE_KEY)!;
   quota = saved.length + 100;
@@ -564,11 +564,11 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   type Social = { id: string; platform: string; handle: string; code: string; status: string; verifiedAt: string | null };
   await offlineApi.reset();
   // Données d'exemple : comptes vérifiés sur les plateformes des clips ; Amira a un compte TikTok en attente.
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   let s = await state();
   assert.deepEqual(s.me.socialAccounts.map((a: Social) => [a.platform, a.handle, a.status]), [["TikTok", "amira.style", "pending"], ["Instagram", "amira.style", "verified"]]);
   const pending: Social = s.me.socialAccounts[0];
-  assert.match(pending.code, /^CB-[A-HJ-NP-Z2-9]{4}$/);
+  assert.match(pending.code, /^LOOP-[A-HJ-NP-Z2-9]{4}$/);
   assert.deepEqual(s.me.handles, { instagram: "@amira.style" });
   const derby = s.campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
   const clip = (url: string) => call("POST", "/api/clips", { campaignId: derby.id, title: "Tribunes en folie", links: [{ platform: "TikTok", url }] });
@@ -592,15 +592,15 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   assert.equal((await clip("https://www.tiktok.com/@Amira.Oran/video/7300000000000000077")).status, 201);
 
   // Un compte vérifié par un clipper ne peut pas l'être par un autre (à l'ajout comme à la vérification).
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.deepEqual(await call("POST", "/api/social", { platform: "Instagram", handle: "@amira.style" }), { status: 400, data: { error: "Ce compte est déjà vérifié par un autre clipper" } });
   const linaFb = await call("POST", "/api/social", { platform: "Facebook", handle: "facebook.com/DzSketchs" });
   assert.equal(linaFb.status, 201);
   assert.notEqual(linaFb.data.code, pending.code);
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   const amiraFb = await call("POST", "/api/social", { platform: "Facebook", handle: "dzsketchs" });
   assert.equal((await call("POST", `/api/social/${amiraFb.data.id}/verify`)).status, 200);
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.deepEqual(await call("POST", `/api/social/${linaFb.data.id}/verify`), { status: 400, data: { error: "Ce compte est déjà vérifié par un autre clipper" } });
   // Le compte d'un autre clipper reste introuvable (vérification, retrait).
   assert.deepEqual(await call("POST", `/api/social/${amiraFb.data.id}/verify`), { status: 404, data: { error: "Compte introuvable" } });
@@ -608,7 +608,7 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
 
   // Retrait : un compte en attente disparaît ; un compte vérifié aussi, avec son « @compte », et ses clips sont refusés.
   assert.equal((await call("DELETE", `/api/social/${linaFb.data.id}`)).status, 200);
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   assert.equal((await call("DELETE", `/api/social/${pending.id}`)).status, 200);
   s = await state();
   assert.deepEqual([s.me.socialAccounts.map((a: Social) => a.platform), s.me.handles], [["Instagram", "Facebook"], { instagram: "@amira.style", facebook: "@dzsketchs" }]);
@@ -618,16 +618,16 @@ test("comptes sociaux : code dans la bio, vérification, un compte par clipper ;
   assert.deepEqual((await state()).me.handles, { instagram: "@amira.style", facebook: "@dzsketchs" });
 
   // L'admin voit les comptes de chaque clipper et l'activité ; une agence ne peut pas en ajouter.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   s = await state();
-  const amira = s.users.find((u: { email: string }) => u.email === "amira@clipboost.dz");
+  const amira = s.users.find((u: { email: string }) => u.email === "amira@loop.demo");
   assert.deepEqual(amira.socialAccounts.map((a: Social) => `${a.platform} @${a.handle} ${a.status}`), ["Instagram @amira.style verified", "Facebook @dzsketchs verified"]);
   assert.ok(s.users.filter((u: { role: string }) => u.role !== "clipper").every((u: { socialAccounts?: unknown }) => u.socialAccounts === undefined));
   assert.deepEqual(s.activity.slice(0, 3).map((a: { text: string }) => a.text), [
     "Amira Khelifi a retiré son compte TikTok @amira.oran.", "Amira Khelifi a vérifié son compte Facebook @dzsketchs.", "Amira Khelifi a soumis le clip « Tribunes en folie » (Derby Algérois).",
   ]);
   assert.equal((await call("POST", "/api/social", { platform: "TikTok", handle: "equipe" })).status, 403);
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await call("POST", "/api/social", { platform: "TikTok", handle: "tassili" })).status, 403);
   // Une agence ne reçoit pas les comptes sociaux (ni les codes) des auteurs de ses clips.
   assert.ok(!JSON.stringify(await state()).includes("socialAccounts"));
@@ -637,7 +637,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   type Day = { day: string; views: number; likes: number | null; gain: number | null };
   type Pub = { id: string; title: string; platform: string; status: string; views: number; likes: number | null; paid: number; checkedAt: string | null; riskScore?: number; riskFlags?: string[]; history?: Day[] };
   await offlineApi.reset();
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const s0 = await state();
   // Données d'exemple : dernier relevé il y a 2 heures (pas de relevé à l'ouverture), 11 clips suivis, tout est simulé.
   assert.deepEqual([s0.tracking.everyHours, s0.tracking.simulated, s0.tracking.summary], [6, ["TikTok", "Instagram", "YouTube", "Facebook"], { by: "cron", total: 11, updated: 11, simulated: 11, failed: 0, unconfigured: 0 }]);
@@ -691,7 +691,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
 
   // Clipper et agence (ses clips reçus arrivent page par page) : ni score, ni signaux, ni historique, ni relevé ; le bouton
   // leur est refusé.
-  for (const [email, password] of [["lina@clipboost.dz", undefined], ["agence@clipboost.dz", undefined]] as const) {
+  for (const [email, password] of [["lina@loop.demo", undefined], ["agence@loop.demo", undefined]] as const) {
     await login(email, password);
     const other = await state(), clips = email.startsWith("agence") ? (await call("GET", "/api/agency/clips")).data.items : other.publications;
     assert.ok(clips.length > 0 && clips.every((p: Pub) => !("riskScore" in p) && !("riskFlags" in p) && !("history" in p) && "likes" in p && "checkedAt" in p), email);
@@ -700,7 +700,7 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   }
 
   // Version autonome sans tâche planifiée : à l'ouverture, le relevé est lancé si le dernier a plus de 6 heures, puis enregistré.
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
   store.jobRuns[0].lastRunAt = Date.now() - 7 * 3_600_000;
   storage.set(STORAGE_KEY, JSON.stringify(store));
@@ -724,7 +724,7 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   type Note = { text: string; link: string | null };
   await offlineApi.reset();
   // Données d'exemple : Lina conteste le refus de « Sketch du marché » (capture d'écran jointe), en attente de l'équipe.
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   let s = await state();
   const sketch: Pub = s.publications.find((p: Pub) => p.title === "Sketch du marché");
   const rire = s.campaigns.find((c: { title: string }) => c.title === "Les Sketchs du Bled");
@@ -737,7 +737,7 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   assert.deepEqual(await call("POST", `/api/clips/${sketch.id}/appeal`, { message: "Une deuxième contestation du même clip.", proof: PNG }), { status: 400, data: { error: "Vous avez déjà contesté ce clip" } });
 
   // L'équipe est prévenue (lien vers le recours dans la modération) ; motif obligatoire pour décider.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   s = await state();
   const adminId = s.me.id, spent = s.campaigns.find((c: { id: string }) => c.id === rire.id).spent;
   assert.equal(s.notifications.find((n: Note) => n.text === "Lina Mansouri conteste le refus du clip « Sketch du marché ».").link, `#/admin/moderation/${seeded.id}`);
@@ -757,7 +757,7 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   assert.equal(s.activity[0].text, `Recours de Lina Mansouri sur « Sketch du marché » accepté par Équipe ${BRAND_NAME} : clip validé (512 DA).`);
   assert.deepEqual(await call("POST", `/api/appeals/${seeded.id}/review`, { approve: false, reason: "Changement d'avis" }), { status: 400, data: { error: "Ce recours a déjà été traité" } });
   // Le clipper reçoit la décision et son motif (lien vers le clip) et le gain, retirable après la rétention.
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   s = await state();
   const notes = s.notifications.slice(0, 2).map((n: Note) => [n.text, n.link]);
   assert.deepEqual(notes.find(([text]: string[]) => text.startsWith("Recours")), [`Recours accepté pour « Sketch du marché » : le clip est validé. ${reason}.`, `#/clipper/publications/${sketch.id}`]);
@@ -772,19 +772,19 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   const clipId: string = sent.data.id, appeal = (body: unknown) => call("POST", `/api/clips/${clipId}/appeal`, body);
   const message = "Mes vues viennent d'un partage par une page d'humour, pas d'un achat.";
   assert.deepEqual(await appeal({ message, proof: PNG }), { status: 400, data: { error: "Seul un clip refusé peut être contesté" } });
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("POST", `/api/clips/${clipId}/review`, { approve: false, reason: "Vues suspectes ou achetées" })).status, 200);
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.deepEqual(await appeal({ message: "Pas d'accord.", proof: PNG }), { status: 400, data: { error: "Expliquez votre contestation en 20 caractères au moins" } });
   assert.deepEqual(await appeal({ message: "x".repeat(1001), proof: PNG }), { status: 400, data: { error: "Message trop long (1 000 caractères maximum)" } });
   assert.deepEqual(await appeal({ message }), { status: 400, data: { error: "Ajoutez une capture d'écran comme preuve" } });
   assert.deepEqual(await appeal({ message, proof: "" }), { status: 400, data: { error: "Ajoutez une capture d'écran comme preuve" } });
   assert.deepEqual(await appeal({ message, proof: "data:image/png;base64,AAAAAAAAAAAAAAAA" }), { status: 400, data: { error: "Image invalide (JPEG, PNG ou WebP)" } });
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.deepEqual(await appeal({ message, proof: PNG }), { status: 404, data: { error: "Clip introuvable" } });
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await appeal({ message, proof: PNG })).status, 403);
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   const created = await appeal({ message: `  ${message}  `, proof: PNG });
   assert.equal(created.status, 201);
   assert.deepEqual(await appeal({ message, proof: PNG }), { status: 400, data: { error: "Vous avez déjà contesté ce clip" } });
@@ -792,7 +792,7 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   assert.deepEqual([s.appeals[0].id, s.appeals[0].message, s.appeals[0].proof, s.appeals[0].status], [created.data.id, message, PNG, "En attente"]);
   // Seule l'équipe décide.
   assert.equal((await call("POST", `/api/appeals/${created.data.id}/review`, { approve: true, reason: "Je valide moi-même" })).status, 403);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await state()).notifications[0].link, `#/admin/moderation/${created.data.id}`);
   // Acceptation impossible (seuil non atteint : aucune vue) : l'erreur est renvoyée et le recours reste en attente.
   const refused = await call("POST", `/api/appeals/${created.data.id}/review`, { approve: true, reason: "Partage vérifié" });
@@ -804,22 +804,22 @@ test("recours : un clip refusé contesté une seule fois, accepté (clip validé
   s = await state();
   assert.deepEqual([s.publications.find((p: Pub) => p.id === clipId).status, s.appeals[0].status, s.appeals[0].decisionNote], ["Refusée", "Refusée", no]);
   assert.equal(s.activity[0].text, `Recours de Lina Mansouri sur « Le prof de maths » refusé par Équipe ${BRAND_NAME}.`);
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   s = await state();
   assert.deepEqual([s.notifications[0].text, s.notifications[0].link], [`Recours refusé pour « Le prof de maths » : ${no}.`, `#/clipper/publications/${clipId}`]);
   // Définitif : le clip ne peut plus être contesté.
   assert.deepEqual(await appeal({ message, proof: PNG }), { status: 400, data: { error: "Vous avez déjà contesté ce clip" } });
 
   // Une agence ne voit aucun recours (ni message, ni preuve) ; un autre clipper ne voit pas ceux de Lina.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.deepEqual((await state()).appeals, []);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.deepEqual((await state()).appeals, []);
 });
 
 test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, annulation, pas de confirmation manuelle", async () => {
   type Tx = { id: string; ref: string; type: string; status: string; method: string; label: string; provider: string | null; providerRef?: string | null; amount: number };
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   let s = await state();
   const credit = s.me.credit;
   assert.deepEqual(s.payments, { simulated: true });
@@ -841,9 +841,9 @@ test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, 
   assert.equal("providerRef" in tx, false);
   assert.deepEqual(await call("POST", `/api/credit/checkout/${paid.data.id}`), { status: 200, data: { ok: true, status: "En cours", checkoutUrl: `#/agence/paiement/${paid.data.id}` } });
   // Seule l'agence propriétaire paie sa recharge.
-  await login("djurdjura@clipboost.dz");
+  await login("djurdjura@loop.demo");
   assert.deepEqual(await call("POST", `/api/payments/simulate/${paid.data.id}`, { paid: true }), { status: 404, data: { error: "Paiement introuvable" } });
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.deepEqual(await call("POST", `/api/payments/simulate/${paid.data.id}`, { paid: true }), { status: 200, data: { ok: true } });
   s = await state();
   tx = s.transactions.find((t: Tx) => t.id === paid.data.id);
@@ -867,7 +867,7 @@ test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, 
   // 3. L'équipe : un paiement en ligne en cours ne se confirme ni ne se refuse à la main ; un virement, si.
   const pending = await call("POST", "/api/credit/checkout", { amount: 60000, method: "carte CIB" });
   const transfer = await call("POST", "/api/credit", { amount: 70000, method: "virement bancaire" });
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   s = await state();
   assert.deepEqual(s.payments, { simulated: true });
   assert.equal(s.transactions.find((t: Tx) => t.id === pending.data.id).providerRef, null);
@@ -879,7 +879,7 @@ test("paiement en ligne Edahabia / CIB (simulé) : crédit ajouté au paiement, 
   assert.equal((await call("POST", `/api/payments/simulate/${pending.data.id}`, { paid: true })).status, 403);
   const manual = s.transactions.find((t: Tx) => t.ref === transfer.data.ref);
   assert.deepEqual(await call("POST", `/api/transactions/${manual.id}/review`, { approve: true, expectedAmount: 70000 }), { status: 200, data: { ok: true } });
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   s = await state();
   assert.deepEqual([s.transactions.find((t: Tx) => t.id === pending.data.id).status, s.transactions.find((t: Tx) => t.id === manual.id).status, s.me.credit], ["En cours", "Validé", credit + 120000 + 70000]);
 });
@@ -892,7 +892,7 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
   };
   const latin1 = (b: Uint8Array) => Array.from(b, (x) => String.fromCharCode(x)).join("");
   // Données d'exemple : la recharge Edahabia de Tassili a sa facture, le retrait versé de Yacine son reçu.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   let s = await state();
   const online = s.transactions.find((t: Tx) => t.type === "recharge" && t.status === "Validé" && t.amount === 300000);
   assert.match(online.document, /^FAC-\d{4}-\d{5}$/);
@@ -905,7 +905,7 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
   const pending = await call("POST", "/api/credit", { amount: 50000, method: "virement bancaire" });
   const pendingTx = (await state()).transactions.find((t: Tx) => t.ref === pending.data.ref);
   assert.deepEqual(await call("GET", `/api/transactions/${pendingTx.id}/document`), { status: 404, data: { error: "Aucun document pour cette transaction" } });
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   s = await state();
   const payout = s.transactions.find((t: Tx) => t.type === "retrait" && t.status === "Validé");
   assert.match(payout.document, /^REC-\d{4}-00001$/);
@@ -917,11 +917,11 @@ test("factures et reçus PDF, export CSV des transactions", async () => {
 
   // L'équipe : validation d'une recharge (facture) et d'un retrait (reçu), numéros suivants ; rien pour un refus. Son
   // historique des opérations arrive page par page (GET /api/admin/transactions) : son état n'a que celles en cours.
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   await call("POST", "/api/withdrawals", { amount: 2000 });
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   s = await state();
-  const yacineId = s.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz").id;
+  const yacineId = s.users.find((u: { email: string }) => u.email === "yacine@loop.demo").id;
   const wd = s.transactions.find((t: Tx & { userId: string }) => t.type === "retrait" && t.status === "En cours" && t.userId === yacineId);
   const history = async () => {
     const pages = [(await call("GET", "/api/admin/transactions?type=recharge")).data, (await call("GET", "/api/admin/transactions?type=retrait")).data];
@@ -963,7 +963,7 @@ test("messagerie par campagne : question du clipper, réponse de l'agence ou de 
   type Note = { text: string; link: string | null; unread: boolean };
   await offlineApi.reset();
   // Données d'exemple : réponse de Tassili Sport pas encore lue par Yacine (et sa notification).
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   let s = await state();
   const yacine = s.me.id, camp = (title: string) => s.campaigns.find((c: { title: string }) => c.title === title);
   const derby = camp("Derby Algérois"), kahwa = camp("Kahwa du matin"), maillot = camp("Nouveau maillot 2027"), festival = camp("Festival du court-métrage");
@@ -986,7 +986,7 @@ test("messagerie par campagne : question du clipper, réponse de l'agence ou de 
   const mine: Thread = s.threads[0];
   assert.deepEqual([mine.id, mine.awaiting, mine.messages.length, mine.messages[0].fromClipper], [`${festival.id}~${yacine}`, true, 2, true]);
 
-  await login("djurdjura@clipboost.dz");
+  await login("djurdjura@loop.demo");
   s = await state();
   const notes = s.notifications.filter((n: Note) => n.link === `#/agence/messages/${festival.id}~${yacine}`);
   assert.deepEqual(notes.map((n: Note) => n.text), [
@@ -998,11 +998,11 @@ test("messagerie par campagne : question du clipper, réponse de l'agence ou de 
   const author = s.users.find((u: { id: string }) => u.id === yacine);
   assert.deepEqual([author.name, author.handle, "email" in author], ["Yacine Benali", "@yacine.clips", false]);
   // Pas de premier message de l'agence : seulement une réponse à un clipper qui lui a écrit.
-  const amira = (await (async () => { await login("amira@clipboost.dz"); return (await state()).me.id; })());
-  await login("djurdjura@clipboost.dz");
+  const amira = (await (async () => { await login("amira@loop.demo"); return (await state()).me.id; })());
+  await login("djurdjura@loop.demo");
   assert.deepEqual(await call("POST", `/api/campaigns/${festival.id}/messages`, { body: "Rejoignez notre festival !", clipperId: amira }), { status: 400, data: { error: "Vous pouvez seulement répondre à un clipper qui vous a écrit" } });
   assert.deepEqual(await call("POST", `/api/campaigns/${festival.id}/messages`, { body: "Bonjour" }), { status: 400, data: { error: "Conversation introuvable" } });
-  // Accès : la conversation d'une autre agence, ou d'une campagne de ClipBoost, n'existe pas pour elle.
+  // Accès : la conversation d'une autre agence, ou d'une campagne de LOOP, n'existe pas pour elle.
   assert.deepEqual(await call("POST", `/api/campaigns/${derby.id}/messages`, { body: "Bonjour", clipperId: yacine }), { status: 404, data: { error: "Campagne introuvable" } });
   assert.deepEqual(await call("POST", "/api/messages/read", { campaignId: kahwa.id, clipperId: yacine }), { status: 404, data: { error: "Campagne introuvable" } });
   // Réponse : vaut lecture ; le clipper est prévenu.
@@ -1011,7 +1011,7 @@ test("messagerie par campagne : question du clipper, réponse de l'agence ou de 
   assert.deepEqual([s.threads[0].unread, s.threads[0].awaiting], [0, false]);
   assert.ok(s.notifications.every((n: Note) => n.link !== `#/agence/messages/${festival.id}~${yacine}` || !n.unread));
 
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   s = await state();
   assert.equal(s.notifications[0].text, "Réponse de Djurdjura Médias sur « Festival du court-métrage » : « Oui, les sous-titres dans les deux langues sont bienvenus. »");
   assert.equal(s.notifications[0].link, `#/clipper/messages/${festival.id}`);
@@ -1020,25 +1020,25 @@ test("messagerie par campagne : question du clipper, réponse de l'agence ou de 
   assert.equal((await call("POST", `/api/campaigns/${festival.id}/messages`, { body: "Parfait, merci !", clipperId: amira })).status, 201);
   assert.equal((await state()).threads[0].messages.length, 4);
 
-  // Campagne de ClipBoost : l'équipe répond (notification commune) ; l'admin n'écrit pas sur la campagne d'une agence.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  // Campagne de LOOP : l'équipe répond (notification commune) ; l'admin n'écrit pas sur la campagne d'une agence.
+  await login("admin@loop.demo", "AdminLoop2026");
   s = await state();
   assert.deepEqual(s.threads.map((t: Thread) => t.campaignId).sort(), [kahwa.id, camp("Les Sketchs du Bled").id].sort());
   const lina: Thread = s.threads.find((t: Thread) => t.awaiting);
   assert.equal(lina.unread, 1);
   assert.deepEqual(await call("POST", `/api/campaigns/${festival.id}/messages`, { body: "Bonjour", clipperId: yacine }), { status: 403, data: { error: "Cette campagne appartient à une agence : c'est elle qui répond à ses clippers" } });
   assert.equal((await call("POST", `/api/campaigns/${lina.campaignId}/messages`, { body: "Publiez-le en vidéo classique, c'est accepté.", clipperId: lina.clipperId })).status, 201);
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.equal((await state()).notifications[0].text, `L'équipe ${BRAND_NAME} a répondu sur « Les Sketchs du Bled » : « Publiez-le en vidéo classique, c'est accepté. »`);
 
   // Agence : aucune conversation sur une campagne qui ne lui appartient pas ; non connecté : 401.
-  await login("hoggar@clipboost.dz");
+  await login("hoggar@loop.demo");
   assert.deepEqual((await state()).threads, []);
   await call("POST", "/api/auth/logout", {});
   assert.equal((await call("POST", `/api/campaigns/${festival.id}/messages`, { body: "Bonjour" })).status, 401);
 
   // Anti-spam : 30 messages par 10 minutes.
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   for (let i = 0; i < 30; i++) assert.equal((await call("POST", `/api/campaigns/${kahwa.id}/messages`, { body: `Question ${i}` })).status, 201);
   assert.deepEqual(await call("POST", `/api/campaigns/${kahwa.id}/messages`, { body: "Encore une" }), { status: 429, data: { error: "Trop de messages envoyés, réessayez dans quelques minutes" } });
 });
@@ -1049,7 +1049,7 @@ test("classement hebdomadaire : semaine écoulée clôturée une seule fois, pri
   await offlineApi.reset();
   const lastWeek = weekKey(weekStart(Date.now()) - 1), n = weekNumber(lastWeek);
   // Données d'exemple : la semaine écoulée est déjà clôturée et payée ; la semaine en cours est classée en direct.
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   let s = await state();
   assert.equal(s.leaderboard.week, weekKey(Date.now()));
   assert.ok(s.leaderboard.top.length >= 3 && s.leaderboard.top.every((r: Row, i: number) => r.rank === i + 1 && r.views > 0 && (i === 0 || r.views <= s.leaderboard.top[i - 1].views)));
@@ -1058,12 +1058,12 @@ test("classement hebdomadaire : semaine écoulée clôturée une seule fois, pri
   assert.equal(s.leaderboard.last.week, lastWeek);
   assert.ok(s.leaderboard.last.winners.length >= 3);
   assert.equal(s.leaderboard.history, undefined, "historique réservé à l'équipe");
-  assert.ok(!JSON.stringify(s.leaderboard).includes("@clipboost.dz"), "aucune donnée privée des autres clippers");
-  assert.equal((await login("agence@clipboost.dz")).status, 200);
+  assert.ok(!JSON.stringify(s.leaderboard).includes("@loop.demo"), "aucune donnée privée des autres clippers");
+  assert.equal((await login("agence@loop.demo")).status, 200);
   assert.equal((await state()).leaderboard, undefined);
 
   // L'équipe change les primes (10 montants exactement) et suspend un clipper : la clôture suivante en tient compte.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.deepEqual(await call("PATCH", "/api/admin/settings", { weeklyPrizes: [1, 2, 3] }), { status: 400, data: { error: "Indiquez les 10 primes du classement" } });
   assert.equal((await call("PATCH", "/api/admin/settings", { weeklyPrizes: [100, -1, 0, 0, 0, 0, 0, 0, 0, 0] })).status, 400);
   const prizes = [12345, 0, 6000, 4000, 3000, 2500, 2000, 1500, 1000, 1000];
@@ -1124,7 +1124,7 @@ test("classement hebdomadaire : semaine écoulée clôturée une seule fois, pri
 
 test("classement : les vues d'une vidéo avant sa soumission ne comptent pas (vues au premier relevé)", async () => {
   await offlineApi.reset();
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const mine = async () => (await state()).leaderboard.me.views as number;
   const before = await mine();
   const derby = (await state()).campaigns.find((c: { title: string }) => c.title === "Derby Algérois");
@@ -1134,26 +1134,26 @@ test("classement : les vues d'une vidéo avant sa soumission ne comptent pas (vu
   const firstViews = () => JSON.parse(storage.get(STORAGE_KEY)!).publications.find((x: { id: string }) => x.id === id).firstViews;
   assert.equal(firstViews(), null);
   // Premier relevé : la vidéo avait déjà 1 000 000 de vues à sa soumission. Le clip est validé (risque examiné).
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("POST", `/api/clips/${id}/views`, { views: 1_000_000 })).status, 200);
   assert.equal((await call("POST", `/api/clips/${id}/review`, { approve: true, confirmRisk: true })).status, 200);
   assert.equal(firstViews(), 1_000_000);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal(await mine(), before, "aucune des vues d'avant la soumission ne compte");
   // Relevé suivant : seules les 400 vues gagnées depuis comptent ; la référence ne change pas.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("POST", `/api/clips/${id}/views`, { views: 1_000_400 })).status, 200);
   assert.equal(firstViews(), 1_000_000);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal(await mine(), before + 400);
 });
 
 test("retrait : refusé quand ses frais atteignent le montant (retrait minimum baissé) ; un ancien retrait dans ce cas est seulement rejeté", async () => {
   type Tx = { id: string; status: string };
   await offlineApi.reset();
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("PATCH", "/api/admin/settings", { minWithdraw: 50, instantFeePercent: 2, instantMinFee: 100 })).status, 200);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const before = (await state()).me.available as number;
   // 50 DA ou 100 DA en instantané : 100 DA de frais, rien ne serait versé ; 101 DA en instantané et 50 DA en standard : acceptés.
   for (const amount of [50, 100]) {
@@ -1168,10 +1168,10 @@ test("retrait : refusé quand ses frais atteignent le montant (retrait minimum b
   const db = await load();
   const old = insertTransaction(db, { id: newId(), ref: newRef(), userId: s.me.id, type: "retrait", label: "Retrait instantané vers BaridiMob", amount: -80, fee: 100, status: "En cours", method: "BaridiMob" });
   save(db);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.deepEqual(await call("POST", `/api/transactions/${old.id}/review`, { approve: true, expectedAmount: 80, confirmRisk: true }), { status: 400, data: { error: WITHDRAWAL_FEE_TOO_HIGH } });
   assert.equal((await call("POST", `/api/transactions/${old.id}/review`, { approve: false, reason: "Frais supérieurs au montant" })).status, 200);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   s = await state();
   assert.deepEqual([s.me.available, (s.transactions as Tx[]).find((t) => t.id === old.id)!.status], [before - 151, "Refusé"]);
 });
@@ -1180,7 +1180,7 @@ test("retrait : versé sur le compte de sa demande, même si le clipper change d
   type Tx = { id: string; userId: string; type: string; status: string; payoutAccount: string | null };
   await offlineApi.reset();
   // Retrait d'Amira en attente (données d'exemple) : compte de son profil enregistré avec la demande.
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   let s = await state();
   const wd = (s.transactions as Tx[]).find((t) => t.type === "retrait" && t.status === "En cours")!;
   assert.equal(wd.payoutAccount, "00799999001234567890");
@@ -1188,7 +1188,7 @@ test("retrait : versé sur le compte de sa demande, même si le clipper change d
   assert.equal((await call("PATCH", "/api/me", { payoutMethod: "CCP", payoutAccount: "0029999999 clé 11" })).status, 200);
   s = await state();
   assert.deepEqual([s.me.payoutAccount, (s.transactions as Tx[]).find((t) => t.id === wd.id)!.payoutAccount], ["0029999999 clé 11", "00799999001234567890"]);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   let adm = await state();
   assert.equal((adm.transactions as Tx[]).find((t) => t.id === wd.id)!.payoutAccount, "00799999001234567890");
   assert.ok(adm.activity.some((a: { text: string }) => a.text === "Amira Khelifi a changé de compte de retrait : ses retraits en cours restent versés sur le compte de leur demande."));
@@ -1200,7 +1200,7 @@ test("retrait : versé sur le compte de sa demande, même si le clipper change d
   assert.equal((await call("PATCH", "/api/admin/settings", { holdDays: 0 })).status, 200);
   const amiraClip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === wd.userId && p.status === "En attente");
   assert.equal((await call("POST", `/api/clips/${amiraClip.id}/review`, { approve: true })).status, 200);
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   const before = new Set((await state()).transactions.map((t: Tx) => t.id));
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
   const next = ((await state()).transactions as Tx[]).find((t) => !before.has(t.id))!;
@@ -1233,11 +1233,11 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
   };
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   let adm = await state();
-  const yacine = (adm.users as User[]).find((u) => u.email === "yacine@clipboost.dz")!;
+  const yacine = (adm.users as User[]).find((u) => u.email === "yacine@loop.demo")!;
   assert.equal(yacine.referralCode, "YACINE26");
-  assert.deepEqual((adm.users as User[]).filter((u) => u.referredBy === yacine.id).map((u) => u.email).sort(), ["amira@clipboost.dz", "karim@clipboost.dz", "lina@clipboost.dz"]);
+  assert.deepEqual((adm.users as User[]).filter((u) => u.referredBy === yacine.id).map((u) => u.email).sort(), ["amira@loop.demo", "karim@loop.demo", "lina@loop.demo"]);
   const sami = await signup("sami@test.dz", "yacine26");
   assert.equal(sami.referredBy, yacine.id);
   assert.match(sami.referralCode!, /^[A-Z2-9]{8}$/);
@@ -1254,18 +1254,18 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.equal((await state()).me.referredBy, yacine.id);
 
   // Prime du réglage (modifiée par l'équipe) au premier retrait validé d'Amira, en attente dans les données d'exemple.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.deepEqual(await call("PATCH", "/api/admin/settings", { referralBonus: -5 }), { status: 400, data: { error: "Prime de parrainage invalide" } });
   assert.equal((await call("PATCH", "/api/admin/settings", { referralBonus: 1500, holdDays: 0 })).status, 200);
   adm = await state();
   assert.equal(adm.settings.referralBonus, 1500);
-  const amira = (adm.users as User[]).find((u) => u.email === "amira@clipboost.dz")!;
+  const amira = (adm.users as User[]).find((u) => u.email === "amira@loop.demo")!;
   const amiraWd = (adm.transactions as Tx[]).find((t) => t.userId === amira.id && t.type === "retrait" && t.status === "En cours")!;
   assert.equal((await call("POST", `/api/transactions/${amiraWd.id}/review`, { approve: true, expectedAmount: -amiraWd.amount })).status, 200);
   adm = await state();
   assert.ok(adm.activity.some((a: { text: string }) => a.text === "Prime de parrainage de 1 500 DA versée à Yacine Benali (premier retrait de Amira Khelifi)."));
   const bonuses = async () => {
-    await login("yacine@clipboost.dz");
+    await login("yacine@loop.demo");
     const st = await state();
     return { st, list: (st.transactions as Tx[]).filter((t) => t.type === "gain" && t.label.startsWith("Parrainage · premier retrait de ")) };
   };
@@ -1282,12 +1282,12 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   for (const r of st.referral.referees) assert.deepEqual(Object.keys(r).sort(), ["bonus", "firstWithdrawal", "joined", "name"]);
 
   // Deuxième retrait d'Amira validé (après la validation de son clip en attente) : aucune nouvelle prime.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const amiraClip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === amira.id && p.status === "En attente");
   assert.equal((await call("POST", `/api/clips/${amiraClip.id}/review`, { approve: true })).status, 200);
-  await login("amira@clipboost.dz");
+  await login("amira@loop.demo");
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const second = ((await state()).transactions as Tx[]).find((t) => t.userId === amira.id && t.status === "En cours")!;
   assert.equal((await call("POST", `/api/transactions/${second.id}/review`, { approve: true, expectedAmount: 2000 })).status, 200);
   ({ st, list } = await bonuses());
@@ -1295,11 +1295,11 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.equal(st.referral.stats.bonus, 2500);
 
   // Même compte de retrait que le parrain (écrit autrement) : premier retrait de Lina validé, aucune prime, noté au journal.
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.equal((await call("PATCH", "/api/me", { payoutMethod: "CCP", payoutAccount: "0021234567 CLÉ 89" })).status, 200);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   adm = await state();
-  const lina = (adm.users as User[]).find((u) => u.email === "lina@clipboost.dz")!;
+  const lina = (adm.users as User[]).find((u) => u.email === "lina@loop.demo")!;
   const clip = (await adminClips()).find((p: { userId: string; status: string }) => p.userId === lina.id && p.status === "En attente");
   // Clip à risque élevé (pic de vues, très peu de likes) : validation refusée sans la confirmation de l'équipe (409), puis
   // acceptée avec elle, le risque accepté inscrit au journal.
@@ -1308,9 +1308,9 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.deepEqual(await call("POST", `/api/clips/${clip.id}/review`, { approve: true, confirmRisk: false }), { status: 409, data: { error: RISK_UNCONFIRMED } });
   assert.equal((await call("POST", `/api/clips/${clip.id}/review`, { approve: true, confirmRisk: true })).status, 200);
   assert.ok((await state()).activity.some((a: { text: string }) => a.text === riskAcceptedText(clip.title, clip.riskScore, adm.me.name)));
-  await login("lina@clipboost.dz");
+  await login("lina@loop.demo");
   assert.equal((await call("POST", "/api/withdrawals", { amount: 2000 })).status, 201);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const linaWd = ((await state()).transactions as Tx[]).find((t) => t.userId === lina.id && t.status === "En cours")!;
   // Son clip validé est à risque élevé : le retrait n'est payé qu'avec la confirmation de l'équipe, inscrite au journal.
   assert.deepEqual(await call("POST", `/api/transactions/${linaWd.id}/review`, { approve: true, expectedAmount: 2000 }), { status: 409, data: { error: WITHDRAWAL_RISK_UNCONFIRMED } });
@@ -1321,7 +1321,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   assert.ok(!list.some((t) => t.label.endsWith("Lina Mansouri")));
   assert.deepEqual(st.referral.stats, { referees: 5, firstWithdrawals: 3, bonus: 2500 });
   // Un autre rôle ne reçoit pas de parrainage dans son état.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await state()).referral, undefined);
 });
 
@@ -1339,10 +1339,10 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   };
   // Auto-parrainage : le code de Yacine sur un second compte de sa boîte mail (sous-adresse, majuscules) est ignoré, à
   // l'inscription par email comme avec la connexion Google simulée ; le compte est créé normalement.
-  const bis = await signup("Yacine Bis", "Yacine+Bis@ClipBoost.dz", "YACINE26");
-  assert.deepEqual([bis.email, bis.referredBy], ["yacine+bis@clipboost.dz", null]);
+  const bis = await signup("Yacine Bis", "Yacine+Bis@LOOP.demo", "YACINE26");
+  assert.deepEqual([bis.email, bis.referredBy], ["yacine+bis@loop.demo", null]);
   await call("POST", "/api/auth/logout");
-  assert.equal((await call("POST", "/api/auth/oauth/demo", { provider: "google", name: "Yacine Ter", email: "yacine+google@clipboost.dz", role: "clipper", mode: "signup", ref: "YACINE26" })).status, 200);
+  assert.equal((await call("POST", "/api/auth/oauth/demo", { provider: "google", name: "Yacine Ter", email: "yacine+google@loop.demo", role: "clipper", mode: "signup", ref: "YACINE26" })).status, 200);
   assert.equal((await state()).me.referredBy, null);
   const sami = await signup("Sami Ouali", "sami@test.dz", "YACINE26"), rania = await signup("Rania Saadi", "rania@test.dz", "YACINE26");
   const yacineId = sami.referredBy!;
@@ -1366,7 +1366,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   }
 
   // L'équipe suspend Sami, puis paie les trois retraits (alertes de risque acceptées) : aucune prime, la raison au journal.
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("PATCH", `/api/admin/users/${sami.id}`, { status: "Suspendu", reason: "Fraude aux vues" })).status, 200);
   for (const u of [sami, rania, bis]) {
     const wd = ((await state()).transactions as Tx[]).find((t) => t.userId === u.id && t.type === "retrait" && t.status === "En cours")!;
@@ -1380,7 +1380,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   ]) assert.ok(texts.includes(text), text);
   assert.ok(!texts.some((t) => t.startsWith("Prime de parrainage de ") && /Sami|Rania|Bis/.test(t)));
   // Yacine : trois filleuls de plus, trois premiers retraits de plus, aucune prime de plus (1 000 DA : celle de Karim).
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const st = await state();
   assert.deepEqual(st.referral.stats, { referees: 6, firstWithdrawals: 4, bonus: 1000 });
   assert.deepEqual((st.transactions as Tx[]).filter((t) => t.label.startsWith("Parrainage · premier retrait de ")).map((t) => t.label), ["Parrainage · premier retrait de Karim Belkacem"]);
@@ -1390,7 +1390,7 @@ test("académie : leçons publiées pour les clippers, création, modification, 
   type Lesson = { id: string; category: string; title: { fr: string; en?: string; ar?: string }; summary: { fr: string }; body?: { fr: string; en?: string }; html: { fr: string; en?: string; ar?: string }; position: number; published: boolean; videoUrl: string | null };
   const lessons = async () => (await state()).lessons as Lesson[];
   // Clipper : les cinq leçons de départ publiées, traduites, dans l'ordre ; le brouillon d'exemple est caché.
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   let seen = await lessons();
   assert.deepEqual(seen.map((l) => l.id), ["capcut-10-minutes", "accroche-3-secondes", "formats-qui-marchent", "sous-titres-texte", "regles-campagne"]);
   assert.ok(seen.every((l) => l.published && l.title.en && l.title.ar && l.html.en && l.html.ar && l.body === undefined));
@@ -1398,12 +1398,12 @@ test("académie : leçons publiées pour les clippers, création, modification, 
   const draft = { category: "Formats", emoji: "🎯", minutes: 2, videoUrl: "", title: { fr: "Brouillon secret", en: "" }, summary: { fr: "Résumé" }, body: { fr: "Texte" }, published: false };
   assert.equal((await call("POST", "/api/lessons", draft)).status, 403);
   // Agence : pas d'Académie, pas d'écriture.
-  assert.equal((await login("agence@clipboost.dz")).status, 200);
+  assert.equal((await login("agence@loop.demo")).status, 200);
   assert.deepEqual((await state()).lessons, undefined);
   assert.equal((await call("PUT", "/api/lessons/capcut-10-minutes", draft)).status, 403);
 
   // Admin : toutes les leçons, brouillon d'exemple compris (en dernier, français seul : l'interface affiche le français).
-  assert.equal((await login("admin@clipboost.dz", "AdminClip2026")).status, 200);
+  assert.equal((await login("admin@loop.demo", "AdminLoop2026")).status, 200);
   let all = await lessons();
   assert.equal(all.length, 6);
   const demo = all[5];
@@ -1426,14 +1426,14 @@ test("académie : leçons publiées pour les clippers, création, modification, 
   assert.equal(mine.html.en, "<p>Hello &lt;i&gt;there&lt;/i&gt;</p>");
   assert.equal(mine.html.ar, undefined);
   assert.ok(!/<(script|b|img|i)[\s>]/.test(mine.html.fr + mine.html.en));
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   assert.ok(!(await lessons()).some((l) => l.id === id || l.title.fr === "Brouillon secret"));
 
   // Modification et publication : visible des clippers, avec le français pour la langue non traduite.
-  assert.equal((await login("admin@clipboost.dz", "AdminClip2026")).status, 200);
+  assert.equal((await login("admin@loop.demo", "AdminLoop2026")).status, 200);
   assert.equal((await call("PUT", `/api/lessons/${id}`, { ...draft, title: { fr: "Leçon publiée", ar: "درس منشور" }, body: { fr: "Bonjour" }, videoUrl: "https://www.youtube.com/watch?v=abc", published: true })).status, 200);
   assert.equal((await call("PUT", "/api/lessons/inconnue", draft)).data.error, "Leçon introuvable");
-  assert.equal((await login("yacine@clipboost.dz")).status, 200);
+  assert.equal((await login("yacine@loop.demo")).status, 200);
   seen = await lessons();
   mine = seen.find((l) => l.id === id)!;
   assert.deepEqual([mine.title, mine.html, mine.videoUrl], [{ fr: "Leçon publiée", ar: "درس منشور" }, { fr: "<p>Bonjour</p>" }, "https://www.youtube.com/watch?v=abc"]);
@@ -1442,7 +1442,7 @@ test("académie : leçons publiées pour les clippers, création, modification, 
   assert.equal(lessonText({ fr: "Titre", en: "  " }, "en"), "Titre");
 
   // Ordre : monter deux fois, descendre une fois ; aux extrémités, rien ne change.
-  assert.equal((await login("admin@clipboost.dz", "AdminClip2026")).status, 200);
+  assert.equal((await login("admin@loop.demo", "AdminLoop2026")).status, 200);
   const order = async () => (await lessons()).map((l) => l.id);
   const move = (lessonId: string, direction: string) => call("POST", `/api/lessons/${lessonId}/move`, { direction });
   await move(id, "up");
@@ -1482,7 +1482,7 @@ test("plafond par clip : partagé par les liens d'un même envoi, toutes platefo
   const store = await load();
   store.campaigns.find((c) => c.title === "Derby Algérois")!.maxPayout = 8000;
   await save(store);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const goal = async () => {
     const pubs = ((await adminClips()) as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
     return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
@@ -1494,7 +1494,7 @@ test("plafond par clip : partagé par les liens d'un même envoi, toutes platefo
   assert.equal((await call("POST", `/api/clips/${before.tiktok.id}/views`, { views: 60_000 })).status, 200);
   const after = await goal();
   assert.deepEqual([after.tiktok.paid, after.instagram.paid, after.instagram.status], [7230, 770, "Validée"]);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const gains = ((await state()).transactions as { type: string; label: string; amount: number }[]).filter((t) => t.type === "gain" && t.label.startsWith("Derby Algérois"));
   assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 7230]);
 });
@@ -1504,7 +1504,7 @@ test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le
   type Camp = { id: string; capScope: string };
   type Pub = { id: string; title: string; platform: string; paid: number; status: string };
   // Choix enregistré avec la campagne, modifiable tant qu'elle n'est pas financée ; sans choix, par clip.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   const input = { title: "Tournoi des plages", category: "Sport", rate: 100, budget: 60_000, minPayout: 200, maxPayout: 20_000, platforms: ["TikTok", "Instagram"], rules: [] };
   const scope = async (id: string) => ((await state()).campaigns as Camp[]).find((c) => c.id === id)!.capScope;
   const created = await call("POST", "/api/campaigns", { ...input, capScope: "platform" });
@@ -1522,7 +1522,7 @@ test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le
   const store = await load();
   Object.assign(store.campaigns.find((c) => c.title === "Derby Algérois")!, { maxPayout: 8000, capScope: "platform" });
   await save(store);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const goal = async () => {
     const pubs = ((await adminClips()) as Pub[]).filter((p) => p.title === "But de la 89e en slow-motion");
     return { tiktok: pubs.find((p) => p.platform === "TikTok")!, instagram: pubs.find((p) => p.platform === "Instagram")! };
@@ -1533,7 +1533,7 @@ test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le
   assert.equal((await call("POST", `/api/clips/${before.tiktok.id}/views`, { views: 60_000 })).status, 200);
   const after = await goal();
   assert.deepEqual([after.tiktok.paid, after.instagram.paid, after.instagram.status], [8000, 1875, "Validée"]);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   const gains = ((await state()).transactions as { type: string; label: string; amount: number }[]).filter((t) => t.type === "gain" && t.label.startsWith("Derby Algérois"));
   assert.deepEqual(gains.map((t) => t.amount).sort((a, b) => a - b), [770, 1875, 7230]);
 });
@@ -1541,7 +1541,7 @@ test("plafond par plateforme, au choix de l'agence : chaque lien d'un envoi a le
 test("ajouts de budget : commission calculée sur le budget total ; fin de campagne : rien de plus que ce qui a été prélevé", async () => {
   await offlineApi.reset();
   type Camp = { id: string; budget: number; reserved: number };
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   const start: number = (await state()).me.credit;
   // Campagne de 50 003 DA approuvée : 57 503 DA prélevés (budget + 7 500 DA de commission à 15 %).
   const { data: { id } } = await call("POST", "/api/campaigns", { title: "Tournoi des quartiers", category: "Sport", rate: 100, budget: 50_003, minPayout: 200, maxPayout: 20_000, platforms: ["TikTok"], rules: [] });
@@ -1549,24 +1549,24 @@ test("ajouts de budget : commission calculée sur le budget total ; fin de campa
     const s = await state();
     return { credit: s.me.credit as number, campaign: (s.campaigns as Camp[]).find((c) => c.id === id)! };
   };
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("PATCH", `/api/campaigns/${id}`, { status: "Active", expectedCost: 57_503 })).status, 200);
   // 100 ajouts de 3 DA : 45 DA de commission en tout, comme un ajout de 300 DA (arrondie ajout par ajout, elle tombait à 0).
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   for (let i = 0; i < 100; i++) assert.equal((await call("POST", `/api/campaigns/${id}/budget`, { amount: 3 })).status, 200);
   let now = await mine();
   assert.deepEqual([now.campaign.budget, now.campaign.reserved, start - now.credit], [50_303, 57_848, 57_848]);
   // Fin sans rien consommer : tout ce qui a été prélevé revient, rien de plus (avant : 45 DA de trop, « réservé » à −45).
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("PATCH", `/api/campaigns/${id}`, { status: "Terminée" })).status, 200);
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   now = await mine();
   assert.deepEqual([now.credit, now.campaign.reserved], [start, 0]);
 });
 
 test("comptabilité de l'admin : coûts payés par la plateforme (primes, parrainages, campagnes de l'équipe) et catégorie des gains dans l'export", async () => {
   await offlineApi.reset();
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   type Camp = { title: string; ownerId: string | null; spent: number; commissionRate: number };
   const s = await state(), acc = s.accounting, camps = s.campaigns as Camp[];
   // Gains de l'export CSV : total et nombre par catégorie (dernière colonne).
@@ -1591,7 +1591,7 @@ test("comptabilité de l'admin : coûts payés par la plateforme (primes, parrai
   assert.equal(acc.commissions, agencies.reduce((n, c) => n + Math.round((c.spent * c.commissionRate) / 100), 0));
   assert.deepEqual([acc.costs, acc.balance], [acc.prizes.amount + acc.referrals.amount + acc.internal.amount, acc.commissions - acc.costs]);
   // Réservée à l'admin.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await state()).accounting, undefined);
 });
 
@@ -1602,10 +1602,10 @@ test("tableau de bord financier : registre des données d'exemple concordant, op
   const report = async (query = ""): Promise<Report> => (await call("GET", `/api/admin/finance${query}`)).data;
   const serious = (r: Report) => r.anomalies.filter((a) => a.severity !== "info").map((a) => a.code);
   // Réservé à l'équipe.
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   assert.equal((await call("GET", "/api/admin/finance")).status, 403);
   assert.equal((await call("POST", "/api/admin/finance/entries", { kind: "frais_prestataire", amount: 10, note: "Relevé" })).status, 403);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   // Données d'exemple reprises au registre à leur création : soldes, réserves et statistiques concordent.
   const start = await report();
   assert.deepEqual(serious(start), []);
@@ -1655,10 +1655,10 @@ test("clips de l'équipe page par page : compteurs de l'état, clips des recours
   await offlineApi.reset();
   // Réservés à l'équipe.
   assert.equal((await call("GET", "/api/admin/clips")).status, 401);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("GET", "/api/admin/clips")).status, 403);
   assert.ok(!("clipCounts" in (await state())));
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const s = await state(), all: Clip[] = await adminClips();
 
   // Compteurs de l'état : ceux de tous les clips (en attente sous le seuil de paiement de leur campagne compris), et ceux
@@ -1695,7 +1695,7 @@ test("clips de l'équipe page par page : compteurs de l'état, clips des recours
   const risky = await get("sort=risk&page=7");
   assert.deepEqual([ids(risky.items), risky.total, risky.page], [ids(all), all.length, 0]);
   assert.ok(risky.items.every((p, i) => i === 0 || risky.items[i - 1].riskScore >= p.riskScore));
-  const yacine = s.users.find((u: { email: string }) => u.email === "yacine@clipboost.dz").id;
+  const yacine = s.users.find((u: { email: string }) => u.email === "yacine@loop.demo").id;
   const his = all.filter((p) => p.userId === yacine), byUser = await get(`user=${yacine}&status=Validée`);
   assert.deepEqual([ids(byUser.items), byUser.counts], [ids(his.filter((p) => p.status === "Validée")), { pending: n(his, "En attente"), validated: n(his, "Validée"), refused: n(his, "Refusée"), total: his.length, views: views(his) }]);
   const c = all[0].campaign, inCamp = await get(`campaign=${c}&sort=risk`);
@@ -1720,12 +1720,12 @@ test("clips reçus par une agence page par page : compteurs de ses campagnes dan
   await offlineApi.reset();
   // Réservés à une agence.
   assert.equal((await call("GET", "/api/agency/clips")).status, 401);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("GET", "/api/agency/clips")).status, 403);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.equal((await call("GET", "/api/agency/clips")).status, 403);
   const all: Clip[] = await adminClips();
-  await login("agence@clipboost.dz");
+  await login("agence@loop.demo");
   const s = await state();
   const mine = new Set((s.campaigns as Camp[]).map((c) => c.id)), received = all.filter((p) => mine.has(p.campaign)), others = all.filter((p) => !mine.has(p.campaign));
   assert.ok(received.length > 0 && others.length > 0);
@@ -1767,7 +1767,7 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   await offlineApi.reset();
   // Réservés à l'équipe.
   assert.equal((await call("GET", "/api/admin/users")).status, 401);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("GET", "/api/admin/users")).status, 403);
   assert.ok(!("userCounts" in (await state())));
   // 55 clippers inscrits sans activité (le plus récent en dernier) : 5 au Maroc, le dernier suspendu.
@@ -1776,7 +1776,7 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
     insertUser(db, { id: newId(), role: "clipper", email: `lot${i}@test.dz`, passwordHash: "x", name: `Lot pagination ${i}`, country: i < 5 ? "Maroc" : "Algérie", status: i === 54 ? "Suspendu" : "Actif", createdAt: Date.now() - (55 - i) * 60_000 });
   }
   save(db);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const s = await state(), all = (await load()).users;
   const n = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
 
@@ -1809,19 +1809,19 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   assert.deepEqual([lot.total, lot.page, lot.pageSize, lot.items.length, lot.items[0].name], [55, 0, 50, 50, "Lot pagination 54"]);
   assert.deepEqual([last.page, last.items.map((u) => u.name)], [1, [4, 3, 2, 1, 0].map((i) => `Lot pagination ${i}`)]);
   // Recherche dans l'email (majuscules ignorées), rôle et statut ; pays dans la langue de l'interface (countries).
-  const yacine = all.find((u) => u.email === "yacine@clipboost.dz")!;
-  assert.deepEqual(ids((await get("q=YACINE%40CLIPBOOST")).items), [yacine.id]);
+  const yacine = all.find((u) => u.email === "yacine@loop.demo")!;
+  assert.deepEqual(ids((await get("q=YACINE%40LOOP.DEMO")).items), [yacine.id]);
   assert.equal((await get("role=agence")).total, s.userCounts.agencies);
   assert.deepEqual((await get("role=clipper&status=Suspendu")).items.map((u) => u.name), ["Lot pagination 54"]);
   assert.equal((await get("q=morocco")).total, 0);
   assert.equal((await get("q=morocco&countries=Maroc")).total, 5);
   // Par identifiant (inconnus ignorés) : un filleul de Yacine, Yacine dans related ; Yacine compte ses filleuls ; profil
   // complet, comptes sociaux et filleuls pour un clipper seulement.
-  const amira = all.find((u) => u.email === "amira@clipboost.dz")!, agency = all.find((u) => u.role === "agence")!;
+  const amira = all.find((u) => u.email === "amira@loop.demo")!, agency = all.find((u) => u.role === "agence")!;
   const one = await get(`ids=${amira.id},inconnu`);
   assert.deepEqual([ids(one.items), ids(one.related), one.total], [[amira.id], [yacine.id], 1]);
   const both = new Map((await get(`ids=${yacine.id},${agency.id}`)).items.map((u) => [u.id, u]));
-  assert.deepEqual([both.get(yacine.id)!.referrals, both.get(yacine.id)!.email], [n((u) => u.referredBy === yacine.id), "yacine@clipboost.dz"]);
+  assert.deepEqual([both.get(yacine.id)!.referrals, both.get(yacine.id)!.email], [n((u) => u.referredBy === yacine.id), "yacine@loop.demo"]);
   assert.ok(Array.isArray(both.get(yacine.id)!.socialAccounts));
   assert.ok(!("referrals" in both.get(agency.id)!) && !("socialAccounts" in both.get(agency.id)!));
   // Pages de clips : leurs auteurs, profil complet.
@@ -1841,16 +1841,16 @@ test("opérations de l'équipe page par page : état réduit à celles en cours,
   await offlineApi.reset();
   // Réservées à l'équipe.
   assert.equal((await call("GET", "/api/admin/transactions")).status, 401);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("GET", "/api/admin/transactions")).status, 403);
   // 60 recharges validées d'une agence, plus anciennes que celles des données d'exemple.
   const db = await load();
-  const agency = db.users.find((u) => u.email === "agence@clipboost.dz")!;
+  const agency = db.users.find((u) => u.email === "agence@loop.demo")!;
   for (let i = 0; i < 60; i++) {
     insertTransaction(db, { id: newId(), ref: `T-LOT${String(i).padStart(3, "0")}`, userId: agency.id, type: "recharge", label: "Recharge par virement", amount: 10_000, status: "Validé", method: "virement bancaire", createdAt: Date.now() - 400 * 86_400_000 + i * 60_000 });
   }
   save(db);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   const s = await state(), store = await load();
   // État de l'équipe : toutes les opérations en cours, et elles seules ; un retrait en cours dit s'il est le premier du
   // clipper (aucun retrait validé).
@@ -1882,7 +1882,7 @@ test("opérations de l'équipe page par page : état réduit à celles en cours,
   assert.deepEqual([at.type, at.at, at.page, at.items.at(-1)!.id], ["recharge", oldest, 1, oldest]);
   assert.deepEqual([(await get(`type=retrait&at=${oldest}`)).at, (await get("at=inconnue")).at], [null, null]);
   // Par compte et type ; par identifiant (gains ignorés).
-  const yacine = store.users.find((u) => u.email === "yacine@clipboost.dz")!;
+  const yacine = store.users.find((u) => u.email === "yacine@loop.demo")!;
   const mine = await get(`type=retrait&user=${yacine.id}`);
   assert.deepEqual(mine.items.map((t) => t.id).sort(), store.transactions.filter((t) => t.type === "retrait" && t.userId === yacine.id).map((t) => t.id).sort());
   const gain = store.transactions.find((t) => t.type === "gain")!;
@@ -1896,9 +1896,9 @@ test("opérations de l'équipe page par page : état réduit à celles en cours,
 test("journal d'audit : tenu par le serveur seulement ; la version autonome valide les filtres et répond un journal vide, à l'équipe seulement", async () => {
   await call("POST", "/api/auth/logout");
   assert.equal((await call("GET", "/api/admin/audit")).status, 401);
-  await login("yacine@clipboost.dz");
+  await login("yacine@loop.demo");
   assert.equal((await call("GET", "/api/admin/audit")).status, 403);
-  await login("admin@clipboost.dz", "AdminClip2026");
+  await login("admin@loop.demo", "AdminLoop2026");
   assert.deepEqual(await call("GET", "/api/admin/audit?group=argent&page=2"), { status: 200, data: { items: [], total: 0, page: 0, pageSize: 50, offline: true } });
   assert.deepEqual(await call("GET", "/api/admin/audit?group=inconnu"), { status: 400, data: { error: "Famille d'opérations invalide" } });
   assert.deepEqual(await call("GET", "/api/admin/audit?page=-1"), { status: 400, data: { error: "Page invalide" } });

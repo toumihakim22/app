@@ -14,7 +14,7 @@ import { verifySocialAccount } from "../lib/server/services/social";
 import { manualViewsPlatforms, simulatedPlatforms, trackViews, unavailablePlatforms, unconfiguredPlatforms } from "../lib/server/services/tracking";
 import { addCampaign, addPublication, addSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-simulation-"));
+after(tempPglite("loop-simulation-"));
 for (const k of [...Object.values(PLATFORM_ENV).flat(), "CHARGILY_SECRET_KEY", "DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

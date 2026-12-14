@@ -17,7 +17,7 @@ import { POST as webhook } from "../app/api/payments/chargily/webhook/route";
 import { BRAND_NAME } from "../lib/brand";
 
 const KEY = "test_sk_clipboost_unit_0123456789";
-const dir = mkdtempSync(join(tmpdir(), "clipboost-chargily-"));
+const dir = mkdtempSync(join(tmpdir(), "loop-chargily-"));
 process.env.PGLITE_DIR = dir;
 process.env.CHARGILY_SECRET_KEY = KEY;
 

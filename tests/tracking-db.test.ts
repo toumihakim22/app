@@ -10,7 +10,7 @@ import { PLATFORM_ENV } from "../lib/server/platforms";
 import { trackViews } from "../lib/server/services/tracking";
 import { addCampaign, addPublication, addSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-tracking-"));
+after(tempPglite("loop-tracking-"));
 for (const k of [...Object.values(PLATFORM_ENV).flat(), "DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

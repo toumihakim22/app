@@ -35,6 +35,6 @@ test("requête SQL en échec : cause PostgreSQL en tête, valeurs jamais gardée
 });
 
 test("adresses des alertes : séparées par des virgules, espaces et vides ignorés", () => {
-  assert.deepEqual(alertRecipients(" a@clipboost.dz, b@exemple.dz ,,"), ["a@clipboost.dz", "b@exemple.dz"]);
+  assert.deepEqual(alertRecipients(" a@loop.demo, b@exemple.dz ,,"), ["a@loop.demo", "b@exemple.dz"]);
   assert.deepEqual(alertRecipients(""), []);
 });

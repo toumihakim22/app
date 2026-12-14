@@ -15,9 +15,9 @@ import { join, relative } from "node:path";
 import { productionConfigErrors } from "../lib/server/config";
 
 /** Projet Vercel du staging (créé au premier déploiement s'il n'existe pas). */
-export const STAGING_PROJECT = "clipboost-staging";
+export const STAGING_PROJECT = "loop-staging";
 /** Adresse publique du staging si STAGING_DOMAIN n'est pas donnée. */
-export const DEFAULT_STAGING_DOMAIN = "clipboost-staging.vercel.app";
+export const DEFAULT_STAGING_DOMAIN = "loop-staging.vercel.app";
 /** Région des fonctions : Francfort, comme la base Neon conseillée (compte rendu de la phase 0). */
 export const STAGING_REGION = "fra1";
 /** Longueur minimale du mot de passe de la base : la base du staging est joignable depuis Internet. */
@@ -140,7 +140,7 @@ export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier"):
     problems.push("CHARGILY_SECRET_KEY n'est pas une clé de test (« test_sk_… ») : le staging refuse toute clé réelle, aucun argent réel n'y circule.");
   }
   if (env.STAGING_DOMAIN && !HOSTNAME.test(env.STAGING_DOMAIN.toLowerCase())) {
-    problems.push("STAGING_DOMAIN invalide : un nom de domaine seul, sans https:// ni /, par exemple clipboost-staging.vercel.app.");
+    problems.push("STAGING_DOMAIN invalide : un nom de domaine seul, sans https:// ni /, par exemple loop-staging.vercel.app.");
   }
   if (mode === "verifier") return problems;
 
@@ -308,7 +308,7 @@ export function assetPaths(html: string): string[] {
 export async function verifyStaging(base: string, needles: Needle[], fetchImpl: FetchLike = fetch, retry = { tries: 10, delayMs: 6000 }): Promise<Check[]> {
   const checks: Check[] = [];
   const origin = new URL(base).origin;
-  const get = (path: string) => fetchImpl(`${origin}${path}`, { redirect: "manual", headers: { "user-agent": "clipboost-staging-check" } });
+  const get = (path: string) => fetchImpl(`${origin}${path}`, { redirect: "manual", headers: { "user-agent": "loop-staging-check" } });
 
   let home: Response | null = null;
   for (let attempt = 1; attempt <= retry.tries; attempt++) {

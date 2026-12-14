@@ -16,7 +16,7 @@ import { referralFields } from "../lib/server/services/referrals";
 import { reviewTransaction } from "../lib/server/services/wallet";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-referrals-"));
+after(tempPglite("loop-referrals-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 
@@ -26,16 +26,16 @@ const logged = async (text: string) => (await (await getDb()).select().from(A).w
 test("inscription : le code d'un parrain est ignoré pour un second compte de sa boîte mail", async () => {
   const db = await getDb();
   const yacine = await addUser(db, "clipper", { name: "Yacine Benali", email: "yacine.benali@gmail.com", referralCode: "YACINE26" });
-  const karim = await addUser(db, "clipper", { name: "Karim Belkacem", email: "karim.b@clipboost.dz", referralCode: "KARIM026" });
+  const karim = await addUser(db, "clipper", { name: "Karim Belkacem", email: "karim.b@loop.demo", referralCode: "KARIM026" });
   const referredBy = async (email: string, code: string) => (await referralFields(db, { id: newId(), role: "clipper", email }, code)).referredBy;
   assert.equal(await referredBy("nour@gmail.com", "yacine26"), yacine.id);
   // Même boîte que le parrain : points ignorés par Gmail, sous-adresse « +étiquette », googlemail.com, majuscules.
   for (const email of ["yacinebenali@gmail.com", "yacine.benali+2@gmail.com", "Y.a.c.i.n.e.Benali+x@googlemail.com"]) {
     assert.equal(await referredBy(email, "YACINE26"), null, email);
   }
-  assert.equal(await referredBy("karim.b+second@clipboost.dz", "KARIM026"), null);
+  assert.equal(await referredBy("karim.b+second@loop.demo", "KARIM026"), null);
   // Ailleurs que chez Gmail, les points comptent : une autre boîte, le code est accepté.
-  assert.equal(await referredBy("karimb@clipboost.dz", "KARIM026"), karim.id);
+  assert.equal(await referredBy("karimb@loop.demo", "KARIM026"), karim.id);
   // Une agence n'est jamais filleule ; le code reste créé pour un clipper même quand le parrain est refusé.
   assert.deepEqual(await referralFields(db, { id: newId(), role: "agence", email: "studio@test.dz" }, "YACINE26"), { referralCode: null, referredBy: null });
   assert.match((await referralFields(db, { id: newId(), role: "clipper", email: "yacinebenali@gmail.com" }, "YACINE26")).referralCode!, /^[A-Z2-9]{8}$/);
@@ -45,7 +45,7 @@ test("premier retrait d'un filleul : pas de prime pour un compte suspendu, le m�
   const db = await getDb();
   const admin = await addUser(db, "admin", { name: "Samia Admin" });
   const campaign = await addCampaign(db);
-  const parrain = await addUser(db, "clipper", { name: "Lyes Hamdi", email: "lyes@clipboost.dz", payoutMethod: "CCP", payoutAccount: "0021234567 clé 89" });
+  const parrain = await addUser(db, "clipper", { name: "Lyes Hamdi", email: "lyes@loop.demo", payoutMethod: "CCP", payoutAccount: "0021234567 clé 89" });
   let n = 0;
   const filleul = (name: string, extra: Partial<typeof U.$inferInsert> = {}) =>
     addUser(db, "clipper", { name, referredBy: parrain.id, payoutMethod: "BaridiMob", payoutAccount: `0079999900${String(++n).padStart(10, "0")}`, ...extra });
@@ -65,7 +65,7 @@ test("premier retrait d'un filleul : pas de prime pour un compte suspendu, le m�
 
   // Même compte de retrait que le parrain, écrit autrement ; même boîte mail (filleul parrainé avant ce contrôle).
   const meme = await filleul("Lina Mansouri", { payoutAccount: "0021234567 CLÉ-89" });
-  const bis = await filleul("Lyes Bis", { email: "Lyes+bis@clipboost.dz" });
+  const bis = await filleul("Lyes Bis", { email: "Lyes+bis@loop.demo" });
   // Filleul suspendu par l'équipe après sa demande de retrait.
   const suspendu = await filleul("Amira Khelifi", { status: "Suspendu" });
   // Un clip validé à risque élevé (le score a monté après la validation) : prime refusée, même si l'équipe paie le retrait.

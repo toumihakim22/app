@@ -9,7 +9,7 @@ import { newId, newRef } from "../lib/server/ids";
 import { balances, balancesOf, type Balances } from "../lib/server/services/money";
 import { addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-balances-"));
+after(tempPglite("loop-balances-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

@@ -11,11 +11,11 @@ export type DemoContender = {
 
 /** Cinq clippers de plus, aux clips validés à des dates différentes : la semaine en cours et la précédente ont des vues. */
 export const DEMO_CONTENDERS: DemoContender[] = [
-  { name: "Sofiane Haddad", email: "sofiane@clipboost.dz", level: "Clipper Argent", createdDaysAgo: 150, handle: "sofiane.edits", platform: "TikTok", verifiedDaysAgo: 60, clip: { campaign: "derby", title: "Les plus beaux arrêts du gardien", views: 39500, days: 3 } },
-  { name: "Nour El Houda Saidi", email: "nour@clipboost.dz", level: "Clipper Bronze", createdDaysAgo: 120, handle: "nour.vibes", platform: "Instagram", verifiedDaysAgo: 50, clip: { campaign: "kahwa", title: "Café et croissant au ralenti", views: 21400, days: 4 } },
-  { name: "Karim Belkacem", email: "karim@clipboost.dz", level: "Clipper Argent", createdDaysAgo: 95, handle: "karimfun", platform: "YouTube", verifiedDaysAgo: 40, clip: { campaign: "rire", title: "Le prof de maths le jour du bac", views: 27300, days: 6 } },
-  { name: "Imane Cherif", email: "imane@clipboost.dz", level: "Clipper Bronze", createdDaysAgo: 80, handle: "imane.daily", platform: "TikTok", verifiedDaysAgo: 35, clip: { campaign: "kahwa", title: "Ma routine du matin", views: 14800, days: 10 } },
-  { name: "Rayan Touati", email: "rayan@clipboost.dz", level: "Nouveau", createdDaysAgo: 45, handle: "rayan.foot", platform: "TikTok", verifiedDaysAgo: 30, clip: { campaign: "derby", title: "Le chant des supporters en 4K", views: 25600, days: 1 } },
+  { name: "Sofiane Haddad", email: "sofiane@loop.demo", level: "Clipper Argent", createdDaysAgo: 150, handle: "sofiane.edits", platform: "TikTok", verifiedDaysAgo: 60, clip: { campaign: "derby", title: "Les plus beaux arrêts du gardien", views: 39500, days: 3 } },
+  { name: "Nour El Houda Saidi", email: "nour@loop.demo", level: "Clipper Bronze", createdDaysAgo: 120, handle: "nour.vibes", platform: "Instagram", verifiedDaysAgo: 50, clip: { campaign: "kahwa", title: "Café et croissant au ralenti", views: 21400, days: 4 } },
+  { name: "Karim Belkacem", email: "karim@loop.demo", level: "Clipper Argent", createdDaysAgo: 95, handle: "karimfun", platform: "YouTube", verifiedDaysAgo: 40, clip: { campaign: "rire", title: "Le prof de maths le jour du bac", views: 27300, days: 6 } },
+  { name: "Imane Cherif", email: "imane@loop.demo", level: "Clipper Bronze", createdDaysAgo: 80, handle: "imane.daily", platform: "TikTok", verifiedDaysAgo: 35, clip: { campaign: "kahwa", title: "Ma routine du matin", views: 14800, days: 10 } },
+  { name: "Rayan Touati", email: "rayan@loop.demo", level: "Nouveau", createdDaysAgo: 45, handle: "rayan.foot", platform: "TikTok", verifiedDaysAgo: 30, clip: { campaign: "derby", title: "Le chant des supporters en 4K", views: 25600, days: 1 } },
 ];
 
 /**

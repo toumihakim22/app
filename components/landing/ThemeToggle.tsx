@@ -8,9 +8,9 @@ export function toggleTheme() {
   const dark = document.documentElement.classList.toggle("dark");
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
   // Barre du navigateur mobile : même couleur que le fond de la page.
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#0b0d12" : "#f5f6f8"));
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#0b0b0b" : "#f5f0eb"));
   try {
-    localStorage.setItem("clipboost-theme", dark ? "dark" : "light");
+    localStorage.setItem("loop-theme", dark ? "dark" : "light");
   } catch {
     // stockage indisponible (navigation privée) : le choix vaut pour la page en cours
   }

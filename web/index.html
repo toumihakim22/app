@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f5f6f8" />
+  <meta name="theme-color" content="#f5f0eb" />
   <meta name="color-scheme" content="light dark" />
   <title>%BRAND%</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <!-- Avant l'affichage : thème sombre (clé clipboost-theme) ; langue et sens d'écriture (clé clipboost-lang) seulement pour
+  <!-- Avant l'affichage : préférences de l'ancien nom (clés clipboost-…) recopiées sous les clés loop-… ; thème sombre (clé loop-theme) ; langue et sens d'écriture (clé loop-lang) seulement pour
        l'application (/espace, routes #/…) : l'accueil public de la version autonome (sans route) reste en français. En
        anglais ou en arabe, le dictionnaire de la langue (fichiers I18N_FILES de web/build.mjs) est préchargé dès maintenant. -->
-  <script>(function(){var d=document.documentElement;try{var t=localStorage.getItem("clipboost-theme");var dark=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);if(dark){d.classList.add("dark");document.querySelector('meta[name="theme-color"]').setAttribute("content","#0b0d12")}var h=location.hash,app=(h.indexOf("#/")===0&&h.length>2)||location.pathname.indexOf("/espace")===0;var l=localStorage.getItem("clipboost-lang");if(app&&(l==="en"||l==="ar")){d.lang=l;d.dir=l==="ar"?"rtl":"ltr";var f=%I18N_FILES%;if(f&&f[l]){var k=document.createElement("link");k.rel="preload";k.as="fetch";k.crossOrigin="anonymous";k.href=f[l];document.head.appendChild(k)}}}catch(e){}})();</script>
+  <script>(function(){var d=document.documentElement;try{["theme","lang","ref"].forEach(function(k){var o="clipboost-"+k,v=localStorage.getItem(o);if(v!==null){if(localStorage.getItem("loop-"+k)===null)localStorage.setItem("loop-"+k,v);localStorage.removeItem(o)}});var t=localStorage.getItem("loop-theme");var dark=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);if(dark){d.classList.add("dark");document.querySelector('meta[name="theme-color"]').setAttribute("content","#0b0b0b")}var h=location.hash,app=(h.indexOf("#/")===0&&h.length>2)||location.pathname.indexOf("/espace")===0;var l=localStorage.getItem("loop-lang");if(app&&(l==="en"||l==="ar")){d.lang=l;d.dir=l==="ar"?"rtl":"ltr";var f=%I18N_FILES%;if(f&&f[l]){var k=document.createElement("link");k.rel="preload";k.as="fetch";k.crossOrigin="anonymous";k.href=f[l];document.head.appendChild(k)}}}catch(e){}})();</script>
   <!--STYLES-->
 </head>
 <body class="font-sans antialiased">

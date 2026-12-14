@@ -1,10 +1,10 @@
-// Assemble l'application ClipBoost (connexion, inscription, espaces Clipper, Agence et Admin)
+// Assemble l'application LOOP (connexion, inscription, espaces Clipper, Agence et Admin)
 // en une seule page servie par Next.js à l'adresse /espace. Les données viennent de l'API (/api/*).
 // Usage : node web/build.mjs [fichier-de-sortie]   (par défaut : public/espace.html)
 //
 // Avec --offline : tout le site (accueil, application et API simulée dans le navigateur) en un seul
 // fichier HTML qui s'ouvre sans serveur, voir web/offline/build.mjs. Nécessite `next build` au préalable.
-// Usage : node web/build.mjs --offline [fichier-de-sortie]   (par défaut : web/dist/clipboost-site.html)
+// Usage : node web/build.mjs --offline [fichier-de-sortie]   (par défaut : web/dist/loop-site.html)
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +19,7 @@ const dir = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const offline = args.includes("--offline");
 const outArg = args.find((a) => a !== "--offline");
-const out = resolve(outArg ?? (offline ? join(dir, "dist", "clipboost-site.html") : join(dir, "..", "public", "espace.html")));
+const out = resolve(outArg ?? (offline ? join(dir, "dist", "loop-site.html") : join(dir, "..", "public", "espace.html")));
 
 const cssPath = join(dir, "styles.css");
 const { css: compiled } = await postcss([tailwind({ base: dir, optimize: true })]).process(readFileSync(cssPath, "utf8"), { from: cssPath });

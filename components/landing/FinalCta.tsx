@@ -1,12 +1,12 @@
 // CTA final (§7.11) : panneau toujours sombre avec les 2 halos autorisés (§8), titre et boutons.
 // cta-panel / cta-line : nuit en clair ; en sombre, un panneau relevé et un filet lisible (app/dark.css),
-// sinon night #11141b se confond avec surface #12151c. Anneau de focus blanc : l'anneau violet ne se voit pas sur nuit.
+// sinon night #0b0b0b se confond avec le fond sombre. Anneau de focus blanc, bien visible sur nuit.
 import type { LandingText } from "@/data/landing";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand";
 const BTN = `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors duration-150 ease-standard ${FOCUS}`;
 const LG = "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5";
-const PRIMARY = "bg-brand text-on-brand shadow-control hover:bg-brand-hover active:bg-brand-active";
+const PRIMARY = "bg-brand text-on-accent shadow-control hover:bg-brand-hover active:bg-brand-active";
 const ON_COLOR_GHOST = "bg-on-brand/10 text-on-brand ring-1 ring-inset ring-on-brand/25 hover:bg-on-brand/15";
 
 export default function FinalCta({ t }: { t: LandingText }) {

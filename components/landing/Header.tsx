@@ -12,6 +12,7 @@ const LG = "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5";
 const MD = "h-10 rounded-control px-4 text-sm [&_svg]:size-4";
 const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle";
 const GHOST = "text-fg-muted hover:bg-muted hover:text-fg";
+const PRIMARY = "bg-brand text-on-accent shadow-control hover:bg-brand-hover active:bg-brand-active";
 
 type Props = {
   home: string;
@@ -26,9 +27,11 @@ type Props = {
 export default function Header({ home, nav, theme, logo, langSwitch, langSwitchMobile }: Props) {
   const [open, setOpen] = useState(false);
   const links = [
-    { href: "#comment-ca-marche", label: nav.how },
-    { href: "#marques", label: nav.who },
-    { href: "#faq", label: nav.faq },
+    { href: "#produit", label: nav.product },
+    { href: "#createurs", label: nav.creators },
+    { href: "#annonceurs", label: nav.advertisers },
+    { href: "#tarifs", label: nav.pricing },
+    { href: "#ressources", label: nav.resources },
   ];
 
   // Échap referme le menu mobile.
@@ -44,7 +47,7 @@ export default function Header({ home, nav, theme, logo, langSwitch, langSwitchM
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <Logo href={home} label={logo} />
 
-        <nav className="hidden items-center gap-8 lg:flex" aria-label={nav.main}>
+        <nav className="hidden items-center gap-6 lg:flex xl:gap-8" aria-label={nav.main}>
           {links.map((l) => (
             <a key={l.href} href={l.href} className={`rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg ${FOCUS}`}>
               {l.label}
@@ -57,6 +60,9 @@ export default function Header({ home, nav, theme, logo, langSwitch, langSwitchM
           <ThemeToggle label={theme.label} title={theme.title} />
           <a href="/espace#/connexion" className={`${BTN} ${MD} ${GHOST}`}>
             {nav.login}
+          </a>
+          <a href="/espace#/inscription" className={`${BTN} ${MD} ${PRIMARY}`}>
+            {nav.start}
           </a>
         </div>
 
@@ -95,6 +101,9 @@ export default function Header({ home, nav, theme, logo, langSwitch, langSwitchM
         </nav>
         <div className="mt-3 grid gap-3 border-t border-line pt-4">
           {langSwitchMobile}
+          <a href="/espace#/inscription" onClick={() => setOpen(false)} className={`${BTN} ${LG} ${PRIMARY}`}>
+            {nav.start}
+          </a>
           <a href="/espace#/connexion" onClick={() => setOpen(false)} className={`${BTN} ${LG} ${SECONDARY}`}>
             {nav.login}
           </a>

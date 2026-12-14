@@ -35,7 +35,7 @@ function publicAgency(u: UserRow) {
 
 /**
  * Campagne vue par un clipper : ce que ses pages affichent (organisatrice, tarif, seuil et plafond, budget restant, règles,
- * plateformes, photo), sans le financement entre l'agence et ClipBoost (commission, montant réservé) ni le suivi de
+ * plateformes, photo), sans le financement entre l'agence et LOOP (commission, montant réservé) ni le suivi de
  * l'équipe (motif de refus, dates de mise en ligne et de modification). Liste fermée : une nouvelle colonne n'est pas
  * envoyée aux clippers sans être ajoutée ici.
  */
@@ -85,7 +85,7 @@ export async function stateFor(user: User) {
   const pubRows = isClipper ? await db.select().from(P).where(eq(P.userId, user.id)).orderBy(desc(P.createdAt)) : [];
 
   // Conversations de campagne : les siennes pour un clipper (campagnes qu'il voit), celles de ses campagnes pour une
-  // agence, celles des campagnes de ClipBoost pour l'admin (une agence répond seule à ses clippers).
+  // agence, celles des campagnes de LOOP pour l'admin (une agence répond seule à ses clippers).
   const MS = schema.messages;
   let msgRows: (typeof MS.$inferSelect)[] = [];
   if (isClipper) msgRows = (await db.select().from(MS).where(eq(MS.clipperId, user.id))).filter((m) => campaignIds.includes(m.campaignId));
@@ -233,7 +233,7 @@ export async function stateFor(user: User) {
     // Erreurs du serveur des dernières 24 heures (admin, vue d'ensemble ; lib/server/monitoring.ts) : nombre de sortes
     // d'erreur, les plus récentes, et si les alertes par email sont actives (ALERT_EMAIL).
     ...(isAdmin ? { serverErrors: { ...(await recentServerErrors()), alerts: alertRecipients().length > 0 } } : {}),
-    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    // Comptabilité de LOOP (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
     ...(isAdmin ? { accounting: await accountingState(db, campaignRows, await ownerRoles(db, campaignRows)) } : {}),
   };
 }
@@ -265,7 +265,7 @@ async function ownerRoles(db: Db, campaigns: Pick<CampaignRow, "ownerId">[]) {
 }
 
 /**
- * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * Comptabilité de LOOP pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
  * classement et de parrainage versées (les gains référencés par weekly_awards et referral_rewards), gains versés sur les
  * campagnes de l'équipe (isTeamCampaign). Comparée au registre par le tableau de bord financier (services/finance.ts).
  */

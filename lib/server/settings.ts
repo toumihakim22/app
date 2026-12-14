@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   announcement: "",
   /** Retrait minimum d'un clipper, en DA. */
   minWithdraw: 2000,
-  /** Commission ClipBoost ajoutée au budget d'une campagne, en %. */
+  /** Commission LOOP ajoutée au budget d'une campagne, en %. */
   commissionRate: 15,
   /** Budget minimum d'une campagne, en DA. */
   minBudget: 50000,
@@ -18,9 +18,9 @@ export const DEFAULT_SETTINGS = {
   /** Frais du retrait instantané : pourcentage et minimum en DA. */
   instantFeePercent: 2,
   instantMinFee: 100,
-  /** Primes du classement hebdomadaire, en DA : du 1er au 10e (ClipBoost les paie, aucune campagne n'est débitée). */
+  /** Primes du classement hebdomadaire, en DA : du 1er au 10e (LOOP les paie, aucune campagne n'est débitée). */
   weeklyPrizes: [10000, 7000, 5000, 4000, 3000, 2500, 2000, 1500, 1000, 1000] as number[],
-  /** Prime de parrainage, en DA : versée au parrain quand son filleul fait son premier retrait (payée par ClipBoost). */
+  /** Prime de parrainage, en DA : versée au parrain quand son filleul fait son premier retrait (payée par LOOP). */
   referralBonus: 1000,
   /**
    * Âge minimum pour s'inscrire : chaque clipper et chaque agence atteste l'avoir en acceptant les conditions (table

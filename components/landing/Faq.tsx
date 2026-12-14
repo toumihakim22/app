@@ -8,7 +8,7 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 export default function Faq({ t }: { t: LandingText }) {
   const { faq } = t;
   return (
-    <section id="faq" className="scroll-mt-20 bg-canvas py-20 lg:py-28">
+    <section id="ressources" className="scroll-mt-20 bg-canvas py-20 lg:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionTitle eyebrow={faq.eyebrow} title={faq.title} />
         <div className="mx-auto mt-12 max-w-3xl divide-y divide-line border-y border-line">

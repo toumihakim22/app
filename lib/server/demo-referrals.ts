@@ -5,6 +5,6 @@
 /** Code de parrainage de Yacine (lien de démonstration « /espace?ref=YACINE26#/inscription »). */
 export const DEMO_REFERRAL_CODE = "YACINE26";
 /** Filleuls de Yacine (emails des comptes d'exemple). */
-export const DEMO_REFEREES = ["amira@clipboost.dz", "lina@clipboost.dz", "karim@clipboost.dz"];
+export const DEMO_REFEREES = ["amira@loop.demo", "lina@loop.demo", "karim@loop.demo"];
 /** Premier retrait de Karim : demandé puis versé (jours avant le lancement), vers son compte BaridiMob. */
-export const DEMO_REFEREE_PAYOUT = { email: "karim@clipboost.dz", amount: 3000, requestedDaysAgo: 2.4, paidDaysAgo: 2, method: "BaridiMob", account: "00799999007654321098" };
+export const DEMO_REFEREE_PAYOUT = { email: "karim@loop.demo", amount: 3000, requestedDaysAgo: 2.4, paidDaysAgo: 2, method: "BaridiMob", account: "00799999007654321098" };

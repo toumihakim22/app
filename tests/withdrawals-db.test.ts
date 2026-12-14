@@ -24,7 +24,7 @@ import { stateFor } from "../lib/server/services/state";
 import { requestWithdrawal, reviewTransaction } from "../lib/server/services/wallet";
 import { addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-withdrawals-"));
+after(tempPglite("loop-withdrawals-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

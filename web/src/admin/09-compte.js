@@ -29,7 +29,7 @@ function aCompte() {
 }
 
 // utilisateur : page hors navigation (ITEM_PAGES dans main.js) ; compte : « Mon compte », ouverte par le menu du compte.
-// Messages : questions des clippers sur les campagnes de ClipBoost, auxquelles l'équipe répond (#/admin/messages/<campagne>~<clipper>).
+// Messages : questions des clippers sur les campagnes de LOOP, auxquelles l'équipe répond (#/admin/messages/<campagne>~<clipper>).
 const aMessages = () => msgTeamPage({
   area: "admin", form: "adm-msg", campaignAction: "adm-camp", filter: state.adm.msgFilter || "all", filterAction: "adm-msg-filter",
   title: t("Messages"), text: t("Les questions des clippers sur les campagnes de {brand}. Les agences répondent elles-mêmes sur leurs campagnes."),

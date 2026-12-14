@@ -23,7 +23,7 @@ import { leaderboardState } from "../lib/server/services/leaderboard";
 import { addSocialAccount as addAccount, verifySocialAccount } from "../lib/server/services/social";
 import { addCampaign, addPublication, addSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-ownership-"));
+after(tempPglite("loop-ownership-"));
 const KEYS = Object.values(PLATFORM_ENV).flat();
 for (const k of [...KEYS, "DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });

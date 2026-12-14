@@ -1,7 +1,7 @@
 # Staging : copie de test publique du site, séparée de la production (README, section « Staging »). Lancé à la main
 # (Actions → Staging → Run workflow), jamais par un envoi sur main.
 # - deployer : lit les clés du secret STAGING_ENV, met à jour la base du staging (migrations, compte de l'équipe),
-#   prépare le projet Vercel « clipboost-staging », construit le site, vérifie qu'aucune valeur secrète n'est dans les
+#   prépare le projet Vercel « loop-staging », construit le site, vérifie qu'aucune valeur secrète n'est dans les
 #   fichiers construits, le met en ligne en test (« preview », jamais en production) sur son adresse fixe, puis la contrôle ;
 # - verifier : contrôle seulement l'adresse publique (pages, en-têtes de sécurité, état du service, secrets).
 # Aucune clé Chargily réelle n'est acceptée : le staging ne voit jamais d'argent réel. Aucune valeur de clé n'apparaît

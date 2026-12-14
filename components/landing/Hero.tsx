@@ -6,7 +6,7 @@ import TransactionRow from "./TransactionRow";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 const BTN = `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors duration-150 ease-standard ${FOCUS}`;
 const LG = "h-12 rounded-control px-5 text-[15px] [&_svg]:size-5";
-const PRIMARY = "bg-brand text-on-brand shadow-control hover:bg-brand-hover active:bg-brand-active";
+const PRIMARY = "bg-brand text-on-accent shadow-control hover:bg-brand-hover active:bg-brand-active";
 const SECONDARY = "border border-line-strong bg-surface text-fg shadow-control hover:border-line-control hover:bg-subtle";
 
 // Fonds d'avatars : classes complètes (Tailwind ne détecte pas une classe construite par concaténation).
@@ -27,19 +27,26 @@ export default function Hero({ lang, t }: { lang: Lang; t: LandingText }) {
         <div>
           <h1 className="text-h1 text-fg [word-spacing:0.05em] sm:text-display">
             {/* Plus Jakarta Sans n'a pas de crénage « s. » : le point est rapproché pour ne pas sembler détaché (sauf en arabe). */}
-            {before}
+            {lang === "ar"
+              ? before
+              : before.split(/(\.)/).map((part, i) => (part === "." ? <span key={i} className="-ms-[0.08em]">.</span> : part))}
             <span className="text-brand-fg">
               {highlight}
               <span className={lang === "ar" ? undefined : "-ms-[0.08em]"}>{after}</span>
             </span>
           </h1>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-fg-muted">{hero.lead}</p>
+          <p className="mt-5 max-w-xl font-display text-xl font-semibold leading-8 text-fg sm:text-2xl">{hero.tagline}</p>
+          <p className="mt-3 max-w-xl text-lg leading-8 text-fg-muted">{hero.lead}</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <a href="/espace#/inscription" className={`${BTN} ${LG} ${PRIMARY}`}>
-              {hero.clipper}
+              {hero.start}
             </a>
-            <a href="/espace#/inscription-agence" className={`${BTN} ${LG} ${SECONDARY}`}>
-              {hero.brand}
+            {/* « Voir la démo » : descend à la section Produit (étapes et maquette). Aucune vidéo n'est encore prête. */}
+            <a href="#produit" className={`${BTN} ${LG} ${SECONDARY}`}>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
+              </svg>
+              {hero.demo}
             </a>
           </div>
           <div className="mt-8 flex items-center gap-3">

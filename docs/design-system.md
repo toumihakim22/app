@@ -1,8 +1,8 @@
-# ClipBoost : design system final
+# LOOP : design system final
 
 > **Base retenue :** la direction « Fintech-grade clarity » (lisibilité de l'argent, une seule source de tokens, graphiques honnêtes).
 > **Greffes :** la police d'affichage, les états lus dans l'ARIA, les avatars accessibles, les pictogrammes d'événements et la coquille mobile de « Systèmes et accessibilité » ; les moments de motivation, la pédagogie du seuil et du plafond et les raccourcis d'argent de « Creator-economy energy ».
-> **On garde l'identité DROPP :** cartes blanches arrondies (20 px), accent violet `#7c3aed`, courbe de revenus verte `#0f766e`, symbole « play » violet, mot-symbole incliné.
+> **On garde de l'identité DROPP :** cartes blanches arrondies (20 px), courbe de revenus verte, mot-symbole incliné. **Depuis décembre 2026 (LOOP), le violet est remplacé par le noir et l'orange : voir « Palette LOOP » juste en dessous. Les valeurs de couleur citées plus loin dans ce document (§3 et suivants) sont celles de l'ancienne palette ; la seule source à jour est `app/theme.css` et `app/dark.css`.**
 > **Vérifié avant d'écrire, avec le Tailwind 4.3.3 du dépôt :**
 > - `app/theme.css` et `app/dark.css` (§3) compilent ;
 > - chaque classe des références `ui.js` et `main.js` (§4) est bien générée (461 classes contrôlées, aucune manquante) ;
@@ -11,6 +11,32 @@
 > - tous les contrastes ont été calculés (WCAG 2.x) en clair et en sombre ;
 > - la palette des graphiques est validée par le script `validate_palette.js` (simulation de daltonisme, OKLab) ;
 > - `@source not` a été testé : il exclut bien `web/` et `docs/` du CSS du landing.
+
+
+## Palette LOOP (décembre 2026)
+
+Couleurs données pour LOOP : noir `#0B0B0B`, gris `#151515`, orange `#FF6B00` et `#FF8A00`, blanc `#FFFFFF`, crème `#F5F0EB`, gris `#A1A1AA`, vert `#22C55E`, rouge `#EF4444`. Les noms des tokens n'ont pas changé : seules leurs valeurs ont changé, donc aucun écran n'a eu besoin d'être réécrit.
+
+| Rôle (token) | Clair | Sombre | Contraste vérifié (WCAG 2.x) |
+|---|---|---|---|
+| Fond de page (`canvas`) | `#F5F0EB` crème | `#0B0B0B` noir | |
+| Cartes (`surface`) | `#FFFFFF` | `#151515` | |
+| Texte (`fg`) | `#0B0B0B` | `#FFFFFF` | 17,4:1 sur crème ; 18,3:1 sur `#151515` |
+| Texte secondaire (`fg-muted`) | `#52525B` | `#A1A1AA` | 6,8:1 ; 7,1:1 |
+| Aplat de marque (`brand`), boutons principaux | `#FF6B00`, survol `#FF8A00` | idem | texte **noir** dessus (`on-accent`) : 6,9:1 |
+| Texte et liens orange (`brand-fg`) | `#C2410C` | `#FF8A00` | 5,2:1 sur blanc ; 7,7:1 sur `#151515` |
+| Anneau de focus (`focus`) | `#C2410C` | `#FF8A00` | 5,2:1 ; 7,7:1 |
+| Grande surface de marque (`brand-panel`), panneaux nuit | `#0B0B0B` | `#1C1C1C` | texte blanc |
+| Succès, revenus | texte `#15803D`, aplat `#16A34A` | `#4ADE80`, aplat `#22C55E` | 5,0:1 ; 10,5:1 |
+| Erreur | texte `#B91C1C`, aplat `#DC2626` | `#F87171` | 5,9:1 ; 6,3:1 ; texte blanc sur `#DC2626` 4,8:1 |
+| Avertissement | `#A16207` (jaune foncé, pour ne pas se confondre avec l'orange de la marque) | `#FACC15` | 4,8:1 ; 11,9:1 |
+
+Règles :
+- **Jamais de texte blanc sur l'orange** (2,9:1, illisible pour une partie des gens) : `bg-brand` va toujours avec `text-on-accent` (noir).
+- `on-brand` reste le blanc fixe des panneaux nuit, des couvertures, des avatars et des boutons rouges.
+- Le vert `#22C55E` et le rouge `#EF4444` de la palette n'atteignent pas 4,5:1 sur fond blanc : en clair, le texte prend une nuance plus foncée de la même teinte ; en sombre, la couleur de la palette (ou une nuance plus claire) est utilisée directement.
+- Limite connue : l'orange `#FF6B00` posé sur blanc fait 2,9:1, un peu sous les 3:1 demandés pour un élément graphique seul (piste d'un interrupteur activé, barre de progression). L'état y est aussi donné par la position du bouton ou par un texte ; à revoir avec le logo définitif si besoin.
+- Logo : le symbole « play » sur carré orange est **provisoire**, en attendant le logo LOOP (deux boucles entrelacées).
 
 ---
 
@@ -422,7 +448,7 @@ Ce sont des devDependencies : les polices sont inlinées au build (`/espace`) ou
 
 ```css
 /*
- * app/theme.css — Thème ClipBoost : seule source des tokens (couleurs claires, typographie, rayons,
+ * app/theme.css — Thème LOOP : seule source des tokens (couleurs claires, typographie, rayons,
  * ombres, mouvement) et des polices. Importé par app/globals.css (Next.js) et web/styles.css (/espace).
  * Les valeurs sombres sont dans app/dark.css (bascule de variables sous html.dark, rien d'autre).
  */
@@ -641,7 +667,7 @@ Ce sont des devDependencies : les polices sont inlinées au build (`/espace`) ou
 
 ```css
 /*
- * app/dark.css — Mode sombre ClipBoost : uniquement la bascule des variables de app/theme.css
+ * app/dark.css — Mode sombre LOOP : uniquement la bascule des variables de app/theme.css
  * sous html.dark (classe posée par theme.js / theme-init.ts). Aucune règle de classe ici :
  * les utilitaires sémantiques (bg-surface, text-fg-muted…) basculent seuls.
  */
@@ -1065,9 +1091,9 @@ function logo(opts = {}) {
   const o = typeof opts === "boolean" ? { tone: opts ? "text-on-brand" : "text-fg" } : opts;
   const { wordmark = true, tone = "text-fg", size = "md", href = "/" } = o;
   const S = { md: ["size-9 rounded-tile", "text-[1.375rem]"], sm: ["size-8 rounded-[10px]", "text-[1.125rem]"] }[size];
-  return `<a href="${href}" class="inline-flex items-center gap-2.5 rounded-control" aria-label="ClipBoost, retour au site">
+  return `<a href="${href}" class="inline-flex items-center gap-2.5 rounded-control" aria-label="LOOP, retour au site">
     <span class="grid ${S[0]} shrink-0 place-items-center bg-brand text-on-brand">${icon("play", "size-[18px] translate-x-px", true)}</span>
-    ${wordmark ? `<span class="inline-block -skew-x-6 font-display ${S[1]} font-extrabold leading-none tracking-[-0.03em] ${tone}" aria-hidden="true">ClipBoost</span>` : ""}</a>`;
+    ${wordmark ? `<span class="inline-block -skew-x-6 font-display ${S[1]} font-extrabold leading-none tracking-[-0.03em] ${tone}" aria-hidden="true">LOOP</span>` : ""}</a>`;
 }
 
 // ---------- Classes de base ----------
@@ -1716,7 +1742,7 @@ Pièces partagées ajoutées avec le lot « 16 demandes » (octobre 2026). Les n
 - `applyRouteItem` : `#/clipper/decouvrir/<id>` → fiche `campaign` ; `#/agence/campagnes/<id>` → `ag-open` ; `#/admin/campagnes/<id>` → fiche d'examen `adm-camp` ; `#/admin/moderation/<id>` → fiche `adm-clip` (liste filtrée sur le statut du clip) ; `#/admin/retraits/<id>` → onglet et ligne ; les autres pages mettent la ligne `[data-row]` en évidence. Les filtres de la page sont remis à zéro d'abord (Découvrir : recherche, catégorie et `scope: "Toutes"`). Un élément qui n'existe plus (campagne annulée ou supprimée par son agence, notification ancienne) : la page seule, sans fiche ni erreur.
 - Recherche rapide du clipper (barre du haut, ≥ md) : Entrée → `#/clipper/decouvrir` avec la recherche (catégorie « Toutes », `scope: "Toutes"`) ; absente de Découvrir, qui a son propre champ.
 - `NOTIF_DEST` : libellé de destination d'une notification selon la page de son lien (« Voir la campagne », « Voir le clip », « Voir le profil », « Voir l'opération », « Voir la demande », « Voir le budget », « Ouvrir mon espace »).
-- Titre de l'onglet (`pageTitle`) : « Découvrir · Espace Clipper — ClipBoost » (entrée de navigation courante, page d'élément comprise), « Mon compte · Administration — ClipBoost ».
+- Titre de l'onglet (`pageTitle`) : « Découvrir · Espace Clipper — LOOP » (entrée de navigation courante, page d'élément comprise), « Mon compte · Administration — LOOP ».
 - Le menu du compte ne montre que les pages qui existent dans l'espace (`AREAS[area].views()`).
 - Crochets facultatifs pour les espaces : `handleAuthAction(action, el)` (clic `data-action` inconnu sur les écrans de connexion), `handleClipperInput` / `handleAgencyInput` / `handleAdminInput(clé, champ, événement)` (champ `data-input` inconnu de la coquille) ; un formulaire des écrans de connexion est toujours passé à `handleAuthSubmit`.
 
@@ -1886,7 +1912,7 @@ Résultats de `validate_palette.js` :
 
 **Agences (`cAgences`, `#/clipper/agences`) et page d'une agence (`cAgence`)**
 - Page à part dans la navigation (plus d'onglet « Agences | Campagnes » ni de `state.camp.tab`). Cartes avec couverture 3:1 (`cover` de l'agence, dégradé en repli), logo (`avatar`) en chevauchement et badge vérifié.
-- **Organisateur** d'une campagne : l'agence propriétaire (`db.agencies`, profil public) ; sans propriétaire, l'agence visible qui porte le nom de la marque, sinon la marque elle-même (clé `brand:<nom normalisé>` par `clNorm` : accents et casse ignorés, toutes écritures, jamais de clé commune à deux marques ; type « Marque partenaire », « campagne gérée par ClipBoost » sur sa page).
+- **Organisateur** d'une campagne : l'agence propriétaire (`db.agencies`, profil public) ; sans propriétaire, l'agence visible qui porte le nom de la marque, sinon la marque elle-même (clé `brand:<nom normalisé>` par `clNorm` : accents et casse ignorés, toutes écritures, jamais de clé commune à deux marques ; type « Marque partenaire », « campagne gérée par LOOP » sur sa page).
 - **Vue Agences :** recherche par nom (`camp-aq`), « 3 agences », grille `grid-cols-1 sm:grid-cols-2 xl:grid-cols-3` de cartes-liens `min-w-0 CARD CARD_HOVER` (un nom long se tronque, jamais de défilement horizontal) : pastille d'initiales carrée (teinte de l'avatar), nom, ligne de type, présentation sur 2 lignes réservées (`min-h-[2lh]`, chiffres alignés d'une carte à l'autre), `dl` Campagnes actives (mini-couvertures) / Meilleur tarif (`rateShort`) / Budget restant (`money`), catégories et « Voir les projets ». Agences avec une campagne active d'abord, puis par budget restant.
 - **Page `#/clipper/agence/<clé>`** (hors navigation : `ITEM_PAGES` dans `main.js`, « Agences » reste courant, l'adresse survit au rechargement) : fil d'Ariane « Agences › nom », bandeau de couverture 3:1, en-tête (logo `size-16`, `nameWithBadge`, badge Agence ou Marque partenaire, pays, « Membre depuis… »), présentation, 4 `kpi` (Campagnes actives, Meilleur tarif, Budget restant, Participations : inscriptions cumulées de ses projets), « Projets de clipping en cours » (cartes §4.4 sans lien organisateur) et « Projets terminés ou en pause » (statut + `btn("soft", "sm")` « Détails »). Clé inconnue : fil d'Ariane, `h1` `sr-only` et `emptyState` « Agence introuvable ».
 - Partout ailleurs (carte, liste, fiche), le nom de l'organisateur est un lien vers sa page (`clOrgLink` : cible `HIT`, nom tronqué dans un span intérieur ; dans l'en-tête de la fiche, il passe à la ligne). « Tout voir » des campagnes à découvrir de l'Accueil ouvre Découvrir.
@@ -1984,7 +2010,7 @@ Résultats de `validate_palette.js` :
   - tableau compact des clips reçus ;
   - pied : pause ou reprise en `secondary`, `primary` « Ajouter du budget ».
 
-**Clips reçus (`gClips`)** : `segmented` statuts + `publicationsTable(list, { amountLabel: "Coût" })`. Description d'en-tête : « Modération assurée par l'équipe ClipBoost. »
+**Clips reçus (`gClips`)** : `segmented` statuts + `publicationsTable(list, { amountLabel: "Coût" })`. Description d'en-tête : « Modération assurée par l'équipe LOOP. »
 
 **Budget (`gBudget`)**
 - **Carte de synthèse** `grid gap-4 sm:grid-cols-4 sm:divide-x sm:divide-line` (padding interne `sm:px-4 first:pl-0`) :
@@ -2038,7 +2064,7 @@ Résultats de `validate_palette.js` :
    - Clippers inscrits (« 0 suspendu ») ;
    - Campagnes actives ;
    - Budget consommé ;
-   - Commissions ClipBoost (`money(…, { signed: true })` vert : argent entrant pour la plateforme).
+   - Commissions LOOP (`money(…, { signed: true })` vert : argent entrant pour la plateforme).
 3. **Rangée :**
    - « Nouvelles inscriptions » : `barChart(…, { tone: "brand", unit: "inscription", integer: true })` ;
    - « Activité récente » : liste `divide-y divide-line` (`eventIcon`, texte `text-small`, temps `text-xs text-fg-subtle`). **État vide obligatoire** : « Aucune activité sur les 7 derniers jours ».
@@ -2122,7 +2148,7 @@ Résultats de `validate_palette.js` :
     - « Gains libérés après 3 jours de contrôle » (`shield`) ;
     - « Commission affichée, aucun frais caché » (`check`) ;
   - **courbe décorative sans chiffres** : `<div class="mt-10 opacity-90">${cumulativeChart([0,2,1,4,3,6,5,8,9,7,11,12], { h: "h-20", onNight: true, label: "Illustration" })}</div>`, avec `aria-hidden="true"` sur le conteneur (c'est une illustration) ;
-  - pied `mt-10 flex items-center gap-2 text-xs text-on-brand/65` : « © 2026 ClipBoost · Fait en Algérie » + `flagDz()`.
+  - pied `mt-10 flex items-center gap-2 text-xs text-on-brand/65` : « © 2026 LOOP · Fait en Algérie » + `flagDz()`.
 - **Panneau droit** `flex flex-col px-4 py-6 sm:px-10` :
   - barre `flex items-center justify-between` : `<span class="lg:invisible">${logo({ size: "sm" })}</span>`, puis `btn("ghost", "sm")` « Retour au site » (icône `arrowLeft`) et `themeToggle()` ;
   - formulaire `mx-auto my-auto w-full max-w-sm py-10` : `h1` `text-title text-fg`, sous-titre `mt-2 text-sm text-fg-muted`, `mt-8 grid gap-4`, champs `inputCls + inputLg` ;
@@ -2201,11 +2227,11 @@ const ON_COLOR_GHOST = "bg-on-brand/10 text-on-brand ring-1 ring-inset ring-on-b
 ### 7.2 `Logo` (F), props `{ className?: string }`
 
 ```tsx
-<a href="/" className={`inline-flex items-center gap-2.5 rounded-control ${FOCUS} ${className ?? ""}`} aria-label="ClipBoost, accueil">
+<a href="/" className={`inline-flex items-center gap-2.5 rounded-control ${FOCUS} ${className ?? ""}`} aria-label="LOOP, accueil">
   <span className="grid size-9 shrink-0 place-items-center rounded-tile bg-brand text-on-brand">
     <svg viewBox="0 0 24 24" className="size-[18px] translate-x-px" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
   </span>
-  <span className="inline-block -skew-x-6 font-display text-[1.375rem] font-extrabold leading-none tracking-[-0.03em] text-fg" aria-hidden="true">ClipBoost</span>
+  <span className="inline-block -skew-x-6 font-display text-[1.375rem] font-extrabold leading-none tracking-[-0.03em] text-fg" aria-hidden="true">LOOP</span>
 </a>
 ```
 
@@ -2370,7 +2396,7 @@ export function formatDA(value: number, { signed = false }: { signed?: boolean }
   - `<Logo />` + phrase `mt-4 max-w-xs text-small text-fg-muted` ;
   - titres de colonne `text-small font-semibold text-fg` ;
   - liens `text-small text-fg-muted hover:text-fg` ;
-  - barre basse `flex flex-col gap-3 border-t border-line py-6 text-xs text-fg-subtle sm:flex-row sm:items-center sm:justify-between` : « © 2026 ClipBoost » seul.
+  - barre basse `flex flex-col gap-3 border-t border-line py-6 text-xs text-fg-subtle sm:flex-row sm:items-center sm:justify-between` : « © 2026 LOOP » seul.
 - **`app/page.tsx`** :
   - sections dans l'ordre : `Hero`, `StatsStrip`, `HowItWorks`, `Audiences`, `Testimonials`, `Faq`, `FinalCta` ;
   - ajouter un lien d'évitement en premier enfant : `<a href="#contenu" className="fixed left-4 top-3 z-[60] -translate-y-20 rounded-control bg-surface-raised px-4 py-2 text-sm font-medium text-fg shadow-popover transition-transform focus:translate-y-0">Aller au contenu</a>` ;
@@ -2382,7 +2408,7 @@ export function formatDA(value: number, { signed = false }: { signed?: boolean }
 
 **Logo**
 - **Symbole :** carré `bg-brand` arrondi (`size-9 rounded-tile`, `size-8 rounded-[10px]` en `sm`) + triangle « play » blanc plein. Identique au favicon.
-- **Mot-symbole :** « ClipBoost » en **Plus Jakarta Sans 800**, `tracking-[-0.03em]`, oblique contrôlé par `inline-block -skew-x-6` (pas de faux italique synthétisé).
+- **Mot-symbole :** « LOOP » en **Plus Jakarta Sans 800**, `tracking-[-0.03em]`, oblique contrôlé par `inline-block -skew-x-6` (pas de faux italique synthétisé).
   - Tailles : 22 px (`md` : landing, auth), 18 px (`sm` : coquille de l'app).
   - Couleurs : `text-fg` sur surface, `text-on-brand` sur `night`.
 - **Tag de rôle** (`roleBadge`) à droite du logo pour l'agence et l'admin.

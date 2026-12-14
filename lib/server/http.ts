@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 
@@ -63,8 +64,8 @@ async function reportUnexpected(req: NextRequest, ctx: unknown, err: unknown) {
 }
 
 /**
- * Enveloppe commune des routes : erreurs JSON homogènes et protection CSRF
- * (une requête qui modifie des données doit venir du site lui-même).
+ * Enveloppe commune des routes : erreurs JSON homogènes et protection CSRF (une requête qui modifie des données doit
+ * venir du site lui-même : en-tête Origin, sinon Sec-Fetch-Site ; cookies de session SameSite=Lax en plus).
  * `crossSite` : route appelée par un autre serveur (webhook de Chargily), sans contrôle de l'origine ; elle doit
  * authentifier la requête elle-même (signature).
  */
@@ -75,6 +76,12 @@ export function route<C>(handler: Handler<C>, { crossSite = false } = {}): Handl
         const origin = req.headers.get("origin");
         // « Origin: null » (page locale, iframe isolée, redirection d'un autre site) n'est pas une adresse : refusée aussi.
         if (origin && hostOf(origin) !== req.headers.get("host")) throw forbidden("Origine non autorisée");
+        // Sans en-tête Origin, Sec-Fetch-Site (envoyé par les navigateurs actuels, impossible à imposer par une page) doit
+        // dire que la requête vient du site lui-même : « same-site » (un sous-domaine voisin) et « cross-site » sont
+        // refusés (audit du 14 décembre, point 5). Un client hors navigateur n'envoie ni l'un ni l'autre : il n'a pas
+        // les cookies d'un visiteur, donc rien à détourner.
+        const site = req.headers.get("sec-fetch-site");
+        if (!origin && site && site !== "same-origin" && site !== "none") throw forbidden("Origine non autorisée");
       }
       return await handler(req, ctx);
     } catch (err) {
@@ -125,8 +132,29 @@ export async function body<T>(req: NextRequest, schema: ZodType<T>): Promise<T> 
 }
 
 /**
- * Adresse IP du client, sujet des limites de requêtes par adresse (lib/server/rate-limit.ts) : première adresse de
- * X-Forwarded-For. Sur Vercel, cet en-tête est réécrit par la plateforme (le client ne peut pas l'imposer) ; derrière
- * un autre hébergeur, son proxy doit faire de même.
+ * Adresse IP du client, sujet des limites de requêtes par adresse (lib/server/rate-limit.ts). Seul un en-tête écrit par
+ * un proxy de confiance compte (audit du 14 décembre, point 6) :
+ * - sur Vercel (VERCEL=1), X-Vercel-Forwarded-For puis X-Forwarded-For : Vercel les réécrit et ne transmet pas une
+ *   adresse imposée par le client (documentation « Request headers » de Vercel) ;
+ * - ailleurs, derrière TRUSTED_PROXY_HOPS proxys (1 par défaut, de 1 à 5 : nginx, Caddy, un répartiteur de charge…),
+ *   l'adresse ajoutée par le proxy le plus éloigné de confiance : la N-ième entrée en partant de la fin. Les entrées
+ *   plus à gauche viennent du client et peuvent être inventées : elles sont ignorées.
+ * Une valeur qui n'est pas une adresse IP donne « inconnue » (toutes ces requêtes partagent alors la même limite).
  */
-export const clientIp = (req: NextRequest) => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+export function clientIp(req: Pick<NextRequest, "headers">, env: Record<string, string | undefined> = process.env): string {
+  const entries = (name: string) => (req.headers.get(name) ?? "").split(",").map((e) => e.trim()).filter(Boolean);
+  let ip: string | undefined;
+  if (env.VERCEL === "1") ip = entries("x-vercel-forwarded-for")[0] ?? entries("x-forwarded-for")[0];
+  else {
+    const list = entries("x-forwarded-for");
+    ip = list[list.length - trustedHops(env)] ?? list[0];
+  }
+  if (!ip) return "local";
+  return isIP(ip) ? ip : "inconnue";
+}
+
+/** Nombre de proxys de confiance devant le serveur hors de Vercel (TRUSTED_PROXY_HOPS, 1 par défaut). */
+export function trustedHops(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.TRUSTED_PROXY_HOPS ?? 1);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+}

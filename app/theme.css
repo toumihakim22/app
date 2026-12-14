@@ -1,5 +1,5 @@
 /*
- * app/theme.css — Thème ClipBoost : seule source des tokens (couleurs claires, typographie, rayons,
+ * app/theme.css — Thème LOOP : seule source des tokens (couleurs claires, typographie, rayons,
  * ombres, mouvement) et des polices. Importé par app/globals.css (Next.js) et web/styles.css (/espace).
  * Les valeurs sombres sont dans app/dark.css (bascule de variables sous html.dark, rien d'autre).
  */
@@ -80,92 +80,98 @@
   @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
   @keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
 
-  /* ---------- Couleurs : valeurs CLAIRES (app/dark.css les redéfinit sous html.dark) ---------- */
-  --color-canvas: #f5f6f8;
+  /* ---------- Couleurs : valeurs CLAIRES (app/dark.css les redéfinit sous html.dark) ----------
+     Palette LOOP (décembre 2026) : noir #0B0B0B, gris #151515, orange #FF6B00 / #FF8A00, blanc, crème #F5F0EB,
+     gris #A1A1AA, vert #22C55E, rouge #EF4444. Là où une couleur de la palette n'atteint pas le contraste WCAG AA
+     (orange ou vert sur blanc, rouge sous un texte blanc), une nuance plus foncée de la même teinte la remplace
+     pour le texte et les bordures ; la valeur de la palette reste pour les aplats. Contrastes en commentaire. */
+  --color-canvas: #f5f0eb;
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
-  --color-subtle: #f0f2f5;
-  --color-muted: #e8ebf0;
-  --color-line: #e3e6eb;
-  --color-line-strong: #cdd2da;
-  --color-line-control: #808897;
-  --color-fg: #1f2430;
-  --color-fg-muted: #4b5263;
-  --color-fg-subtle: #5f6676;
-  --color-fg-disabled: #9aa1ad;
-  --color-inverse: #1f2430;
+  --color-subtle: #faf7f3;
+  --color-muted: #f0eae3;
+  --color-line: #e8e1d9;
+  --color-line-strong: #d6ccc2;
+  --color-line-control: #8c8279;      /* 3,76:1 sur blanc (bordure de champ ≥ 3:1) */
+  --color-fg: #0b0b0b;                /* 17,4:1 sur crème */
+  --color-fg-muted: #52525b;          /* 7,7:1 sur blanc, 6,8:1 sur crème */
+  --color-fg-subtle: #63636b;         /* 5,3:1 sur crème */
+  --color-fg-disabled: #a1a1aa;
+  --color-inverse: #0b0b0b;
   --color-fg-inverse: #ffffff;
-  --color-overlay: rgb(15 18 25 / 0.48);
-  --color-focus: #7c3aed;
+  --color-overlay: rgb(11 11 11 / 0.5);
+  --color-focus: #c2410c;             /* 5,2:1 sur blanc */
 
   /* Fixes (ne basculent jamais) */
-  --color-on-brand: #ffffff;          /* texte ET fond blanc posé sur violet, nuit ou couverture */
-  --color-night: #11141b;             /* panneaux toujours sombres : auth, CTA final, puces sur couverture */
-  --color-night-raised: #1b1f29;
-  --color-night-line: #2b303c;
-  --color-night-income: #5eead4;     /* courbe et point sur bg-night */
-  --color-cta-panel: #11141b;         /* panneau du CTA final : nuit en clair, relevé en sombre (app/dark.css) */
-  --color-cta-line: #2b303c;
-  --color-avatar-1: #7c3aed;
-  --color-avatar-2: #0f766e;
-  --color-avatar-3: #b45309;
+  --color-on-brand: #ffffff;          /* texte ET fond blanc posé sur nuit, couverture, avatar ou rouge */
+  --color-on-accent: #0b0b0b;         /* texte posé sur l'orange de la marque (bg-brand) : 6,9:1 ; le blanc n'y fait que 2,9:1 */
+  --color-night: #0b0b0b;             /* panneaux toujours sombres : auth, CTA final, puces sur couverture */
+  --color-night-raised: #151515;
+  --color-night-line: #2a2a2a;
+  --color-night-income: #22c55e;      /* courbe et point sur bg-night */
+  --color-cta-panel: #0b0b0b;         /* panneau du CTA final : nuit en clair, relevé en sombre (app/dark.css) */
+  --color-cta-line: #2a2a2a;
+  /* Avatars : texte blanc ≥ 4,9:1 sur chaque fond. */
+  --color-avatar-1: #c2410c;
+  --color-avatar-2: #15803d;
+  --color-avatar-3: #a16207;
   --color-avatar-4: #0369a1;
   --color-avatar-5: #be185d;
-  --color-avatar-6: #475569;
+  --color-avatar-6: #52525b;
   /* Badge de vérification (agences) : bleu « vérifié » des réseaux sociaux, identique en clair et en sombre. */
   --color-verified: #1d9bf0;
 
-  --color-brand-50: #f5f3ff;
-  --color-brand-100: #ede9fe;
-  --color-brand-200: #ddd6fe;
-  --color-brand-300: #c4b5fd;
-  --color-brand-400: #a78bfa;
-  --color-brand-500: #8b5cf6;
-  --color-brand-600: #7c3aed;
-  --color-brand-700: #6d28d9;
-  --color-brand-800: #5b21b6;
-  --color-brand-900: #4c1d95;
-  --color-brand-950: #2e1065;
-  --color-brand: #7c3aed;
-  --color-brand-hover: #6d28d9;
-  --color-brand-active: #5b21b6;
-  --color-brand-fg: #6d28d9;
-  --color-brand-soft: #f5f3ff;
-  --color-brand-soft-hover: #ede9fe;
-  --color-brand-line: #c4b5fd;
-  --color-brand-panel: #7c3aed;
+  --color-brand-50: #fff6ee;
+  --color-brand-100: #ffe8d4;
+  --color-brand-200: #ffcda8;
+  --color-brand-300: #ffaa70;
+  --color-brand-400: #ff8a00;
+  --color-brand-500: #ff6b00;
+  --color-brand-600: #e05e00;
+  --color-brand-700: #c2410c;
+  --color-brand-800: #9a3412;
+  --color-brand-900: #7c2d12;
+  --color-brand-950: #431407;
+  --color-brand: #ff6b00;             /* aplat orange LOOP, texte noir dessus (on-accent) */
+  --color-brand-hover: #ff8a00;
+  --color-brand-active: #e05e00;
+  --color-brand-fg: #c2410c;          /* texte et icônes orange sur fond clair : 5,2:1 */
+  --color-brand-soft: #fff6ee;
+  --color-brand-soft-hover: #ffe8d4;
+  --color-brand-line: #ffc79a;
+  --color-brand-panel: #0b0b0b;       /* grande surface de marque : noir LOOP, texte blanc */
 
-  --color-success-bg: #effaf7;  --color-success-fg: #0f766e;  --color-success-border: #b3e6dc;  --color-success-solid: #0d9488;
-  --color-warning-bg: #fff8eb;  --color-warning-fg: #b45309;  --color-warning-border: #fcdca4;  --color-warning-solid: #d97706;
-  --color-danger-bg: #fff1f3;   --color-danger-fg: #be123c;   --color-danger-border: #fecdd6;   --color-danger-solid: #e11d48;
-  --color-danger-solid-hover: #be123c;
+  --color-success-bg: #effbf3;  --color-success-fg: #15803d;  --color-success-border: #bbf0cd;  --color-success-solid: #16a34a;
+  --color-warning-bg: #fefce8;  --color-warning-fg: #a16207;  --color-warning-border: #fde68a;  --color-warning-solid: #ca8a04;
+  --color-danger-bg: #fef2f2;   --color-danger-fg: #b91c1c;   --color-danger-border: #fecaca;   --color-danger-solid: #dc2626;
+  --color-danger-solid-hover: #b91c1c;
   --color-info-bg: #eff8ff;     --color-info-fg: #0369a1;     --color-info-border: #bfe3fb;     --color-info-solid: #0284c7;
-  --color-idle-bg: #f0f2f5;     --color-idle-fg: #4b5263;     --color-idle-border: #dde1e7;     --color-idle-solid: #8a92a0;
+  --color-idle-bg: #f4f1ed;     --color-idle-fg: #52525b;     --color-idle-border: #e4ded7;     --color-idle-solid: #a1a1aa;
 
-  --color-income: #0f766e;
-  --color-income-soft: #effaf7;
+  --color-income: #15803d;
+  --color-income-soft: #effbf3;
 
-  --color-chart-1: #7c3aed;
+  --color-chart-1: #e05e00;
   --color-chart-2: #0284c7;
-  --color-chart-3: #d97706;
+  --color-chart-3: #7c3aed;
   --color-chart-4: #db2777;
-  --color-chart-income: #0f766e;
-  --color-chart-brand: #7c3aed;
-  --color-chart-grid: #eceef2;
-  --color-chart-axis: #cdd2da;
+  --color-chart-income: #16a34a;
+  --color-chart-brand: #e05e00;
+  --color-chart-grid: #eee8e1;
+  --color-chart-axis: #d6ccc2;
 
-  --color-toast-success: #5eead4;
-  --color-toast-danger: #fda4af;
-  --color-toast-info: #c4b5fd;
+  --color-toast-success: #4ade80;
+  --color-toast-danger: #fca5a5;
+  --color-toast-info: #ffb070;
 }
 
 :root {
   color-scheme: light;
-  --elev-control: 0 1px 2px 0 rgb(16 24 40 / 0.05);
-  --elev-card: 0 1px 2px 0 rgb(16 24 40 / 0.04), 0 1px 3px 0 rgb(16 24 40 / 0.03);
-  --elev-card-hover: 0 4px 12px -2px rgb(16 24 40 / 0.08), 0 1px 3px 0 rgb(16 24 40 / 0.05);
-  --elev-popover: 0 12px 32px -6px rgb(16 24 40 / 0.14), 0 2px 6px -1px rgb(16 24 40 / 0.06);
-  --elev-modal: 0 24px 64px -16px rgb(16 24 40 / 0.28), 0 4px 12px -4px rgb(16 24 40 / 0.08);
+  --elev-control: 0 1px 2px 0 rgb(11 11 11 / 0.05);
+  --elev-card: 0 1px 2px 0 rgb(11 11 11 / 0.04), 0 1px 3px 0 rgb(11 11 11 / 0.03);
+  --elev-card-hover: 0 4px 12px -2px rgb(11 11 11 / 0.08), 0 1px 3px 0 rgb(11 11 11 / 0.05);
+  --elev-popover: 0 12px 32px -6px rgb(11 11 11 / 0.14), 0 2px 6px -1px rgb(11 11 11 / 0.06);
+  --elev-modal: 0 24px 64px -16px rgb(11 11 11 / 0.28), 0 4px 12px -4px rgb(11 11 11 / 0.08);
   --cover-filter: none;
 }
 

@@ -7,7 +7,7 @@ import { clipperMessageText, replyText } from "./rules";
 type Person = { id: string; name: string };
 type Camp = { id: string; title: string };
 
-/** to « admins » : chaque administrateur (campagne de ClipBoost). read : notification déjà lue. */
+/** to « admins » : chaque administrateur (campagne de LOOP). read : notification déjà lue. */
 export type DemoNote = { to: string | "admins"; days: number; text: string; link: string; read: boolean };
 export type DemoMessage = { campaignId: string; clipperId: string; senderId: string; body: string; days: number; read: boolean };
 

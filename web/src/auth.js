@@ -6,7 +6,7 @@
 // une seule fois, au chargement, puis retiré de l'adresse (un rechargement ne réaffiche pas le message) ; le message
 // s'affiche sur la page de connexion (state.auth.oauthError, posé par resetAuth au démarrage). Le fournisseur choisi
 // est noté dans sessionStorage juste avant le départ (authStartOAuth) : le message « email non vérifié » peut le nommer.
-const AUTH_OAUTH_KEY = "clipboost-oauth";
+const AUTH_OAUTH_KEY = "loop-oauth";
 let authOAuthPending = (() => {
   let provider = "";
   try { provider = sessionStorage.getItem(AUTH_OAUTH_KEY) || ""; sessionStorage.removeItem(AUTH_OAUTH_KEY); } catch (e) {}
@@ -28,7 +28,7 @@ let authOAuthPending = (() => {
 // accompagne l'inscription d'un clipper, par email comme avec Google, Apple ou Discord. L'écran d'inscription affiche
 // « Invité par {prénom} » si le code est valable (GET /api/referral/<code>) ; un code inconnu est oublié sans message
 // (l'inscription reste possible). Le code est oublié dès qu'un compte est ouvert (authForgetReferral, appelé par refresh).
-const AUTH_REF_KEY = "clipboost-ref";
+const AUTH_REF_KEY = "loop-ref";
 const AUTH_REF_DAYS = 30;
 // Même règle que normalizeReferralCode (lib/server/rules.ts) : 4 à 16 lettres ou chiffres, en majuscules.
 const authRefCode = (v) => { const c = String(v || "").trim().toUpperCase(); return /^[A-Z0-9]{4,16}$/.test(c) ? c : ""; };
@@ -221,7 +221,7 @@ function authDemoIdentity(provider, mode, role) {
   const typed = form ? Object.fromEntries(new FormData(form)) : {};
   const email = String(typed.email || "").trim().toLowerCase(), validEmail = isEmail(email);
   if (mode === "login") {
-    if (!validEmail) return { name: "Yacine Benali", email: "yacine@clipboost.dz" };
+    if (!validEmail) return { name: "Yacine Benali", email: "yacine@loop.demo" };
     const known = authDemo().find((d) => d.email === email);
     return { name: known ? known.name : authNameFromEmail(email), email };
   }
@@ -235,7 +235,7 @@ function authDemoIdentity(provider, mode, role) {
 const authNameFromEmail = (email) => email.split("@")[0].split(/[._+-]+/).filter(Boolean)
   .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") || email.split("@")[0];
 
-// Deux flèches opposées entre la marque du fournisseur et celle de ClipBoost (échange de données).
+// Deux flèches opposées entre la marque du fournisseur et celle de LOOP (échange de données).
 const AUTH_EXCHANGE = `<svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h15m-3.5-3.5L19 8.5 15.5 12M20 15.5H5m3.5 3.5L5 15.5 8.5 12"/></svg>`;
 
 // Fenêtre « Continuer avec … » (state.modal = { type: "auth-oauth", provider, mode, role, identity, error, errors,
@@ -269,7 +269,7 @@ function authModal() {
         <div class="flex items-center gap-3 text-fg-subtle" aria-hidden="true">
           <span class="grid size-12 place-items-center rounded-full border border-line bg-surface text-fg shadow-control">${P.mark("size-6")}</span>
           ${AUTH_EXCHANGE}
-          <span class="grid size-12 place-items-center rounded-full bg-brand text-on-brand">${icon("play", "size-5 translate-x-px", true)}</span>
+          <span class="grid size-12 place-items-center rounded-full bg-brand text-on-accent">${icon("play", "size-5 translate-x-px", true)}</span>
         </div>
         <p class="mt-3 text-sm text-fg-muted">${t("{provider} partagera votre nom et votre adresse email avec {brand}.", { provider: P.name })}</p>
       </div>
@@ -381,7 +381,7 @@ function authPwdField({ id, label, name, autocomplete, toggle = false, meter = f
 
 // Erreur renvoyée par le serveur (ou contrôle local) : alerte en tête de formulaire, dans la langue choisie.
 const authError = (msg) => (msg ? alertBox("danger", esc(tServer(msg))) : "");
-// Bouton principal : violet sur tous les écrans d'authentification.
+// Bouton principal : orange LOOP (texte noir) sur tous les écrans d'authentification.
 const authSubmit = (label) => `<button type="submit" class="${btn("primary", "lg", "w-full")}">${label}</button>`;
 const authLinkLine = (text, href, label) => `<p class="mt-6 text-center text-sm text-fg-muted">${text} <a href="${href}" class="${btn("link")}">${label}</a></p>`;
 const AUTH_BACK = `inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-fg-muted transition-colors duration-150 hover:text-fg [&_svg]:size-4 [&_svg]:rtl:-scale-x-100 ${FOCUS}`;

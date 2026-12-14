@@ -16,7 +16,7 @@ export type DocumentCustomer = { name: string; email: string; contact: string | 
 export const documentCustomer = (u: { name: string; email: string; role: string; contact: string | null }): DocumentCustomer =>
   ({ name: u.name, email: u.email, contact: u.role === "agence" ? u.contact : null });
 
-/** Émetteur des documents : ClipBoost, et les mentions légales facultatives (COMPANY_NAME, COMPANY_ADDRESS, COMPANY_TAX_ID). */
+/** Émetteur des documents : LOOP, et les mentions légales facultatives (COMPANY_NAME, COMPANY_ADDRESS, COMPANY_TAX_ID). */
 export type Company = { name: string; address: string; taxId: string };
 
 /** Mentions de l'émetteur lues dans l'environnement (serveur) ; vides, elles sont omises du document. */
@@ -129,9 +129,10 @@ function methodText(t: DocumentData["transaction"], L: Labels) {
   return text;
 }
 
-// Palette du document : violet de la marque, encre, gris de texte secondaire et de filets, fond des encadrés.
-const BRAND = hex("#7c3aed"), BRAND_DARK = hex("#5b21b6"), BRAND_SOFT = hex("#f3eefe"), BRAND_ON = hex("#e9ddff");
-const INK = hex("#1f1b2d"), MUTED = hex("#6b6880"), LINE = hex("#e4e1ee"), PANEL = hex("#f7f6fb"), WHITE: Rgb = [1, 1, 1], SUCCESS = hex("#15803d");
+// Palette du document (LOOP) : bandeau et total en noir, accents orange, encre, gris de texte secondaire et de filets,
+// fond crème des encadrés. BRAND_DARK (orange foncé #c2410c, 5,2:1 sur blanc) pour les petits textes orange.
+const BRAND = hex("#0b0b0b"), BRAND_DARK = hex("#c2410c"), BRAND_SOFT = hex("#fff6ee"), BRAND_ON = hex("#ff8a00");
+const INK = hex("#0b0b0b"), MUTED = hex("#52525b"), LINE = hex("#e8e1d9"), PANEL = hex("#faf7f3"), WHITE: Rgb = [1, 1, 1], SUCCESS = hex("#15803d");
 
 /** Facture ou reçu : un document A4 d'une page (bandeau, parties, informations, lignes, totaux, mentions, pied). */
 function renderDocument(d: DocumentData): Uint8Array<ArrayBuffer> {
@@ -141,7 +142,7 @@ function renderDocument(d: DocumentData): Uint8Array<ArrayBuffer> {
   const W = A4.width, H = A4.height, M = 48, R = W - M;
   const t = d.transaction, gross = Math.abs(t.amount);
 
-  // Bandeau de la marque : « ClipBoost » à gauche, type et numéro du document à droite.
+  // Bandeau de la marque : « LOOP » à gauche, type et numéro du document à droite.
   p.rect(0, H - 118, W, 118, { fill: BRAND });
   p.text(M, H - 62, BRAND_NAME, { size: 28, font: "bold", color: WHITE });
   p.text(M, H - 82, L.tagline, { size: 10, color: BRAND_ON });
@@ -282,7 +283,7 @@ const ROLE_LABEL: Record<string, string> = { clipper: "Clipper", agence: "Agence
 
 /**
  * Origine d'un gain : clip d'une campagne d'agence (payé par le budget de l'agence), clip d'une campagne de l'équipe
- * (isTeamCampaign), prime du classement ou prime de parrainage (ces trois-là payées par ClipBoost lui-même).
+ * (isTeamCampaign), prime du classement ou prime de parrainage (ces trois-là payées par LOOP lui-même).
  */
 export type GainSource = "agence" | "equipe" | "classement" | "parrainage";
 const GAIN_CATEGORY: Record<GainSource, string> = {
@@ -322,5 +323,5 @@ export function transactionsCsv(rows: CsvTransaction[]): string {
   return `﻿${lines.join("\r\n")}\r\n`;
 }
 
-/** Nom du fichier exporté : « clipboost-transactions-2026-10-19.csv ». */
+/** Nom du fichier exporté : « loop-transactions-2026-10-19.csv ». */
 export const csvFilename = (now = new Date()) => `${BRAND_SLUG}-transactions-${now.toISOString().slice(0, 10)}.csv`;

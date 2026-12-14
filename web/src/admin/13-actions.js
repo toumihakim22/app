@@ -163,7 +163,7 @@ function handleAdminSubmit(form, data) {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ type: data.type, status: data.status, from, to })) if (v) q.set(k, v);
     const query = q.toString();
-    return downloadFile(`/api/admin/transactions/export${query ? `?${query}` : ""}`, "clipboost-transactions.csv").then((ok) => {
+    return downloadFile(`/api/admin/transactions/export${query ? `?${query}` : ""}`, "loop-transactions.csv").then((ok) => {
       if (!ok) return;
       state.modal = null;
       render();

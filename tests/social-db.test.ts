@@ -11,7 +11,7 @@ import { PLATFORM_ENV } from "../lib/server/platforms";
 import { addSocialAccount, removeSocialAccount, verifySocialAccount } from "../lib/server/services/social";
 import { addSocialAccount as insertSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-social-"));
+after(tempPglite("loop-social-"));
 for (const k of [...Object.values(PLATFORM_ENV).flat(), "DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 
@@ -48,7 +48,7 @@ test("comptes sociaux : ajout, code gardé, un compte vérifié par clipper et p
   // Un compte vérifié par un clipper ne peut pas l'être par un autre (à l'ajout comme à la vérification).
   await assert.rejects(addSocialAccount(lina, { platform: "Instagram", handle: "@amira.style" }), isApiError(400, "Ce compte est déjà vérifié par un autre clipper"));
   const linaFb = await addSocialAccount(lina, { platform: "Facebook", handle: "facebook.com/DzSketchs" });
-  assert.match(linaFb.code, /^CB-[A-HJ-NP-Z2-9]{4}$/);
+  assert.match(linaFb.code, /^LOOP-[A-HJ-NP-Z2-9]{4}$/);
   assert.equal((await account(linaFb.id)).handle, "dzsketchs");
   const amiraFb = await addSocialAccount(amira, { platform: "Facebook", handle: "dzsketchs" });
   assert.notEqual(amiraFb.code, linaFb.code);

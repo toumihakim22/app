@@ -6,10 +6,11 @@
 //    vers la page de consentement.
 // 2. Retour sur /api/auth/oauth/<fournisseur>/callback (GET ; POST pour Apple, « form_post ») : l'état reçu doit être
 //    celui du cookie (comparaison à temps constant), puis le code est échangé contre l'identité du compte.
-// Le compte ClipBoost est ensuite retrouvé, relié ou créé par oauthSignIn (services/accounts.ts).
+// Le compte LOOP est ensuite retrouvé, relié ou créé par oauthSignIn (services/accounts.ts).
 import { createHash, createPrivateKey, randomBytes, sign, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { jwtSignatureError } from "./jwt";
 import { captureError } from "./monitoring";
 import { normalizeReferralCode } from "./rules";
 import { OAUTH_PROVIDERS, type OAuthProvider } from "./validation";
@@ -44,6 +45,7 @@ const PROVIDERS = {
     token: "https://oauth2.googleapis.com/token",
     scope: "openid email profile",
     issuers: ["https://accounts.google.com", "accounts.google.com"],
+    jwks: "https://www.googleapis.com/oauth2/v3/certs",
     configured: () => !!(env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET")),
     clientId: () => env("GOOGLE_CLIENT_ID"),
   },
@@ -52,6 +54,7 @@ const PROVIDERS = {
     token: "https://discord.com/api/oauth2/token",
     scope: "identify email",
     issuers: [],
+    jwks: "",
     configured: () => !!(env("DISCORD_CLIENT_ID") && env("DISCORD_CLIENT_SECRET")),
     clientId: () => env("DISCORD_CLIENT_ID"),
   },
@@ -60,6 +63,7 @@ const PROVIDERS = {
     token: "https://appleid.apple.com/auth/token",
     scope: "name email",
     issuers: ["https://appleid.apple.com"],
+    jwks: "https://appleid.apple.com/auth/keys",
     configured: () => !!(env("APPLE_CLIENT_ID") && env("APPLE_TEAM_ID") && env("APPLE_KEY_ID") && env("APPLE_PRIVATE_KEY")),
     clientId: () => env("APPLE_CLIENT_ID"),
   },
@@ -200,12 +204,16 @@ const tokenRequest = (url: string, form: Record<string, string>) =>
   call(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams(form) });
 
 /**
- * Revendications d'un id_token OpenID Connect : émetteur, audience, expiration et nonce vérifiés.
- * La signature n'est pas vérifiée : le jeton vient directement du point de terminaison « token » du fournisseur,
- * sur une connexion TLS authentifiée et en échange du secret client (OpenID Connect Core, § 3.1.3.7, point 6).
+ * Revendications d'un id_token OpenID Connect : signature RS256 vérifiée avec les clés publiques du fournisseur (jwks,
+ * lib/server/jwt.ts), puis émetteur, audience, expiration et nonce. Le jeton arrive pourtant directement du point de
+ * terminaison « token », en TLS et en échange du secret client (OpenID Connect Core, § 3.1.3.7) : la signature est
+ * vérifiée en plus, à la demande de l'audit du 14 décembre (point 4), pour qu'un jeton modifié soit toujours refusé.
  */
-function idTokenClaims(token: unknown, issuers: string[], clientId: string, nonce: string) {
+async function idTokenClaims(token: unknown, conf: { issuers: string[]; jwks: string }, clientId: string, nonce: string) {
+  const { issuers } = conf;
   if (typeof token !== "string" || token.split(".").length !== 3) throw new OAuthError("failed", "id_token absent");
+  const signature = await jwtSignatureError(token, conf.jwks);
+  if (signature) throw new OAuthError("failed", `id_token : ${signature}`);
   let c: Record<string, unknown>;
   try {
     c = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
@@ -241,7 +249,7 @@ async function exchange(provider: OAuthProvider, req: NextRequest, flow: Flow, p
   const base = { grant_type: "authorization_code", code: params.code, redirect_uri: redirectUri, client_id: clientId };
   if (provider === "google") {
     const tok = await tokenRequest(conf.token, { ...base, client_secret: env("GOOGLE_CLIENT_SECRET"), code_verifier: flow.v });
-    const c = idTokenClaims(tok.id_token, conf.issuers, clientId, flow.n);
+    const c = await idTokenClaims(tok.id_token, conf, clientId, flow.n);
     if (!text(c.email) || !verifiedFlag(c.email_verified)) throw new OAuthError("email");
     return { provider, subject: String(c.sub), email: text(c.email), name: text(c.name) || [text(c.given_name), text(c.family_name)].filter(Boolean).join(" ") };
   }
@@ -254,7 +262,7 @@ async function exchange(provider: OAuthProvider, req: NextRequest, flow: Flow, p
     return { provider, subject: me.id, email: text(me.email), name: text(me.global_name) || text(me.username) };
   }
   const tok = await tokenRequest(conf.token, { ...base, client_secret: appleClientSecret() });
-  const c = idTokenClaims(tok.id_token, conf.issuers, clientId, flow.n);
+  const c = await idTokenClaims(tok.id_token, conf, clientId, flow.n);
   if (!text(c.email) || !verifiedFlag(c.email_verified)) throw new OAuthError("email");
   // Apple n'envoie le nom qu'à la première autorisation, dans le champ « user » du formulaire de retour.
   let name = "";

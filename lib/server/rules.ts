@@ -27,10 +27,10 @@ export function payoutFor(views: number, c: PayoutCampaign): number {
 /** Vues nécessaires pour atteindre un montant donné. */
 export const viewsFor = (amount: number, rate: number) => Math.ceil((amount * 1000) / rate);
 
-/** Commission ClipBoost sur un budget (pourcentage de la campagne), arrondie au dinar le plus proche. */
+/** Commission LOOP sur un budget (pourcentage de la campagne), arrondie au dinar le plus proche. */
 export const commissionOn = (budget: number, commissionRate: number) => Math.round((budget * commissionRate) / 100);
 
-/** Montant à prélever sur le crédit de l'agence : budget + commission ClipBoost. */
+/** Montant à prélever sur le crédit de l'agence : budget + commission LOOP. */
 export const fundingCost = (budget: number, commissionRate: number) => budget + commissionOn(budget, commissionRate);
 
 /**
@@ -56,8 +56,8 @@ export function endRefund(c: { budget: number; spent: number; reserved: number; 
 export type Tally = { amount: number; count: number };
 
 /**
- * Comptabilité de ClipBoost (vue d'ensemble de l'admin), depuis l'ouverture. Revenus : la commission sur le budget
- * consommé des campagnes d'agences (commissionOn). Coûts payés par ClipBoost lui-même : les primes du classement et de
+ * Comptabilité de LOOP (vue d'ensemble de l'admin), depuis l'ouverture. Revenus : la commission sur le budget
+ * consommé des campagnes d'agences (commissionOn). Coûts payés par LOOP lui-même : les primes du classement et de
  * parrainage versées, et les gains versés sur ses propres campagnes (team : campagne de l'équipe, isTeamCampaign),
  * qu'aucune agence ne finance. balance : commissions moins ces coûts. Indicatif : hors frais de retrait instantané,
  * frais bancaires ou de paiement et charges de l'entreprise.
@@ -142,15 +142,15 @@ export const WEAK_PASSWORD = "Le mot de passe doit contenir au moins 8 caractèr
 /** Changement du mot de passe depuis le profil. */
 export const WEAK_NEW_PASSWORD = "Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre";
 
-// ---------- Comptes sociaux des clippers (code « CB-XXXX » dans la bio) ----------
+// ---------- Comptes sociaux des clippers (code « LOOP-XXXX » dans la bio) ----------
 
 /** Alphabet des codes : sans signes ambigus (0/O, 1/I/L). 32 signes : un octet aléatoire modulo 32 reste uniforme. */
 export const SOCIAL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/** Code de vérification « CB-XXXX » tiré de 4 octets aléatoires (node:crypto sur le serveur, Web Crypto hors ligne). */
-export const socialCode = (bytes: ArrayLike<number>) => `CB-${Array.from({ length: 4 }, (_, i) => SOCIAL_CODE_ALPHABET[bytes[i] % 32]).join("")}`;
+/** Code de vérification « LOOP-XXXX » tiré de 4 octets aléatoires (node:crypto sur le serveur, Web Crypto hors ligne). */
+export const socialCode = (bytes: ArrayLike<number>) => `LOOP-${Array.from({ length: 4 }, (_, i) => SOCIAL_CODE_ALPHABET[bytes[i] % 32]).join("")}`;
 
-/** Le code figure dans la bio, en majuscules ou en minuscules, comme un mot entier (« CB-7F3K », « cb-7f3k »). */
+/** Le code figure dans la bio, en majuscules ou en minuscules, comme un mot entier (« LOOP-7F3K », « loop-7f3k »). */
 export const bioHasCode = (bio: string, code: string) =>
   new RegExp(`(^|[^A-Z0-9])${code.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}($|[^A-Z0-9])`, "i").test(bio);
 
@@ -441,13 +441,13 @@ export const RISK_WEIGHTS: Record<string, number> = { [RISK_DUPLICATE]: 100, [RI
 export const SPIKE_FACTOR = 5, SPIKE_MIN_VIEWS = 5000, FIRST_DAY_SPIKE = 50_000;
 /** Peu de likes : moins de 0,5 % des vues, à partir de 5 000 vues (likes connus seulement). */
 export const LOW_LIKES_MIN_VIEWS = 5000, LOW_LIKES_RATIO = 0.005;
-/** Compte récent : compte ClipBoost, ou compte social vérifié, de moins de 7 jours à l'envoi du clip. */
+/** Compte récent : compte LOOP, ou compte social vérifié, de moins de 7 jours à l'envoi du clip. */
 export const NEW_ACCOUNT_DAYS = 7;
 
 /**
  * Score de risque de fraude d'un clip (0 à 100) et ses signaux, d'après son historique jour par jour (`history`, la
  * fenêtre RISK_WINDOW_DAYS suffit), son dernier relevé (`views`, `likes`) et l'âge des comptes à l'envoi du clip
- * (`accountAgeDays` : compte ClipBoost ; `socialAgeDays` : compte social vérifié de sa plateforme, s'il existe) :
+ * (`accountAgeDays` : compte LOOP ; `socialAgeDays` : compte social vérifié de sa plateforme, s'il existe) :
  * - « Pic de vues soudain » (45) : entre deux relevés de la fenêtre, un rythme (viewRates, heures réelles des relevés)
  *   de plus de SPIKE_MIN_VIEWS vues par jour et plus de SPIKE_FACTOR fois le rythme moyen des intervalles précédents ;
  *   ou plus de FIRST_DAY_SPIKE vues par jour au premier relevé, fait moins de 48 heures après la publication
@@ -613,7 +613,7 @@ export function simulatedFirstViews(id: string, createdAt: number, endAt: number
   return endAt < at ? null : Math.min(views, simulatedViewsAt(id, createdAt, endAt, views, opts.spike, at));
 }
 
-// ---------- Messagerie par campagne (clipper ↔ agence, ou équipe ClipBoost) ----------
+// ---------- Messagerie par campagne (clipper ↔ agence, ou équipe LOOP) ----------
 
 /** Statuts d'une campagne sur lesquels un clipper peut poser une question (rejointe ou non). */
 export const ASKABLE_STATUSES = ["Active", "En pause"] as const;
@@ -626,7 +626,7 @@ export const EXCERPT_MAX = 60;
 export const threadKey = (campaignId: string, clipperId: string) => `${campaignId}~${clipperId}`;
 
 /**
- * Campagne de ClipBoost (créée par l'équipe : sans propriétaire, ou propriétaire administrateur) : ce sont les admins
+ * Campagne de LOOP (créée par l'équipe : sans propriétaire, ou propriétaire administrateur) : ce sont les admins
  * qui répondent aux clippers, et non une agence.
  */
 export const isTeamCampaign = (ownerId: string | null, ownerRole: string | null | undefined) => !ownerId || ownerRole === "admin";
@@ -647,7 +647,7 @@ export function messageExcerpt(body: string) {
 export const clipperMessageText = (clipper: string, campaign: string, body: string, question: boolean) =>
   `${question ? "Nouvelle question" : "Nouveau message"} de ${clipper} sur « ${campaign} » : « ${messageExcerpt(body)} »`;
 
-/** Notification du clipper à chaque réponse : de l'agence (son nom), ou de l'équipe pour une campagne de ClipBoost. */
+/** Notification du clipper à chaque réponse : de l'agence (son nom), ou de l'équipe pour une campagne de LOOP. */
 export const replyText = (agency: string | null, campaign: string, body: string) =>
   agency ? `Réponse de ${agency} sur « ${campaign} » : « ${messageExcerpt(body)} »` : `L'équipe ${BRAND_NAME} a répondu sur « ${campaign} » : « ${messageExcerpt(body)} »`;
 
@@ -780,7 +780,7 @@ export const weekClosedText = (week: string, winners: number, paid: number) =>
 
 // ---------- Parrainage ----------
 
-/** Longueur des codes de parrainage tirés au hasard (mêmes signes que les codes « CB-XXXX », sans signe ambigu). */
+/** Longueur des codes de parrainage tirés au hasard (mêmes signes que les codes « LOOP-XXXX », sans signe ambigu). */
 export const REFERRAL_CODE_LENGTH = 8;
 
 /** Code de parrainage d'un clipper tiré de 8 octets aléatoires (node:crypto sur le serveur, Web Crypto hors ligne). */
