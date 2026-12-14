@@ -624,16 +624,21 @@ export async function prepareVercelProject(env: StagingEnv, fetchImpl: FetchLike
   return { orgId: project.accountId, projectId: project.id, created, placeholderNeeded, envSet: Object.keys(desired), envRemoved, region };
 }
 
+/** En-tête du staging sur toutes ses réponses : copie de test, jamais indexée par les moteurs de recherche. */
+export const STAGING_NOINDEX = { source: "/(.*)", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] } as const;
+
 /**
- * vercel.json du staging : celui du dépôt sans tâche planifiée (« crons »). L'offre gratuite de Vercel (Hobby) refuse
- * un déploiement dont une tâche tourne plus d'une fois par jour, et Vercel ne lance ces tâches que sur les déploiements
- * de production : sur le staging, le relevé des vues est appelé par GitHub Actions (runStagingViews). Seule la copie du
- * dépôt dans GitHub Actions est réécrite, juste avant « vercel build » : le vercel.json de la production ne change pas.
+ * vercel.json du staging : celui du dépôt sans tâche planifiée (« crons »), avec l'en-tête STAGING_NOINDEX ajouté à ses
+ * en-têtes. L'offre gratuite de Vercel (Hobby) refuse un déploiement dont une tâche tourne plus d'une fois par jour, et
+ * Vercel ne lance ces tâches que sur les déploiements de production : sur le staging, le relevé des vues est appelé par
+ * GitHub Actions (runStagingViews). Seule la copie du dépôt dans GitHub Actions est réécrite, juste avant
+ * « vercel build » : le vercel.json de la production ne change pas.
  */
 export function stagingVercelConfig(text: string): { config: string; removed: number } {
   const data = JSON.parse(text) as Record<string, unknown>;
   const removed = Array.isArray(data.crons) ? data.crons.length : 0;
   delete data.crons;
+  data.headers = [...(Array.isArray(data.headers) ? data.headers : []), STAGING_NOINDEX];
   return { config: `${JSON.stringify(data, null, 2)}\n`, removed };
 }
 

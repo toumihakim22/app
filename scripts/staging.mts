@@ -5,6 +5,7 @@
 //                                 sinon celle du compte Vercel), puis passe les clés aux étapes suivantes
 //   projet-vercel                 crée ou met à jour le projet Vercel du staging et les variables du site
 //   config-vercel [fichier]       retire la tâche planifiée du vercel.json construit pour le staging (offre gratuite)
+//                                 et y ajoute l'en-tête noindex (copie de test jamais indexée)
 //   page-de-garde <dossier>       écrit la toute première mise en ligne du projet (page statique, voir placeholderHtml)
 //   chercher-secrets <dossier>…   échoue si une valeur secrète se trouve dans les fichiers construits
 //   url-deploiement               lit la sortie de « vercel deploy » sur l'entrée standard et écrit l'adresse du déploiement
@@ -94,7 +95,7 @@ if (command === "lire-env") {
   const file = args[0] ?? "vercel.json";
   const { config, removed } = stagingVercelConfig(readFileSync(file, "utf8"));
   writeFileSync(file, config);
-  console.log(`${file} du staging : ${removed ? `${removed} tâche${removed > 1 ? "s" : ""} planifiée${removed > 1 ? "s" : ""} retirée${removed > 1 ? "s" : ""}` : "aucune tâche planifiée"} (relevé des vues par GitHub Actions, staging-releve.yml).`);
+  console.log(`${file} du staging : ${removed ? `${removed} tâche${removed > 1 ? "s" : ""} planifiée${removed > 1 ? "s" : ""} retirée${removed > 1 ? "s" : ""}` : "aucune tâche planifiée"} (relevé des vues par GitHub Actions, staging-releve.yml), en-tête noindex ajouté.`);
 } else if (command === "page-de-garde") {
   const dir = args[0] ?? fail("Dossier de la page de garde manquant.");
   mkdirSync(join(dir, ".vercel/output/static"), { recursive: true });

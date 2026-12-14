@@ -407,18 +407,23 @@ test("page de garde : remise en ligne seulement si elle ne renvoie pas déjà, e
   assert.equal(unknown.calls.length, 0);
 });
 
-test("vercel.json du staging : sans tâche planifiée, le reste gardé ; celui du dépôt n'est pas touché", () => {
+test("vercel.json du staging : sans tâche planifiée, non indexé, le reste gardé ; celui du dépôt n'est pas touché", () => {
+  const noindex = { source: "/(.*)", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] };
   const { config, removed } = stagingVercelConfig(JSON.stringify({ crons: [{ path: "/api/cron/views", schedule: "0 * * * *" }], regions: ["fra1"], cleanUrls: true }));
   assert.equal(removed, 1);
-  assert.deepEqual(JSON.parse(config), { regions: ["fra1"], cleanUrls: true });
-  assert.deepEqual(stagingVercelConfig("{}"), { config: "{}\n", removed: 0 });
-  // vercel.json réel du dépôt : sa tâche horaire (production) est la seule chose retirée.
+  assert.deepEqual(JSON.parse(config), { regions: ["fra1"], cleanUrls: true, headers: [noindex] });
+  assert.deepEqual(stagingVercelConfig("{}"), { config: `${JSON.stringify({ headers: [noindex] }, null, 2)}\n`, removed: 0 });
+  // En-têtes déjà donnés : gardés, dans le même ordre, l'en-tête noindex ajouté après eux.
+  const own = { source: "/api/(.*)", headers: [{ key: "Cache-Control", value: "no-store" }] };
+  assert.deepEqual(JSON.parse(stagingVercelConfig(JSON.stringify({ headers: [own] })).config).headers, [own, noindex]);
+  // vercel.json réel du dépôt : sa tâche horaire (production) est retirée, l'en-tête noindex ajouté, rien d'autre.
   const real = readFileSync(join(import.meta.dirname, "..", "vercel.json"), "utf8");
   assert.ok(JSON.parse(real).crons.length >= 1);
   const staging = JSON.parse(stagingVercelConfig(real).config);
   assert.equal(staging.crons, undefined);
   const { crons: _crons, ...rest } = JSON.parse(real);
-  assert.deepEqual(staging, rest);
+  assert.deepEqual(staging, { ...rest, headers: [...(rest.headers ?? []), noindex] });
+  assert.ok(!("headers" in JSON.parse(real)) || !JSON.stringify(JSON.parse(real).headers).includes("noindex"), "la production reste indexable");
 });
 
 test("boîte unique du staging : automatique avec l'expéditeur de test de Resend, donnée explicite prioritaire, jamais citée", () => {

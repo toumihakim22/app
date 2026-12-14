@@ -75,7 +75,8 @@ jobs:
 
       # Offre gratuite de Vercel : une tâche planifiée plus fréquente qu'une fois par jour fait échouer le déploiement.
       # Seule la copie de vercel.json de ce runner est réécrite ; le relevé des vues du staging passe par staging-releve.yml.
-      - name: Staging sans tâche planifiée (offre gratuite)
+      # Elle reçoit aussi l'en-tête X-Robots-Tag: noindex : la copie de test n'est pas indexée par les moteurs de recherche.
+      - name: Staging sans tâche planifiée (offre gratuite), non indexé
         if: inputs.action == 'deployer'
         run: npx tsx scripts/staging.mts config-vercel vercel.json
 
