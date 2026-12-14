@@ -1,0 +1,491 @@
+// Staging : copie de test publique du site, séparée de la production (sa base, ses clés, Chargily en mode test seulement,
+// jamais d'argent réel). Outils du workflow .github/workflows/staging.yml, lancés par scripts/staging.mts et testés par
+// tests/staging.test.ts.
+//
+// Les clés arrivent dans un seul secret GitHub, STAGING_ENV : des lignes « CLÉ=valeur » saisies une fois dans les
+// réglages du dépôt. Aucune valeur n'est jamais écrite dans un journal : seuls les noms des clés le sont.
+//
+// Sur Vercel, le staging est un projet à part (STAGING_PROJECT) dont chaque version est un déploiement de test
+// (« preview ») : VERCEL_ENV y vaut « preview », jamais « production ». La clé de test de Chargily y est donc acceptée par
+// lib/server/config.ts, qui la refuse sur un déploiement de production. L'adresse fixe (STAGING_DOMAIN) est un alias
+// déplacé sur chaque nouveau déploiement.
+import { createHmac } from "node:crypto";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { productionConfigErrors } from "../lib/server/config";
+
+/** Projet Vercel du staging (créé au premier déploiement s'il n'existe pas). */
+export const STAGING_PROJECT = "clipboost-staging";
+/** Adresse publique du staging si STAGING_DOMAIN n'est pas donnée. */
+export const DEFAULT_STAGING_DOMAIN = "clipboost-staging.vercel.app";
+/** Région des fonctions : Francfort, comme la base Neon conseillée (compte rendu de la phase 0). */
+export const STAGING_REGION = "fra1";
+/** Longueur minimale du mot de passe de la base : la base du staging est joignable depuis Internet. */
+export const MIN_DB_PASSWORD = 12;
+
+/** Clés sans lesquelles le staging ne peut pas être déployé. */
+export const REQUIRED_KEYS = ["VERCEL_TOKEN", "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "ADMIN_EMAIL", "ADMIN_PASSWORD"] as const;
+
+/**
+ * Clés lues par le site lui-même (envoyées à Vercel). Les autres restent dans GitHub Actions : jeton Vercel, compte de
+ * l'équipe (créé par scripts/seed.mts), sauvegarde R2.
+ */
+export const APP_KEYS = [
+  "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "ALERT_EMAIL",
+  "YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID", "FACEBOOK_ACCESS_TOKEN",
+  "CHARGILY_SECRET_KEY",
+  "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
+  "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY",
+  "COMPANY_NAME", "COMPANY_ADDRESS", "COMPANY_TAX_ID",
+] as const;
+
+/** Clés propres au staging, jamais envoyées au site. */
+const WORKFLOW_KEYS = [
+  "VERCEL_TOKEN", "VERCEL_TEAM", "STAGING_DOMAIN", "ADMIN_EMAIL", "ADMIN_PASSWORD", "CRON_SECRET",
+  "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "BACKUP_PASSPHRASE",
+] as const;
+
+export const KNOWN_KEYS: readonly string[] = [...new Set<string>([...REQUIRED_KEYS, ...APP_KEYS, ...WORKFLOW_KEYS])];
+
+/** Clés dont la valeur ne doit jamais atteindre le navigateur (contrôle chercher-secrets). */
+export const SECRET_KEYS = [
+  "VERCEL_TOKEN", "DATABASE_URL", "RESEND_API_KEY", "ADMIN_PASSWORD", "CRON_SECRET",
+  "YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN", "FACEBOOK_ACCESS_TOKEN", "CHARGILY_SECRET_KEY",
+  "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_SECRET", "APPLE_PRIVATE_KEY",
+  "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "BACKUP_PASSPHRASE",
+] as const;
+
+export type StagingEnv = Record<string, string>;
+
+/**
+ * Lecture du texte de STAGING_ENV. Lignes vides et commentaires (#) ignorés, « export » accepté devant la clé, guillemets
+ * autour de la valeur retirés, valeur vide comptée comme absente (le modèle de la phase 0 a des lignes « CLÉ= »).
+ * Les problèmes ne citent jamais le contenu d'une ligne : une clé collée par erreur sans son nom y serait visible.
+ */
+export function parseStagingEnv(text: string): { env: StagingEnv; problems: string[]; unknown: string[] } {
+  const env: StagingEnv = {};
+  const problems: string[] = [];
+  const unknown: string[] = [];
+  const seen = new Set<string>();
+  text.replace(/^﻿/, "").split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const at = line.indexOf("=");
+    if (at < 0) {
+      problems.push(`Ligne ${index + 1} : pas de signe « = » (format attendu : CLÉ=valeur).`);
+      return;
+    }
+    const key = line.slice(0, at).trim().replace(/^export\s+/, "");
+    if (!/^[A-Z][A-Z0-9_]*$/.test(key)) {
+      problems.push(`Ligne ${index + 1} : nom de clé invalide (majuscules, chiffres et « _ » seulement).`);
+      return;
+    }
+    if (seen.has(key)) {
+      problems.push(`${key} apparaît deux fois : gardez une seule ligne.`);
+      return;
+    }
+    seen.add(key);
+    let value = line.slice(at + 1).trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
+    if (!KNOWN_KEYS.includes(key)) unknown.push(key);
+    if (value) env[key] = value;
+  });
+  return { env, problems, unknown };
+}
+
+/** Adresse publique du staging : STAGING_DOMAIN, sinon l'adresse par défaut. */
+export const stagingDomain = (env: StagingEnv) => (env.STAGING_DOMAIN ?? DEFAULT_STAGING_DOMAIN).toLowerCase();
+
+/**
+ * Secret de la tâche planifiée du staging : CRON_SECRET si elle est donnée, sinon dérivé du jeton Vercel. Le même à
+ * chaque exécution du workflow, sans être stocké ailleurs que dans STAGING_ENV et sur Vercel.
+ */
+export function stagingCronSecret(env: StagingEnv): string {
+  if (env.CRON_SECRET) return env.CRON_SECRET;
+  if (!env.VERCEL_TOKEN) return "";
+  return createHmac("sha256", env.VERCEL_TOKEN).update(`${STAGING_PROJECT}:cron`).digest("hex");
+}
+
+/** Mot de passe contenu dans DATABASE_URL (vide s'il n'y en a pas, null si l'adresse est illisible). */
+function databasePassword(url: string): string | null {
+  try {
+    return decodeURIComponent(new URL(url).password);
+  } catch {
+    return null;
+  }
+}
+
+/** Variables du site sur Vercel : clés du site présentes, adresse publique et secret de la tâche planifiée. */
+export function appEnvFor(env: StagingEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of APP_KEYS) if (env[key]) out[key] = env[key];
+  out.APP_URL = `https://${stagingDomain(env)}`;
+  const cron = stagingCronSecret(env);
+  if (cron) out.CRON_SECRET = cron;
+  return out;
+}
+
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const EMAIL = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
+
+/**
+ * Problèmes qui empêchent l'action demandée (liste vide : on peut continuer). « deployer » exige toutes les clés du
+ * déploiement et applique au site les règles de démarrage de la production (lib/server/config.ts), avec VERCEL_ENV à
+ * « preview » comme sur Vercel ; « verifier » n'a besoin que de l'adresse.
+ */
+export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier"): string[] {
+  const problems: string[] = [];
+  // Jamais de clé Chargily réelle sur le staging, quelle que soit l'action : rien n'est envoyé nulle part.
+  if (env.CHARGILY_SECRET_KEY && !env.CHARGILY_SECRET_KEY.startsWith("test_")) {
+    problems.push("CHARGILY_SECRET_KEY n'est pas une clé de test (« test_sk_… ») : le staging refuse toute clé réelle, aucun argent réel n'y circule.");
+  }
+  if (env.STAGING_DOMAIN && !HOSTNAME.test(env.STAGING_DOMAIN.toLowerCase())) {
+    problems.push("STAGING_DOMAIN invalide : un nom de domaine seul, sans https:// ni /, par exemple clipboost-staging.vercel.app.");
+  }
+  if (mode === "verifier") return problems;
+
+  const missing = REQUIRED_KEYS.filter((key) => !env[key]);
+  if (missing.length) problems.push(`Clés manquantes dans STAGING_ENV : ${missing.join(", ")}.`);
+  if (env.DATABASE_URL && !/^postgres(?:ql)?:\/\//.test(env.DATABASE_URL)) {
+    problems.push("DATABASE_URL invalide : l'adresse de la base commence par postgres:// ou postgresql:// (chaîne de connexion de Neon).");
+  } else if (env.DATABASE_URL && (databasePassword(env.DATABASE_URL) ?? "").length < MIN_DB_PASSWORD) {
+    problems.push(`DATABASE_URL : mot de passe de la base absent ou trop court (${MIN_DB_PASSWORD} caractères au moins). La base du staging est joignable depuis Internet : gardez le mot de passe généré par Neon.`);
+  }
+  // Règle de la ligne de commande de Vercel, qui refuse sinon le jeton après les migrations de la base.
+  if (env.VERCEL_TOKEN && /\W/.test(env.VERCEL_TOKEN)) {
+    problems.push("VERCEL_TOKEN invalide : lettres, chiffres et « _ » seulement. Recopiez le jeton créé sur Vercel, sans espace ni autre signe.");
+  }
+  if (env.ADMIN_EMAIL && !EMAIL.test(env.ADMIN_EMAIL)) problems.push("ADMIN_EMAIL invalide : une adresse email.");
+  if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.length < 10) problems.push("ADMIN_PASSWORD trop court : 10 caractères au moins.");
+  if (Boolean(env.INSTAGRAM_ACCESS_TOKEN) !== Boolean(env.INSTAGRAM_BUSINESS_ID)) {
+    problems.push("Instagram : INSTAGRAM_ACCESS_TOKEN et INSTAGRAM_BUSINESS_ID vont ensemble ; donnez les deux ou aucun.");
+  }
+  // Règles de démarrage du site (base, Resend, expéditeur, secret de la tâche planifiée…) : un staging qui ne les
+  // respecte pas refuserait de démarrer après sa mise en ligne.
+  if (!missing.length) {
+    for (const error of productionConfigErrors({ ...appEnvFor(env), VERCEL_ENV: "preview" })) problems.push(`Site : ${error}`);
+  }
+  return problems;
+}
+
+/** Ce que le staging fera ou ne fera pas avec ces clés (noms seulement, aucune valeur). */
+export function stagingSummary(env: StagingEnv): string[] {
+  const has = (...keys: string[]) => keys.every((key) => env[key]);
+  return [
+    `Adresse : https://${stagingDomain(env)}`,
+    `YouTube : ${has("YOUTUBE_API_KEY") ? "vraie clé, vérifications et relevés réels" : "pas de clé, vérifications refusées"}`,
+    `Instagram : ${has("INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID") ? "vraies clés" : "pas de clé, vérifications refusées"}`,
+    `Facebook : ${has("FACEBOOK_ACCESS_TOKEN") ? "vraie clé (vues relevées à la main)" : "pas de clé, vérifications refusées"}`,
+    "TikTok : aucune API branchée",
+    `Paiement en ligne : ${has("CHARGILY_SECRET_KEY") ? "Chargily en mode test, aucune carte débitée" : "pas de clé, paiement en ligne refusé"}`,
+    `Alertes par email : ${has("ALERT_EMAIL") ? "oui" : "non (ALERT_EMAIL absente)"}`,
+    `Sauvegarde R2 : ${has("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "BACKUP_PASSPHRASE") ? "clés présentes" : "clés absentes"}`,
+  ];
+}
+
+/** Échappement des données d'une commande de workflow GitHub (::add-mask::…). */
+const escapeCommand = (value: string) => value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+
+/** Commandes qui masquent chaque valeur dans les journaux de GitHub Actions ; une valeur sur plusieurs lignes l'est ligne par ligne. */
+export function maskCommands(values: string[]): string {
+  const parts = new Set<string>();
+  for (const value of values) {
+    if (!value) continue;
+    parts.add(value);
+    for (const line of value.split(/\r?\n/)) if (line.trim()) parts.add(line);
+  }
+  return [...parts].map((part) => `::add-mask::${escapeCommand(part)}\n`).join("");
+}
+
+/** Lignes à ajouter au fichier $GITHUB_ENV (syntaxe « CLÉ<<délimiteur », sûre pour les valeurs sur plusieurs lignes). */
+export function githubEnvLines(vars: Record<string, string>, delimiter: string): string {
+  return Object.entries(vars)
+    .map(([key, value]) => {
+      if (value.includes(delimiter)) throw new Error(`La valeur de ${key} contient le délimiteur : relancez.`);
+      return `${key}<<${delimiter}\n${value}\n${delimiter}\n`;
+    })
+    .join("");
+}
+
+/** Une valeur à rechercher : la clé à nommer et le texte à trouver (jamais affiché). */
+export type Needle = { key: string; text: string };
+
+/** Longueur minimale d'une valeur recherchée : en dessous, un mot courant de la page la donnerait par hasard. */
+export const MIN_NEEDLE = 8;
+
+/**
+ * Valeurs secrètes à chercher dans ce que reçoit le navigateur : chaque secret présent, plus le mot de passe seul de
+ * DATABASE_URL (MIN_DB_PASSWORD caractères au moins) et chaque ligne de la clé privée d'Apple.
+ */
+export function secretNeedles(env: StagingEnv): Needle[] {
+  const needles: Needle[] = [];
+  const add = (key: string, text: string) => {
+    if (text.length >= MIN_NEEDLE && !needles.some((n) => n.text === text)) needles.push({ key, text });
+  };
+  for (const key of SECRET_KEYS) {
+    const value = key === "CRON_SECRET" ? stagingCronSecret(env) : env[key];
+    if (!value) continue;
+    add(key, value);
+    // Le mot de passe seul aussi, s'il est assez long : un mot de passe court (refusé au déploiement) serait un mot
+    // courant, comme « postgres », présent par hasard dans les fichiers construits.
+    if (key === "DATABASE_URL") {
+      const password = databasePassword(value);
+      if (password && password.length >= MIN_DB_PASSWORD) add(key, password);
+    }
+    if (key === "APPLE_PRIVATE_KEY") for (const line of value.split(/\\n|\r?\n/)) if (!line.startsWith("-----")) add(key, line.trim());
+  }
+  return needles;
+}
+
+/** Clés dont une valeur apparaît dans ce contenu. */
+export function secretsIn(content: Buffer | string, needles: Needle[]): string[] {
+  const buffer = typeof content === "string" ? Buffer.from(content) : content;
+  return [...new Set(needles.filter((needle) => buffer.includes(needle.text)).map((needle) => needle.key))];
+}
+
+/**
+ * Fichiers d'un dossier (récursif) : nombre lu, et ceux qui contiennent une valeur secrète (chemin relatif et clés).
+ * Les liens vers un dossier ne sont pas suivis : dans .vercel/output, chaque route est un lien vers l'un des dossiers de
+ * fonction déjà lus.
+ */
+export async function secretsInDirectory(dir: string, needles: Needle[]): Promise<{ files: number; found: { file: string; keys: string[] }[] }> {
+  const found: { file: string; keys: string[] }[] = [];
+  let files = 0;
+  const walk = async (current: string): Promise<void> => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await stat(path)).isFile())) {
+        files++;
+        const keys = secretsIn(await readFile(path), needles);
+        if (keys.length) found.push({ file: relative(dir, path), keys });
+      }
+    }
+  };
+  await walk(dir);
+  return { files, found };
+}
+
+/** Adresse du déploiement dans la sortie de « vercel deploy » (JSON avec --json, sinon texte). */
+export function deploymentUrlFrom(output: string): string | null {
+  const text = output.trim();
+  try {
+    const data = JSON.parse(text) as Record<string, unknown>;
+    const candidates = [data.url, data.deploymentUrl, (data.deployment as Record<string, unknown> | undefined)?.url];
+    for (const candidate of candidates) {
+      if (typeof candidate === "string" && candidate) return candidate.startsWith("https://") ? candidate : `https://${candidate}`;
+    }
+  } catch {
+    // Pas du JSON : adresse cherchée dans le texte.
+  }
+  const match = text.match(/https:\/\/[a-z0-9.-]+\.vercel\.app\b/i);
+  return match ? match[0] : null;
+}
+
+/** Résultat d'un contrôle de l'adresse du staging. */
+export type Check = { ok: boolean; warning?: boolean; label: string };
+
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** En-têtes de sécurité attendus sur les pages (lib/security-headers.ts). */
+const PAGE_HEADERS = ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"];
+
+/** Ressources de la page servies par le site (scripts, styles, dictionnaires) : chemins relatifs à l'origine. */
+export function assetPaths(html: string): string[] {
+  const paths = new Set<string>();
+  for (const match of html.matchAll(/\b(?:src|href)=["']([^"'#?]+)(?:\?[^"']*)?["']/g)) {
+    const path = match[1];
+    if (path.startsWith("/") && !path.startsWith("//") && /\.(?:js|mjs|css|json)$/.test(path)) paths.add(path);
+  }
+  return [...paths];
+}
+
+/**
+ * Contrôles de l'adresse publique du staging, sans compte : pages en trois langues et application en 200, en-têtes de
+ * sécurité, état du service, API fermée sans session, et aucune valeur secrète dans les pages ni dans leurs scripts,
+ * styles et dictionnaires. La première page est redemandée quelques fois : un alias tout juste déplacé peut tarder.
+ */
+export async function verifyStaging(base: string, needles: Needle[], fetchImpl: FetchLike = fetch, retry = { tries: 10, delayMs: 6000 }): Promise<Check[]> {
+  const checks: Check[] = [];
+  const origin = new URL(base).origin;
+  const get = (path: string) => fetchImpl(`${origin}${path}`, { redirect: "manual", headers: { "user-agent": "clipboost-staging-check" } });
+
+  let home: Response | null = null;
+  for (let attempt = 1; attempt <= retry.tries; attempt++) {
+    try {
+      home = await get("/");
+      if (home.status === 200) break;
+    } catch {
+      home = null;
+    }
+    if (attempt < retry.tries) await new Promise((resolve) => setTimeout(resolve, retry.delayMs));
+  }
+  if (!home || home.status !== 200) {
+    checks.push({ ok: false, label: `Accueil : ${home ? `réponse ${home.status}` : "aucune réponse"} au lieu de 200` });
+    return checks;
+  }
+  const homeHeaders = home.headers;
+  const homeHtml = await home.text();
+  checks.push({ ok: true, label: "Accueil : 200" });
+  const missingHeaders = PAGE_HEADERS.filter((name) => !homeHeaders.get(name));
+  checks.push(missingHeaders.length ? { ok: false, label: `En-têtes de sécurité absents : ${missingHeaders.join(", ")}` } : { ok: true, label: "En-têtes de sécurité présents" });
+  const robots = homeHeaders.get("x-robots-tag");
+  checks.push({ ok: true, warning: !robots?.includes("noindex"), label: robots?.includes("noindex") ? "Moteurs de recherche : page non indexée (noindex)" : "Moteurs de recherche : aucun en-tête noindex, la page peut être indexée" });
+
+  const pages: Record<string, string> = { "/": homeHtml };
+  for (const path of ["/en", "/ar", "/espace"]) {
+    const res = await get(path);
+    checks.push({ ok: res.status === 200, label: `${path} : ${res.status}` });
+    if (res.status === 200) pages[path] = await res.text();
+  }
+
+  const healthRes = await get("/api/health");
+  let health: Record<string, unknown> = {};
+  try {
+    health = (await healthRes.json()) as Record<string, unknown>;
+  } catch {
+    // Réponse illisible : contrôlée ci-dessous.
+  }
+  checks.push({ ok: health.database === "ok", label: `Base de données : ${String(health.database ?? `réponse ${healthRes.status}`)}` });
+  checks.push({ ok: health.email === "ok", label: `Envoi des emails : ${String(health.email ?? "inconnu")}` });
+  // Les tâches planifiées de Vercel ne tournent que sur les déploiements de production : sur le staging, le relevé des
+  // vues est lancé par l'équipe (« Relever les vues maintenant », modération). « late » y est attendu, sans panne.
+  checks.push({ ok: true, warning: health.views === "late", label: `Relevé des vues : ${String(health.views ?? "inconnu")}` });
+
+  // API réservée à l'équipe : sans session, refusée (/api/state, elle, répond à tous avec les données publiques).
+  const admin = await get("/api/admin/users");
+  checks.push({ ok: admin.status === 401, label: `API de l'équipe sans session : ${admin.status} (401 attendu)` });
+
+  const leaks: string[] = [];
+  for (const [path, html] of Object.entries(pages)) for (const key of secretsIn(html, needles)) leaks.push(`${key} dans ${path}`);
+  const assets = [...new Set(Object.values(pages).flatMap(assetPaths))];
+  let scanned = 0;
+  for (const path of assets.slice(0, 300)) {
+    const res = await get(path);
+    if (res.status !== 200) continue;
+    scanned++;
+    for (const key of secretsIn(Buffer.from(await res.arrayBuffer()), needles)) leaks.push(`${key} dans ${path}`);
+  }
+  checks.push(
+    leaks.length
+      ? { ok: false, label: `Secret visible par le navigateur : ${leaks.join(", ")}` }
+      : { ok: true, label: `Aucun secret dans les ${Object.keys(pages).length} pages et leurs ${scanned} fichiers (${needles.length} valeurs cherchées)` },
+  );
+  return checks;
+}
+
+/** Erreur de l'API de Vercel : ce qui était demandé, le statut et le message de Vercel (jamais une valeur envoyée). */
+export class VercelApiError extends Error {}
+
+const VERCEL_API = "https://api.vercel.com";
+
+/** Variables gérées par le workflow sur Vercel : celles du site, l'adresse publique et le secret de la tâche planifiée. */
+const MANAGED_KEYS: readonly string[] = [...APP_KEYS, "APP_URL", "CRON_SECRET"];
+
+export type VercelProject = {
+  /** Équipe propriétaire du projet (VERCEL_ORG_ID de la ligne de commande). */
+  orgId: string;
+  projectId: string;
+  /** Projet créé par cet appel. */
+  created: boolean;
+  /** Aucun déploiement encore : le tout premier d'un projet est toujours un déploiement de production chez Vercel. */
+  firstDeployment: boolean;
+  /** Noms des variables envoyées, et de celles retirées parce qu'elles ne sont plus dans STAGING_ENV. */
+  envSet: string[];
+  envRemoved: string[];
+};
+
+/**
+ * Projet Vercel du staging : créé s'il n'existe pas, ouvert au public (sans connexion Vercel, comme le serait la
+ * production), fonctions à Francfort, variables du site à jour pour les déploiements de test. Une clé retirée de
+ * STAGING_ENV est retirée de Vercel : STAGING_ENV reste la seule source des clés.
+ */
+export async function prepareVercelProject(env: StagingEnv, fetchImpl: FetchLike = fetch): Promise<VercelProject> {
+  const call = async (method: string, path: string, query: Record<string, string>, body?: unknown) => {
+    const url = new URL(path, VERCEL_API);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+    const headers: Record<string, string> = { authorization: `Bearer ${env.VERCEL_TOKEN}` };
+    if (body !== undefined) headers["content-type"] = "application/json";
+    const res = await fetchImpl(url.toString(), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { status: res.status, data };
+  };
+  const failure = (what: string, res: { status: number; data: unknown }) => {
+    const error = (res.data as { error?: { code?: string; message?: string } } | null)?.error;
+    return new VercelApiError(`${what} : réponse ${res.status} de Vercel${error?.code ? ` (${error.code})` : ""}${error?.message ? ` : ${error.message}` : ""}`);
+  };
+
+  let team: Record<string, string> = {};
+  if (env.VERCEL_TEAM) team = env.VERCEL_TEAM.startsWith("team_") ? { teamId: env.VERCEL_TEAM } : { slug: env.VERCEL_TEAM };
+  else {
+    const res = await call("GET", "/v2/teams", { limit: "20" });
+    if (res.status !== 200) throw failure("Lecture des équipes Vercel du jeton", res);
+    const teams = (res.data as { teams?: { id: string; slug: string }[] } | null)?.teams ?? [];
+    if (teams.length > 1) {
+      throw new VercelApiError(`Le jeton Vercel ouvre ${teams.length} équipes (${teams.map((t) => t.slug).join(", ")}) : ajoutez à STAGING_ENV la ligne VERCEL_TEAM=<nom de l'équipe du staging>.`);
+    }
+    if (teams.length === 1) team = { teamId: teams[0].id };
+  }
+
+  let created = false;
+  let res = await call("GET", `/v9/projects/${STAGING_PROJECT}`, team);
+  if (res.status === 404) {
+    res = await call("POST", "/v11/projects", team, { name: STAGING_PROJECT, framework: "nextjs" });
+    if (res.status !== 200 && res.status !== 201) throw failure(`Création du projet ${STAGING_PROJECT}`, res);
+    created = true;
+  } else if (res.status !== 200) throw failure(`Lecture du projet ${STAGING_PROJECT}`, res);
+  const project = res.data as { id: string; accountId: string };
+
+  // Construction comme dans la CI : Node.js 22, installation exacte du package-lock, puis « npm run build » (qui écrit
+  // l'application /espace avec web/build.mjs avant « next build »).
+  const settings = await call("PATCH", `/v9/projects/${project.id}`, team, {
+    ssoProtection: null, serverlessFunctionRegion: STAGING_REGION,
+    framework: "nextjs", nodeVersion: "22.x", installCommand: "npm ci", buildCommand: "npm run build",
+  });
+  if (settings.status !== 200) throw failure("Réglages du projet (accès public, région, construction)", settings);
+
+  const desired = appEnvFor(env);
+  const list = await call("GET", `/v10/projects/${project.id}/env`, team);
+  if (list.status !== 200) throw failure("Lecture des variables du projet", list);
+  const items = (Array.isArray(list.data) ? list.data : ((list.data as { envs?: unknown[] } | null)?.envs ?? [])) as { id: string; key: string; target?: string | string[] }[];
+  const envRemoved: string[] = [];
+  for (const item of items) {
+    const targets = Array.isArray(item.target) ? item.target : item.target ? [item.target] : [];
+    if (!MANAGED_KEYS.includes(item.key) || item.key in desired || !targets.includes("preview")) continue;
+    const removed = await call("DELETE", `/v9/projects/${project.id}/env/${item.id}`, team);
+    if (removed.status !== 200) throw failure(`Retrait de ${item.key}`, removed);
+    envRemoved.push(item.key);
+  }
+  const body = Object.entries(desired).map(([key, value]) => ({ key, value, type: "encrypted", target: ["preview"] }));
+  const upsert = await call("POST", `/v10/projects/${project.id}/env`, { ...team, upsert: "true" }, body);
+  if (upsert.status !== 200 && upsert.status !== 201) throw failure("Envoi des variables du site", upsert);
+
+  const deployments = await call("GET", "/v7/deployments", { ...team, projectId: project.id, limit: "1" });
+  if (deployments.status !== 200) throw failure("Lecture des déploiements du projet", deployments);
+  const firstDeployment = ((deployments.data as { deployments?: unknown[] } | null)?.deployments ?? []).length === 0;
+
+  return { orgId: project.accountId, projectId: project.id, created, firstDeployment, envSet: Object.keys(desired), envRemoved };
+}
+
+/**
+ * Page de garde : contenu de la toute première mise en ligne du projet, que Vercel fait toujours en production. Une page
+ * statique, sans fonction ni variable ni tâche planifiée, qui renvoie vers l'adresse du staging ; le site lui-même n'est
+ * ensuite déployé qu'en test (« preview »).
+ */
+export function placeholderHtml(domain: string): string {
+  return `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Staging</title></head>
+<body style="font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5">
+<h1>Copie de test</h1>
+<p>Cette adresse ne sert pas. La copie de test du site est à <a href="https://${domain}">https://${domain}</a>.</p>
+</body>
+</html>
+`;
+}

@@ -17,3 +17,4 @@ public/fonts/
 backups/
 *.backup
 *.backup.part
+.vercel
