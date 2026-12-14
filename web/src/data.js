@@ -46,9 +46,18 @@ async function apiFetch(method, path, body) {
     // Message du serveur gardé en français (comparaisons, motifs de tServer) : traduit là où il s'affiche.
     const err = new Error(data.error || t("Une erreur est survenue, réessayez."));
     err.status = res.status;
+    if (res.status === 403 && res.headers.get("X-Consent-Required")) consentLost();
     throw err;
   }
   return res;
+}
+
+// Action refusée tant que les conditions ne sont pas acceptées (textes changés ou âge minimum relevé pendant la visite ;
+// en-tête X-Consent-Required, lib/server/legal.ts) : l'état rechargé affiche l'écran des conditions (render, main.js).
+let consentReload = null;
+function consentLost() {
+  if (consentReload) return;
+  consentReload = refresh().then(() => render()).catch(() => {}).then(() => { consentReload = null; });
 }
 
 async function api(method, path, body) {
@@ -96,12 +105,13 @@ async function downloadFile(path, fallback) {
 const downloadDocument = (x) => downloadFile(`/api/transactions/${encodeURIComponent(x.id)}/document`, `${x.document || x.ref}.pdf`);
 
 /**
- * Recharge toutes les données visibles par l'utilisateur connecté. Équipe : les pages de clips et de comptes affichées
- * (listes, fiches ouvertes) sont redemandées en même temps et remplacées avec l'état, pour que la page réaffichée soit à
- * jour (admPagesToReload, admPagesAdopt, web/src/admin/01-commun.js) ; une page qui échoue est redemandée à l'affichage.
+ * Recharge toutes les données visibles par l'utilisateur connecté. Équipe et agence : les pages de clips et de comptes
+ * affichées (listes, fiches ouvertes) sont redemandées en même temps et remplacées avec l'état, pour que la page
+ * réaffichée soit à jour (admPagesToReload, admPagesAdopt, web/src/admin/01-commun.js) ; une page qui échoue est
+ * redemandée à l'affichage.
  */
 async function refresh() {
-  const pages = db.me && db.me.role === "admin" ? admPagesToReload() : [];
+  const pages = db.me && PAGED_AREAS.includes(db.me.role) ? admPagesToReload() : [];
   const [s, ...lists] = await Promise.all([api("GET", "/api/state"), ...pages.map((url) => api("GET", url).catch(() => null))]);
   if (!s.user) {
     db = emptyDb();
@@ -118,7 +128,7 @@ async function refresh() {
   if (!s.users.some((u) => u.id === s.me.id)) s.users.push(s.me);
   s.oauth = s.oauth || [];
   db = s;
-  if (s.me.role === "admin") admPagesAdopt(pages, lists);
+  if (PAGED_AREAS.includes(s.me.role)) admPagesAdopt(pages, lists);
   else admPagesReset();
   state.session = s.me.id;
   adoptAccountLang(s.me.locale);

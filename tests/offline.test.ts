@@ -117,7 +117,7 @@ test("agences des campagnes : profil public pour les clippers, présentation mod
 
 test("inscription avec code, campagne financée, clip payé et retrait instantané", async () => {
   await call("POST", "/api/auth/logout");
-  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true });
+  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true, adult: true });
   assert.match(signup.data.devCode, /^\d{6}$/);
   assert.deepEqual(await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode === "000000" ? "111111" : "000000" }), { status: 400, data: { error: "Code incorrect" } });
   assert.equal((await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode })).status, 200);
@@ -689,16 +689,18 @@ test("relevé des vues : bouton de l'admin, relevé dû toutes les 6 heures, his
   assert.deepEqual(await call("POST", `/api/clips/${s.id}/views`, { views: 10 }), { status: 400, data: { error: "Le nombre de vues ne peut pas diminuer" } });
   assert.equal((await call("POST", `/api/clips/${s.id}/views`, { views: s.views + 300, likes: -1 })).status, 400);
 
-  // Clipper et agence : ni score, ni signaux, ni historique, ni relevé ; le bouton leur est refusé.
+  // Clipper et agence (ses clips reçus arrivent page par page) : ni score, ni signaux, ni historique, ni relevé ; le bouton
+  // leur est refusé.
   for (const [email, password] of [["lina@clipboost.dz", undefined], ["agence@clipboost.dz", undefined]] as const) {
     await login(email, password);
-    const other = await state();
-    assert.ok(other.publications.length > 0 && other.publications.every((p: Pub) => !("riskScore" in p) && !("riskFlags" in p) && !("history" in p) && "likes" in p && "checkedAt" in p));
+    const other = await state(), clips = email.startsWith("agence") ? (await call("GET", "/api/agency/clips")).data.items : other.publications;
+    assert.ok(clips.length > 0 && clips.every((p: Pub) => !("riskScore" in p) && !("riskFlags" in p) && !("history" in p) && "likes" in p && "checkedAt" in p), email);
     assert.equal(other.tracking, undefined);
     assert.equal((await call("POST", "/api/admin/track-views")).status, 403);
   }
 
   // Version autonome sans tâche planifiée : à l'ouverture, le relevé est lancé si le dernier a plus de 6 heures, puis enregistré.
+  await login("lina@clipboost.dz");
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
   store.jobRuns[0].lastRunAt = Date.now() - 7 * 3_600_000;
   storage.set(STORAGE_KEY, JSON.stringify(store));
@@ -1226,7 +1228,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   // Inscription d'un clipper avec le code (email + code) : filleul de Yacine, avec son propre code.
   const signup = async (email: string, ref: unknown, role = "clipper") => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
@@ -1330,7 +1332,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   await call("GET", "/api/state");
   const signup = async (name: string, email: string, ref: unknown) => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
@@ -1668,7 +1670,7 @@ test("clips de l'équipe page par page : compteurs de l'état, clips des recours
   assert.deepEqual(s.clipCounts, { pending: n(all, "En attente"), validated: n(all, "Validée"), refused: n(all, "Refusée"), total: all.length, views: views(all), under });
   for (const c of s.campaigns as Camp[]) {
     const mine = all.filter((p) => p.campaign === c.id);
-    assert.deepEqual(c.clipStats, { total: mine.length, pending: n(mine, "En attente"), views: views(mine) }, c.title);
+    assert.deepEqual(c.clipStats, { total: mine.length, pending: n(mine, "En attente"), validated: n(mine, "Validée"), refused: n(mine, "Refusée"), views: views(mine) }, c.title);
   }
   // Clips de l'état : ceux des recours, les clips validés à risque élevé des clippers qui attendent un retrait, et les
   // autres plateformes de leurs envois ; pas les autres.
@@ -1711,6 +1713,53 @@ test("clips de l'équipe page par page : compteurs de l'état, clips des recours
   }
 });
 
+test("clips reçus par une agence page par page : compteurs de ses campagnes dans l'état, ses clips seulement, sans champ de contrôle", async () => {
+  type Clip = { id: string; userId: string; campaign: string; status: string; views: number };
+  type Camp = { id: string; title: string; clipStats: object };
+  const ids = (rows: { id: string }[]) => rows.map((p) => p.id).sort();
+  await offlineApi.reset();
+  // Réservés à une agence.
+  assert.equal((await call("GET", "/api/agency/clips")).status, 401);
+  await login("yacine@clipboost.dz");
+  assert.equal((await call("GET", "/api/agency/clips")).status, 403);
+  await login("admin@clipboost.dz", "AdminClip2026");
+  assert.equal((await call("GET", "/api/agency/clips")).status, 403);
+  const all: Clip[] = await adminClips();
+  await login("agence@clipboost.dz");
+  const s = await state();
+  const mine = new Set((s.campaigns as Camp[]).map((c) => c.id)), received = all.filter((p) => mine.has(p.campaign)), others = all.filter((p) => !mine.has(p.campaign));
+  assert.ok(received.length > 0 && others.length > 0);
+
+  // État : aucun clip, aucun de leurs auteurs ; les compteurs de chacune de ses campagnes.
+  assert.deepEqual(s.publications, []);
+  const n = (rows: Clip[], status: string) => rows.filter((p) => p.status === status).length;
+  const views = (rows: Clip[]) => rows.reduce((t, p) => t + (p.status === "Validée" ? p.views : 0), 0);
+  for (const c of s.campaigns as Camp[]) {
+    const its = received.filter((p) => p.campaign === c.id);
+    assert.deepEqual(c.clipStats, { total: its.length, pending: n(its, "En attente"), validated: n(its, "Validée"), refused: n(its, "Refusée"), views: views(its) }, c.title);
+  }
+
+  // Pages : ses clips seulement, sans champ de contrôle ; leurs auteurs par leur profil public.
+  const get = async (q: string) => {
+    const r = await call("GET", `/api/agency/clips?${q}`);
+    assert.equal(r.status, 200, q);
+    return r.data as { items: Clip[]; related: Clip[]; users: { id: string }[]; total: number; page: number };
+  };
+  const first = await get("");
+  assert.deepEqual([ids(first.items), first.total, first.page], [ids(received), received.length, 0]);
+  for (const p of [...first.items, ...first.related]) assert.ok(!("riskScore" in p) && !("history" in p) && !("ownership" in p), p.id);
+  assert.deepEqual(ids(first.users), [...new Set([...first.items, ...first.related].map((p) => p.userId))].sort());
+  assert.ok(first.users.every((u) => !("email" in u) && !("credit" in u)));
+  // Statut, campagne ; campagne ou clips d'une autre agence : rien.
+  assert.deepEqual(ids((await get("status=Validée")).items), ids(received.filter((p) => p.status === "Validée")));
+  const c = received[0].campaign;
+  assert.deepEqual(ids((await get(`campaign=${c}`)).items), ids(received.filter((p) => p.campaign === c)));
+  assert.equal((await get(`campaign=${others[0].campaign}`)).total, 0);
+  assert.deepEqual(ids((await get(`ids=${others[0].id},${received[0].id}`)).items), [received[0].id]);
+  // Paramètres refusés.
+  for (const q of ["status=Toutes", "page=-1", "ids=,,"]) assert.equal((await call("GET", `/api/agency/clips?${q}`)).status, 400, q);
+});
+
 test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'état nomme, filtres, recherche, comptes par identifiant", async () => {
   type Account = { id: string; role: string; name: string; email: string; joined: string; status: string; referredBy: string | null; referrals?: number; socialAccounts?: unknown[] };
   type Named = { userId?: string; decidedBy?: string | null; clipperId?: string; messages?: { senderId: string }[]; winners?: Named[] };
@@ -1731,10 +1780,10 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   const s = await state(), all = (await load()).users;
   const n = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
 
-  // Compteurs de l'état : comptes par rôle et clippers suspendus.
+  // Compteurs de l'état : comptes par rôle, clippers suspendus et suppressions demandées (aucune dans cette version).
   assert.deepEqual(s.userCounts, {
     total: all.length, clippers: n((u) => u.role === "clipper"), agencies: n((u) => u.role === "agence"), admins: n((u) => u.role === "admin"),
-    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"),
+    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"), deletionRequests: 0,
   });
   // Comptes de l'état : toutes les agences et l'équipe, chaque compte que ses données nomment (opérations, recours et leur
   // décideur, clips, conversations, classement) et leurs parrains ; pas les autres clippers (ceux du lot).

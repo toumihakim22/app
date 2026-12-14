@@ -37,7 +37,7 @@ const linkOf = (r: { data: { notifications: Note[] } }, text: RegExp) => r.data.
 
 // 1. Inscription d'une agence avec code email.
 const agency = client();
-let r = await agency("POST", "/api/auth/signup", { role: "agence", name: `Atlas Média ${stamp}`, contact: "Sara B", email: `atlas${stamp}@test.dz`, country: "Algérie", password: "Atlas2026x", terms: true });
+let r = await agency("POST", "/api/auth/signup", { role: "agence", name: `Atlas Média ${stamp}`, contact: "Sara B", email: `atlas${stamp}@test.dz`, country: "Algérie", password: "Atlas2026x", terms: true, adult: true });
 ok(r, "inscription"); assert.match(r.data.devCode, /^\d{6}$/);
 assert.equal((await agency("POST", "/api/auth/verify", { email: `atlas${stamp}@test.dz`, code: "000000" === r.data.devCode ? "111111" : "000000" })).status, 400);
 ok(await agency("POST", "/api/auth/verify", { email: `atlas${stamp}@test.dz`, code: r.data.devCode }), "vérification");
@@ -179,7 +179,7 @@ step("campagne modifiée, refusée avec motif, relancée puis supprimée ; annul
 
 // 4. Clipper : inscription, rejoindre, soumettre un clip (lien vérifié).
 const clipper = client();
-r = await clipper("POST", "/api/auth/signup", { role: "clipper", name: "Rayan Test", email: `rayan${stamp}@test.dz`, country: "Algérie", password: "Rayan2026x", terms: true });
+r = await clipper("POST", "/api/auth/signup", { role: "clipper", name: "Rayan Test", email: `rayan${stamp}@test.dz`, country: "Algérie", password: "Rayan2026x", terms: true, adult: true });
 ok(await clipper("POST", "/api/auth/verify", { email: `rayan${stamp}@test.dz`, code: r.data.devCode }), "vérif clipper");
 const clip = (links: { platform: string; url: string }[]) => clipper("POST", "/api/clips", { campaignId, title: "Mon clip", links });
 assert.equal((await clip([{ platform: "TikTok", url: "https://www.tiktok.com/@r/video/1" }])).status, 400);

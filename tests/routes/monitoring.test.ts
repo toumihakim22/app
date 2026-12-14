@@ -145,7 +145,7 @@ test("échecs d'envoi des emails : comptés, jamais envoyés par email (canal en
   resendRefuses = true;
   for (let i = 1; i <= 3; i++) {
     const email = `refus-${i}-${Date.now()}@test.dz`;
-    fails(await client({ ip: `198.51.100.${i}` })("POST", "/api/auth/signup", { role: "clipper", name: "Refus", email, country: "Algérie", password: PASSWORD, terms: true }), 503, EMAIL_FAILED);
+    fails(await client({ ip: `198.51.100.${i}` })("POST", "/api/auth/signup", { role: "clipper", name: "Refus", email, country: "Algérie", password: PASSWORD, terms: true, adult: true }), 503, EMAIL_FAILED);
   }
   // Les trois codes ont été tentés, aucune alerte : le détail de Resend est gardé, jamais l'adresse ni le code.
   assert.equal(mails.length, 3);

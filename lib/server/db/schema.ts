@@ -38,6 +38,13 @@ export const users = pgTable("users", {
   referralCode: text("referral_code"),
   /** Parrain : le clipper dont le code a servi à l'inscription de ce clipper (null si aucun, ou parrain supprimé). */
   referredBy: text("referred_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  /** Suppression du compte demandée par son titulaire (POST /api/me/deletion) ; null : aucune demande en cours. */
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+  /**
+   * Compte supprimé par l'équipe (services/deletion.ts) : ses données personnelles sont effacées ou remplacées, la
+   * connexion est impossible ; ses opérations, factures et reçus restent pour la comptabilité.
+   */
+  anonymizedAt: timestamp("anonymized_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email), uniqueIndex("users_referral_code_idx").on(t.referralCode), index("users_referred_by_idx").on(t.referredBy)]);
 
@@ -131,7 +138,14 @@ export const knownDevices = pgTable("known_devices", {
 }, (t) => [index("known_devices_user_idx").on(t.userId)]);
 
 /** ref : code de parrainage reçu avec l'inscription (vérifié à la création du compte, ignoré s'il n'est pas valable). */
-export type SignupPayload = { role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null };
+/**
+ * Inscription en attente de son code (table email_codes). consent : acceptation des conditions (version des textes lus)
+ * et âge attesté au moment de la demande (lib/server/legal.ts), enregistrés à la création du compte (table consents).
+ */
+export type SignupPayload = {
+  role: "clipper" | "agence"; name: string; contact: string | null; country: string; passwordHash: string; ref?: string | null;
+  consent?: { version: string; minAge: number; at: string; locale: Locale };
+};
 
 // Codes à 6 chiffres envoyés par email : inscription et mot de passe oublié.
 export const emailCodes = pgTable("email_codes", {
@@ -513,12 +527,15 @@ export const lessons = pgTable("lessons", {
 }, (t) => [index("lessons_position_idx").on(t.position)]);
 
 export type DocumentKind = "facture" | "recu";
+/** Client d'une facture ou d'un reçu au moment de son émission ; contact : celui d'une agence (null pour un clipper). */
+export type DocumentCustomer = { name: string; email: string; contact: string | null };
 
 /**
  * Factures (recharges validées des agences) et reçus (retraits validés des clippers) : un document par transaction,
  * créé dans la même transaction SQL que la validation (services/documents.ts). Numéro « FAC-2026-00001 » ou
  * « REC-2026-00001 » : une suite par type et par année (année de l'émission, UTC). Le PDF est recomposé à chaque
- * téléchargement à partir de la transaction ; amount : montant de la recharge, ou montant demandé du retrait (frais compris).
+ * téléchargement à partir de la transaction et du client enregistré ; amount : montant de la recharge, ou montant demandé
+ * du retrait (frais compris).
  */
 export const documents = pgTable("documents", {
   id: id(),
@@ -527,6 +544,12 @@ export const documents = pgTable("documents", {
   transactionId: text("transaction_id").notNull().references(() => transactions.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   amount: integer("amount").notNull(),
+  /**
+   * Client figé à l'émission (migration 0027) : le document reste celui qui a été émis, même si le compte change ensuite
+   * de nom ou d'email, ou s'il est supprimé (anonymisé). Les documents émis avant la migration ont repris le compte tel
+   * qu'il était à la migration.
+   */
+  customer: jsonb("customer").$type<DocumentCustomer>().notNull(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("documents_number_idx").on(t.number), uniqueIndex("documents_transaction_idx").on(t.transactionId), index("documents_user_idx").on(t.userId)]);
 
@@ -558,7 +581,7 @@ export type AuditAction =
   | "recours.accepte" | "recours.refuse"
   | "campagne.publiee" | "campagne.approuvee" | "campagne.refusee" | "campagne.pause" | "campagne.reprise" | "campagne.terminee" | "campagne.budget"
   | "retrait.verse" | "retrait.refuse" | "recharge.confirmee" | "recharge.refusee" | "registre.correction" | "registre.frais"
-  | "compte.suspendu" | "compte.reactive" | "badge.accorde" | "badge.refuse" | "badge.retire" | "2fa.reinitialisee"
+  | "compte.suspendu" | "compte.reactive" | "compte.anonymise" | "badge.accorde" | "badge.refuse" | "badge.retire" | "2fa.reinitialisee"
   | "reglages.modifies" | "export.transactions" | "export.registre";
 /** Élément visé par une opération du journal d'audit : son type, et target_id son identifiant (ou le nom de l'export). */
 export type AuditTarget = "clip" | "recours" | "campagne" | "transaction" | "compte" | "reglages" | "registre" | "export";
@@ -582,6 +605,26 @@ export const auditLog = pgTable("audit_log", {
   reason: text("reason"),
   details: jsonb("details").$type<Record<string, unknown>>(),
 }, (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_actor_idx").on(t.actorId, t.at), index("audit_log_target_idx").on(t.targetType, t.targetId)]);
+
+/** Où une acceptation des conditions a été donnée (table consents, lib/server/legal.ts). */
+export type ConsentMethod = "inscription" | "ecran";
+
+/**
+ * Acceptations des conditions d'utilisation et de la politique de confidentialité (mission globale, phase 3 F) : une ligne
+ * par acceptation, jamais modifiée. version : celle des textes acceptés (CONSENT_VERSION) ; min_age : l'âge que la
+ * personne a attesté avoir au moins (réglage minAge du moment) ; method : formulaire d'inscription, ou écran des
+ * conditions (compte créé avec Google, Apple ou Discord, compte plus ancien, textes changés, âge minimum relevé) ;
+ * locale : langue de l'interface, celle des textes lus. La dernière ligne d'un compte dit s'il doit accepter de nouveau.
+ */
+export const consents = pgTable("consents", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  minAge: integer("min_age").notNull(),
+  method: text("method").$type<ConsentMethod>().notNull(),
+  locale: text("locale").$type<Locale>().notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("consents_user_idx").on(t.userId, t.acceptedAt)]);
 
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),

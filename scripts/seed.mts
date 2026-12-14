@@ -9,11 +9,12 @@ import { DEMO_APPEAL_MESSAGE, DEMO_PROOF_JPEG_BASE64 } from "../lib/server/demo-
 import { DEMO_CONTENDERS, demoLastWeek } from "../lib/server/demo-leaderboard";
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../lib/server/demo-referrals";
 import { demoThreads } from "../lib/server/demo-messages";
-import { numberDocuments } from "../lib/server/documents";
+import { documentCustomer, numberDocuments } from "../lib/server/documents";
 import { newId, newRef } from "../lib/server/ids";
 import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
+import { CONSENT_VERSION } from "../lib/server/legal";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openLedger } from "../lib/server/services/ledger";
 import { openDb } from "./db";
@@ -81,6 +82,9 @@ if (process.argv.includes("--demo")) {
     const karim = contenders.find((x) => x.u.email === DEMO_REFEREE_PAYOUT.email)!.u;
     Object.assign(karim, { payoutMethod: DEMO_REFEREE_PAYOUT.method, payoutAccount: DEMO_REFEREE_PAYOUT.account });
     await db.insert(schema.users).values([yacine, amira, lina, tassili, hoggar, djurdjura, ...contenders.map((x) => x.u)]);
+    // Conditions acceptées à l'inscription, avec l'âge minimum par défaut : les comptes d'exemple entrent sans l'écran des conditions.
+    await db.insert(schema.consents).values([yacine, amira, lina, tassili, hoggar, djurdjura, ...contenders.map((x) => x.u)].map((u) => (
+      { id: newId(), userId: u.id, version: CONSENT_VERSION, minAge: DEFAULT_SETTINGS.minAge, method: "inscription" as const, locale: "fr" as const, acceptedAt: u.createdAt ?? new Date() })));
 
     // Comptes sociaux vérifiés (code dans la bio) sur les plateformes de leurs clips ; Amira a aussi un compte TikTok
     // en attente de vérification (code à coller dans sa bio). Les « @compte » des profils (handles) sont ceux-là.
@@ -259,13 +263,15 @@ if (process.argv.includes("--demo")) {
     acts.push([kp.requestedDaysAgo, "💸", `${karim.name} a demandé un retrait de ${fmt(kp.amount)}.`], [kp.paidDaysAgo, "✅", `Retrait de ${fmt(kp.amount)} validé par Équipe ${BRAND_NAME}.`],
       [kp.paidDaysAgo, "🎁", referralPaidText(yacine.name, karim.name, DEFAULT_SETTINGS.referralBonus)]);
     const docs = [
-      { kind: "facture" as const, transactionId: onlineId, userId: tassili.id, amount: 300000, createdAt: daysAgo(11) },
-      { kind: "facture" as const, transactionId: transferId, userId: djurdjura.id, amount: 500000, createdAt: daysAgo(8) },
-      { kind: "recu" as const, transactionId: payoutId, userId: yacine.id, amount: 4000, createdAt: daysAgo(4) },
-      { kind: "recu" as const, transactionId: karimPayoutId, userId: karim.id, amount: kp.amount, createdAt: daysAgo(kp.paidDaysAgo) },
+      { kind: "facture" as const, transactionId: onlineId, owner: tassili, amount: 300000, createdAt: daysAgo(11) },
+      { kind: "facture" as const, transactionId: transferId, owner: djurdjura, amount: 500000, createdAt: daysAgo(8) },
+      { kind: "recu" as const, transactionId: payoutId, owner: yacine, amount: 4000, createdAt: daysAgo(4) },
+      { kind: "recu" as const, transactionId: karimPayoutId, owner: karim, amount: kp.amount, createdAt: daysAgo(kp.paidDaysAgo) },
     ];
     const numbers = numberDocuments(docs.map((d) => ({ kind: d.kind, at: d.createdAt.getTime() })));
-    await db.insert(schema.documents).values(docs.map((d, k) => ({ id: newId(), number: numbers[k], ...d })));
+    await db.insert(schema.documents).values(docs.map(({ owner, ...d }, k) => ({
+      id: newId(), number: numbers[k], userId: owner.id, customer: documentCustomer({ ...owner, contact: owner.contact ?? null }), ...d,
+    })));
     notes.push([djurdjura, 8, "✅", `Votre recharge de ${fmt(500000)} a été validée.`, link.agencyBudget(transferId)], [yacine, 4, "✅", `Votre retrait de ${fmt(4000)} a été validé.`, link.clipperTx(payoutId)]);
     acts.push([8, "✅", `Recharge de ${fmt(500000)} validée par Équipe ${BRAND_NAME}.`],
       [4.2, "💸", `${yacine.name} a demandé un retrait de ${fmt(4000)}.`], [4, "✅", `Retrait de ${fmt(4000)} validé par Équipe ${BRAND_NAME}.`]);

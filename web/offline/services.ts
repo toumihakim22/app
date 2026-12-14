@@ -120,7 +120,10 @@ async function consumeCode({ db, commit }: Ctx, email: string, purpose: "signup"
   return row;
 }
 
-/** ref : code de parrainage du lien d'inscription, vérifié à la création du compte (verifySignup). */
+/**
+ * ref : code de parrainage du lien d'inscription, vérifié à la création du compte (verifySignup). Adresse déjà inscrite :
+ * message explicite, comme le serveur en développement (le code s'affiche toujours à l'écran ici : rien à protéger).
+ */
 export async function requestSignup({ db }: Ctx, input: { role: "clipper" | "agence"; name: string; contact?: string; email: string; country: string; password: string; ref?: string }) {
   const settings = getSettings(db);
   if (!settings.signupsOpen || settings.maintenance) throw forbidden("Les inscriptions sont momentanément fermées");

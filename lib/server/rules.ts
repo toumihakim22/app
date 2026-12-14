@@ -828,11 +828,13 @@ export function acceptedReferrer<U extends { id: string; role: string; status: s
 export const payoutKey = (account: string | null | undefined) => (account ?? "").toLowerCase().replace(/[\s.\-_/]+/g, "");
 
 /** Raison d'une prime de parrainage non versée (referralDecision). */
-export type ReferralRefusal = "suspended" | "referee-suspended" | "same-account" | "same-email" | "risky-clips";
+export type ReferralRefusal = "suspended" | "referee-suspended" | "closing" | "same-account" | "same-email" | "risky-clips";
 
 /**
  * Prime de parrainage due au premier retrait validé d'un filleul : « pay » (la prime est versée), sinon la raison du
- * refus : parrain suspendu (« suspended ») ou filleul suspendu (« referee-suspended ») ; même personne probable, quand le
+ * refus : parrain suspendu (« suspended ») ou filleul suspendu (« referee-suspended ») ; premier retrait du filleul qui est
+ * un retrait de clôture sous le minimum (« closing », lib/server/deletion.ts : sinon un compte à peine utilisé, qui
+ * demande sa suppression, ferait payer la prime à son parrain) ; même personne probable, quand le
  * filleul et son parrain ont un compte de retrait en commun (« same-account », payoutKey : comptes de leur profil et de
  * leurs demandes de retrait, payoutAccounts) ou la même boîte mail (« same-email », mailboxKey) ; filleul dont des clips
  * validés sont à risque élevé (`riskyClips` de withdrawalRisks : vues suspectes, « risky-clips »), même si l'équipe a
@@ -841,10 +843,11 @@ export type ReferralRefusal = "suspended" | "referee-suspended" | "same-account"
  */
 export function referralDecision(
   referrer: { status: string; payoutAccounts: (string | null)[]; email: string },
-  referee: { status: string; payoutAccounts: (string | null)[]; email: string; riskyClips: number },
+  referee: { status: string; payoutAccounts: (string | null)[]; email: string; riskyClips: number; closing?: boolean },
 ): "pay" | ReferralRefusal {
   if (referrer.status !== "Actif") return "suspended";
   if (referee.status !== "Actif") return "referee-suspended";
+  if (referee.closing) return "closing";
   const theirs = new Set(referrer.payoutAccounts.map(payoutKey).filter(Boolean));
   if (referee.payoutAccounts.some((a) => theirs.has(payoutKey(a)))) return "same-account";
   if (mailboxKey(referee.email) === mailboxKey(referrer.email)) return "same-email";
@@ -861,6 +864,7 @@ export const referralPaidText = (referrerName: string, refereeName: string, amou
 export const referralRefusedText = (referrerName: string, refereeName: string, reason: ReferralRefusal) => ({
   suspended: `Prime de parrainage non versée : ${referrerName}, parrain de ${refereeName}, est suspendu.`,
   "referee-suspended": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, est suspendu.`,
+  closing: `Prime de parrainage non versée : le premier retrait de ${refereeName}, filleul de ${referrerName}, est un retrait de clôture sous le minimum.`,
   "same-account": `Prime de parrainage non versée : ${refereeName} retire vers le même compte que son parrain ${referrerName}.`,
   "same-email": `Prime de parrainage non versée : ${refereeName} utilise la même boîte mail que son parrain ${referrerName}.`,
   "risky-clips": `Prime de parrainage non versée : ${refereeName}, filleul de ${referrerName}, a des clips validés à risque élevé.`,

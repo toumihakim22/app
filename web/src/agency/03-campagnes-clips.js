@@ -22,7 +22,7 @@ function agCampaignCard(c) {
     actions = `<div class="mt-auto grid ${cols} gap-2 pt-1">${agEditBtn(c, "sm", "w-full")}${details}${remove}</div>`;
   }
   const rows = live
-    ? [[t("Clippers"), fmt(c.clippers)], [t("Clips"), fmt(clipsOf([c.id]).length)], [t("Vues"), compact(campaignViews(c))]]
+    ? [[t("Clippers"), fmt(c.clippers)], [t("Clips"), fmt(agClipStats(c).total)], [t("Vues"), compact(campaignViews(c))]]
     : [[t("Budget"), da(c.budget)], ...(refused ? [] : [[t("Débité à l'approbation"), da(withCommission(c.budget, c.commissionRate))]]), [t("Plateformes"), agPlatformIcons(c.platforms)]];
   return `<article class="group flex flex-col ${CARD} ${CARD_HOVER} p-2">
     <button type="button" data-action="ag-open" data-id="${c.id}" class="cover relative block aspect-[16/9] w-full overflow-hidden rounded-tile ${FOCUS}" ${coverAttr(c)} aria-label="${t("Détails de {title}", { title: esc(c.title) })}">
@@ -70,17 +70,19 @@ function gCampagnes() {
 
 // ---------- Clips reçus ----------
 
+// Compteurs envoyés avec l'état (agClipTotals) ; les clips du statut choisi arrivent page par page du serveur (agClipUrl),
+// la page affichée restant à l'écran pendant qu'une autre arrive. Aucun clip pour ce statut : pas de demande au serveur.
 function gClips() {
-  const all = clipsOf(myCampaigns().map((c) => c.id));
-  const list = all.filter((p) => state.ag.clipStatus === "Toutes" || p.status === state.ag.clipStatus);
-  const n = (s) => all.filter((p) => p.status === s).length;
-  const statuses = [["Toutes", t("Tous"), all.length], ["Validée", t("Validés"), n("Validée")], ["En attente", t("En attente"), n("En attente")], ["Refusée", t("Refusés"), n("Refusée")]];
-  const none = { "Validée": t("Aucun clip validé"), "En attente": t("Aucun clip en attente"), "Refusée": t("Aucun clip refusé") }[state.ag.clipStatus];
-  const pg = paged(list, `ag-clips:${state.ag.clipStatus}`);
-  const body = list.length ? `${publicationsTable(pg.items, { showUser: true, amountLabel: "Coût" })}${pg.pager}`
-    : all.length ? emptyState("film", none, t("Les autres clips restent visibles dans « Tous »."), `<button type="button" data-action="ag-clip-status" data-value="Toutes" class="${btn("secondary")}">${t("Voir tous les clips")}</button>`)
+  const all = agClipTotals(myCampaigns()), status = state.ag.clipStatus;
+  const statuses = [["Toutes", t("Tous"), all.total], ["Validée", t("Validés"), all.validated], ["En attente", t("En attente"), all.pending], ["Refusée", t("Refusés"), all.refused]];
+  const count = ({ "Validée": all.validated, "En attente": all.pending, "Refusée": all.refused })[status] ?? all.total;
+  const none = { "Validée": t("Aucun clip validé"), "En attente": t("Aucun clip en attente"), "Refusée": t("Aucun clip refusé") }[status];
+  const empty = all.total && none ? emptyState("film", none, t("Les autres clips restent visibles dans « Tous »."), `<button type="button" data-action="ag-clip-status" data-value="Toutes" class="${btn("secondary")}">${t("Voir tous les clips")}</button>`)
     : emptyState("film", t("Aucun clip reçu"), t("Dès qu'un clipper publie sur l'une de vos campagnes, son clip apparaît ici avec ses vues et son coût."));
+  const key = `ag-clips:${status}`;
+  const body = !count ? empty : admPagedList(admPageView(agClipUrl({ status: status === "Toutes" ? "" : status, page: pageOf(key) }), key), key,
+    (items) => publicationsTable(items, { showUser: true, amountLabel: "Coût" }), empty);
   return `${pageHeader(t("Clips reçus"), t("Les clips publiés par les clippers sur vos campagnes. Modération assurée par l'équipe {brand}."))}
-    ${all.length ? `<div class="mt-6">${segmented("ag-clip-status", state.ag.clipStatus, statuses, t("Filtrer par statut"), { scroll: true })}</div>` : ""}
-    <div class="${all.length ? "mt-4" : "mt-6"}">${body}</div>`;
+    ${all.total ? `<div class="mt-6">${segmented("ag-clip-status", status, statuses, t("Filtrer par statut"), { scroll: true })}</div>` : ""}
+    <div class="${all.total ? "mt-4" : "mt-6"}">${body}</div>`;
 }
