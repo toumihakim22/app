@@ -7,7 +7,8 @@
 // l'équipe : l'état n'en envoie que les compteurs et ceux des recours et des retraits à risque ; ses listes arrivent page par
 // page (GET /api/admin/clips ; requêtes et pages : tests/clip-pages-db.test.ts). Comptes de l'équipe : leurs compteurs, les
 // agences, l'équipe et les comptes que ses autres données nomment ; les autres arrivent page par page (GET /api/admin/users)
-// ou avec les pages de clips (leurs auteurs).
+// ou avec les pages de clips (leurs auteurs). Clips reçus par une agence : l'état n'en envoie que les compteurs de chaque
+// campagne ; ils arrivent page par page (GET /api/agency/clips), ceux de ses campagnes seulement.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -52,14 +53,23 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
   assert.ok(ADMIN_ONLY.every((k) => !(k in c)), "rien de l'équipe");
   assert.deepEqual(c.activity, []);
 
-  // Agence : ses campagnes ; les clips reçus sur elles, sans champ de contrôle ; l'auteur par son profil public ; ses
-  // opérations ; aucun recours, aucun classement ni parrainage.
+  // Agence : ses campagnes, avec les compteurs de leurs clips (clipStats) ; aucun clip dans l'état : les clips reçus sur
+  // ses campagnes arrivent page par page (GET /api/agency/clips), sans champ de contrôle, l'auteur par son profil public,
+  // jamais ceux d'une autre agence (par leur identifiant ou leur campagne) ; ses opérations ; aucun recours, aucun
+  // classement ni parrainage.
   const a = await state(agency);
   assert.ok(a.campaigns.length > 0 && a.campaigns.every((x: Row) => x.ownerId === agency.id));
-  assert.deepEqual(ids(a.publications), [mine]);
-  for (const p of a.publications) assert.ok(ADMIN_CLIP.every((k) => !(k in p)) && !("history" in p), "clip sans champ de contrôle");
-  assert.deepEqual(ids(a.users), [agency.id, clipper.id].sort());
-  assert.deepEqual(keys(a.users.find((u: Row) => u.id === clipper.id)), PUBLIC_USER, "auteur du clip : profil public");
+  assert.deepEqual(a.publications, []);
+  assert.deepEqual(a.campaigns.find((x: Row) => x.id === live).clipStats, { total: 1, pending: 1, validated: 0, refused: 0, views: 0 });
+  assert.deepEqual(ids(a.users), [agency.id]);
+  const received = ok(await agency("GET", "/api/agency/clips"), "clips reçus").data;
+  assert.deepEqual([received.total, ids(received.items)], [1, [mine]]);
+  for (const p of received.items) assert.ok(ADMIN_CLIP.every((k) => !(k in p)) && !("history" in p), "clip sans champ de contrôle");
+  assert.deepEqual(ids(received.users), [clipper.id]);
+  assert.deepEqual(keys(received.users[0]), PUBLIC_USER, "auteur du clip : profil public");
+  assert.deepEqual(ok(await agency("GET", `/api/agency/clips?ids=${theirs},${mine}`), "clips par identifiant").data.items.map((p: Row) => p.id), [mine]);
+  assert.equal(ok(await agency("GET", `/api/agency/clips?campaign=${rivalLive}`), "campagne d'une autre agence").data.total, 0);
+  fails(await agency("GET", "/api/agency/clips?status=Toutes"), 400, "Statut invalide");
   assert.ok(a.transactions.length > 0 && a.transactions.every((t: Row) => t.userId === agency.id));
   assert.deepEqual(a.appeals, []);
   assert.ok(["leaderboard", "referral", "lessons", "tracking", "serverErrors", "accounting"].every((k) => !(k in a)));
@@ -77,9 +87,11 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
   // Sous le seuil : clips en attente dont les vues ne paient pas encore le minimum de leur campagne (le mien, campagne à
   // 500 DA minimum ; pas l'autre, campagne sans minimum).
   assert.equal(under, 1, "clips en attente sous le seuil de paiement");
-  assert.deepEqual(t.campaigns.find((x: Row) => x.id === live).clipStats, { total: 1, pending: 1, views: 0 });
+  assert.deepEqual(t.campaigns.find((x: Row) => x.id === live).clipStats, { total: 1, pending: 1, validated: 0, refused: 0, views: 0 });
   assert.ok(t.campaigns.every((x: { clipStats?: object }) => x.clipStats), "compteurs de chaque campagne");
-  assert.ok(!("clipCounts" in c) && !("clipCounts" in a) && !c.campaigns.some((x: object) => "clipStats" in x) && !a.campaigns.some((x: object) => "clipStats" in x), "compteurs réservés à l'équipe");
+  // Compteurs de tous les clips : à l'équipe seulement ; ceux de chaque campagne : à l'équipe et à l'agence (les siennes).
+  assert.ok(!("clipCounts" in c) && !("clipCounts" in a) && !c.campaigns.some((x: object) => "clipStats" in x), "compteurs réservés à l'équipe");
+  assert.ok(a.campaigns.every((x: { clipStats?: object }) => x.clipStats), "compteurs de chaque campagne de l'agence");
   assert.ok(ADMIN_ONLY.every((k) => k in t));
   assert.ok(t.users.every((u: { email?: string }) => typeof u.email === "string"));
   // Ses comptes : toutes les agences et l'équipe, et ceux que ses données nomment (opérations, recours, clips) ; pas les

@@ -57,6 +57,8 @@ export const state = async (c: Client) => ok(await c("GET", "/api/state"), "éta
  * clips (audit final, constat C3). undefined s'il n'existe pas.
  */
 export const teamClip = async (team: Client, id: string) => ok(await team("GET", `/api/admin/clips?ids=${encodeURIComponent(id)}`), "clip de l'équipe").data.items[0];
+/** Clip reçu par une agence, demandé par son identifiant (GET /api/agency/clips?ids=…) : son état n'en a que les compteurs. */
+export const agencyClip = async (agency: Client, id: string) => ok(await agency("GET", `/api/agency/clips?ids=${encodeURIComponent(id)}`), "clip reçu par l'agence").data.items[0];
 
 /**
  * Opération d'un compte vue par l'équipe (retrait, recharge), par sa référence ou la première de sa liste (les demandes en
