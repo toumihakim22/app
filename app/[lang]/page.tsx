@@ -10,11 +10,13 @@ import Faq from "@/components/landing/Faq";
 import FinalCta from "@/components/landing/FinalCta";
 import Footer from "@/components/landing/Footer";
 import LangSwitch from "@/components/landing/LangSwitch";
+import { notFound } from "next/navigation";
 import { LANDING, LANG_META, isLang } from "@/data/landing";
 
 export default async function Home({ params }: { params: Promise<{ lang: string }> }) {
   const { lang: raw } = await params;
-  const lang = isLang(raw) ? raw : "fr";
+  if (!isLang(raw)) notFound();
+  const lang = raw;
   const t = LANDING[lang];
   return (
     <>

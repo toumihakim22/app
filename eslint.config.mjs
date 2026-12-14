@@ -23,7 +23,7 @@ const config = [
     // Accueil : /espace est l'application, une page HTML unique (public/espace.html, réécrite par next.config.ts) et non
     // une page Next.js. Depuis l'accueil en trois langues (app/[lang]), la règle croit /espace servi par [lang] et
     // réclame <Link> ; un <Link> y chercherait une page qui n'existe pas. Les liens vers /espace restent des <a>.
-    files: ["components/landing/**", "app/**"],
+    files: ["components/landing/**", "components/errors/**", "app/**"],
     rules: { "@next/next/no-html-link-for-pages": "off" },
   },
   {

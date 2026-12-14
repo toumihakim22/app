@@ -5,8 +5,10 @@ import { langMemoryScript } from "../lang-memory";
 import { LANDING, LANG_META, LANGS, isLang, type Lang } from "@/data/landing";
 
 // Accueil public en trois langues, généré au build : / (français, réécrit vers /fr par next.config.ts), /en et /ar.
-// Toute autre adresse à un seul segment répond 404.
-export const dynamicParams = false;
+// Toute autre adresse répond 404 avec la page app/[lang]/not-found.tsx : un seul segment inconnu passe par la page
+// (notFound() dans page.tsx), plusieurs segments par app/[lang]/[...rest]/page.tsx. dynamicParams reste vrai pour que
+// ces adresses passent par cette mise en page (avec false, Next.js montrerait sa page 404 anglaise par défaut).
+export const dynamicParams = true;
 export const generateStaticParams = () => LANGS.map((lang) => ({ lang }));
 
 type Props = { params: Promise<{ lang: string }> };
