@@ -123,9 +123,13 @@ function handleClipperSubmit(form, data) {
   }
   if (form === "withdraw") {
     const amount = Math.floor(Number(String(data.amount || "").replace(/\D/g, ""))) || 0, min = db.settings.minWithdraw, bal = Math.floor(balance());
+    // Retrait de clôture (clClosing) : sous le minimum, seulement le solde entier.
+    const closing = clClosing(bal);
     // Frais qui atteignent le montant (frais minimum d'un retrait instantané sur un petit montant) : rien ne serait versé.
     const fee = clWithdrawFee(amount, data.speed);
-    const error = amount < min ? t("Le retrait minimum est de {amount}.", { amount: da(min) }) : amount > bal ? t("Montant supérieur à votre solde disponible ({amount}).", { amount: da(bal) })
+    const error = amount < min && !(closing && amount === bal)
+      ? (closing ? t("Sous le retrait minimum, retirez tout votre solde disponible ({amount}) avant la suppression de votre compte.", { amount: da(bal) }) : t("Le retrait minimum est de {amount}.", { amount: da(min) }))
+      : amount > bal ? t("Montant supérieur à votre solde disponible ({amount}).", { amount: da(bal) })
       : data.speed === "instant" && fee >= amount ? t("Les frais du retrait instantané ({fee}) atteignent ce montant : demandez davantage, ou un retrait standard, sans frais.", { fee: da(fee) }) : "";
     if (error) return clModalErrors({ amount: data.amount, speed: data.speed, error });
     return act("POST", "/api/withdrawals", { amount, instant: data.speed === "instant" }, t("Demande de retrait de {amount} envoyée", { amount: da(amount) }), () => { state.modal = null; });

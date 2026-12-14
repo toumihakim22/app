@@ -7,6 +7,7 @@ import { CAP_SCOPES, normalizeReferralCode } from "./rules";
 import { LEDGER_GROUP_NAMES, MANUAL_NOTE_MIN } from "./ledger";
 import { AUDIT_GROUP_NAMES, AUDIT_REASON_MAX, AUDIT_REASON_MIN } from "./audit";
 import { MIN_AGE_MAX, MIN_AGE_MIN } from "./legal";
+import { DELETION_CONFIRM_REQUIRED } from "./deletion";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -309,6 +310,18 @@ export const ledgerEntrySchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("frais_prestataire"), amount: ledgerAmount, note: ledgerNote, date: exportDay("Date") }),
 ], { error: "Type d'écriture invalide" });
+/**
+ * Demande de suppression de son compte (POST /api/me/deletion) : case de confirmation cochée, et mot de passe actuel si le
+ * compte en a un (vérifié par services/deletion.ts ; un compte créé avec Google, Apple ou Discord n'en a pas toujours).
+ */
+export const deletionRequestSchema = z.object({
+  confirm: z.literal(true, { error: DELETION_CONFIRM_REQUIRED }),
+  password: z.string().max(200).optional(),
+});
+/** Suppression d'un compte par l'équipe (POST /api/admin/users/[id]/delete) : motif, exigé si le titulaire n'a rien demandé dans l'app. */
+export const accountDeletionSchema = z.object({
+  reason: z.string().trim().max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`).optional(),
+});
 /**
  * Statut d'un compte décidé par l'équipe : suspension avec un motif obligatoire, réactivation avec un motif facultatif ;
  * l'un et l'autre sont inscrits au journal d'audit (le motif n'est pas envoyé au titulaire du compte).

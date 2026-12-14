@@ -11,6 +11,8 @@ import { belowMin, clipRisk, isHighRisk, isTeamCampaign, OWNERSHIP_UNCONFIRMED, 
 import { getSettings, type Settings } from "../settings";
 import { checkOwnership, isOwnershipPayable } from "./ownership";
 import { recordMoves } from "./ledger";
+import { DELETION_NO_NEW_CLIPS } from "../deletion";
+import { closingRequested } from "./deletion";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
@@ -25,9 +27,13 @@ const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")}
  * vidéo d'un autre compte, ou publiée avant la mise en ligne de la campagne, refusée ; sans réponse complète de l'API,
  * vérification manuelle par l'équipe (publications.ownership et sa note gardent la trace du contrôle).
  * Le score de risque part de l'âge des comptes (« Compte récent ») ; les relevés de vues le complètent ensuite.
+ * Refusé une fois le retrait de clôture demandé (closingRequested, services/deletion.ts) : le compte va être supprimé, et
+ * un nouveau clip rouvrirait des gains à retirer sous le minimum. Contrôlé d'abord, puis sous le verrou du compte (comme
+ * le retrait de clôture, qui vérifie qu'aucun clip n'est en attente).
  */
 export async function submitClip(user: User, input: { campaignId: string; title: string; links: { platform: string; url: string }[] }) {
   const db = await getDb();
+  if (await closingRequested(db, user.id, user.deletionRequestedAt)) throw badRequest(DELETION_NO_NEW_CLIPS);
   const [c] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, input.campaignId));
   if (!c) throw notFound("Campagne introuvable");
   if (c.status !== "Active") throw badRequest("Cette campagne n'accepte plus de clips");
@@ -77,6 +83,8 @@ export async function submitClip(user: User, input: { campaignId: string; title:
   });
   try {
     await db.transaction(async (tx) => {
+      const [me] = await tx.select({ requestedAt: schema.users.deletionRequestedAt }).from(schema.users).where(eq(schema.users.id, user.id)).for("update");
+      if (await closingRequested(tx, user.id, me?.requestedAt ?? null)) throw badRequest(DELETION_NO_NEW_CLIPS);
       await tx.insert(schema.publications).values(links.map((l, i) => {
         const { score, flags } = risk(l.platform), check = checks[i];
         const ownership = "ownership" in check ? { ownership: check.ownership, ownershipNote: check.note, ownershipCheckedAt: checkedAt } : {};

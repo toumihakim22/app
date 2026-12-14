@@ -94,11 +94,11 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
     const u = page.users.find((x: Row) => x.id === who.id);
     assert.ok(u && typeof u.email === "string" && u.socialAccounts.length === 1, `auteur d'un clip de la page : ${who.id}`);
   }
-  // Compteurs des comptes : les totaux de leurs pages.
+  // Compteurs des comptes : les totaux de leurs pages ; aucune suppression demandée ici (voir deletion.test.ts).
   const total = async (query: string) => ok(await team("GET", `/api/admin/users?${query}`), `comptes ${query}`).data.total as number;
   assert.deepEqual(t.userCounts, {
     total: await total(""), clippers: await total("role=clipper"), agencies: await total("role=agence"), admins: await total("role=admin"),
-    suspendedClippers: await total("role=clipper&status=Suspendu"),
+    suspendedClippers: await total("role=clipper&status=Suspendu"), deletionRequests: 0,
   });
   assert.ok(t.userCounts.clippers >= 2 && t.userCounts.agencies >= 2);
   assert.ok(!("userCounts" in c) && !("userCounts" in a), "compteurs réservés à l'équipe");

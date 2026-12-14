@@ -27,9 +27,9 @@ const ADMIN_NAV = [
   { id: "parametres", label: "Réglages du site", short: "Réglages", icon: "gear" },
 ];
 
-// Nombre de comptes par rôle et de clippers suspendus, envoyés avec l'état (l'équipe ne reçoit plus tous les comptes, voir
-// « Pages de l'équipe » plus bas).
-const admUserCounts = () => db.userCounts || { total: 0, clippers: 0, agencies: 0, admins: 0, suspendedClippers: 0 };
+// Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées, envoyés avec l'état (l'équipe ne reçoit
+// plus tous les comptes, voir « Pages de l'équipe » plus bas).
+const admUserCounts = () => db.userCounts || { total: 0, clippers: 0, agencies: 0, admins: 0, suspendedClippers: 0, deletionRequests: 0 };
 // Compteurs des clips, envoyés avec l'état (l'équipe ne reçoit plus tous les clips, voir « Clips de l'équipe, page par
 // page » plus bas) : par statut, total, vues des clips validés, clips en attente sous le seuil de paiement (under).
 const admClipCounts = () => db.clipCounts || { pending: 0, validated: 0, refused: 0, total: 0, views: 0, under: 0 };
@@ -44,13 +44,15 @@ const admOnlinePay = (tx) => tx.provider === "chargily";
 const pendingRecharges = () => db.transactions.filter((tx) => tx.type === "recharge" && tx.status === "En cours" && !admOnlinePay(tx));
 // Agences qui attendent une décision sur leur demande de badge de vérification.
 const admPendingBadges = () => db.users.filter((u) => u.role === "agence" && u.verification === "pending");
+// Comptes dont le titulaire a demandé la suppression, pas encore faite (l'état les envoie tous, avec ce qui l'empêche encore).
+const admPendingDeletions = () => db.users.filter((u) => u.deletionRequestedAt && !u.anonymizedAt);
 // Recours des clippers (contestation d'un refus), du plus récent au plus ancien ; en attente : à examiner.
 const admAppeals = () => db.appeals || [];
 const admPendingAppeals = () => admAppeals().filter((a) => a.status === "En attente");
 const admAppealOf = (p) => admAppeals().find((a) => a.publicationId === p.id) || null;
 const adminBadge = (id) => ({
   moderation: admClipCounts().pending + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
-  campagnes: db.campaigns.filter((c) => c.status === "En attente").length, utilisateurs: admPendingBadges().length,
+  campagnes: db.campaigns.filter((c) => c.status === "En attente").length, utilisateurs: admPendingBadges().length + admPendingDeletions().length,
 }[id] || 0);
 
 // ---------- Helpers locaux ----------
@@ -141,8 +143,8 @@ const admUserHref = (u) => `#/admin/utilisateur/${encodeURIComponent(u.id)}`;
 // u.verified). Le nom se tronque dans un span intérieur et le badge reste entier ; zone tactile HIT sous md.
 // Compte supprimé : texte simple. inModal : dans une fiche, le lien la referme avant d'ouvrir le profil.
 function admUserLink(u, cls = "", { inModal = false } = {}) {
-  if (!u || !u.id || !userById(u.id)) return `<span class="min-w-0 truncate ${cls}">${esc(u && u.name ? u.name : t("Compte supprimé"))}</span>`;
-  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: u.name }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
+  if (!u || !u.id || !userById(u.id)) return `<span class="min-w-0 truncate ${cls}">${esc(u && u.name ? shownName(u.name) : t("Compte supprimé"))}</span>`;
+  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: shownName(u.name) }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
 }
 // Fiche ouverte depuis une liste : en remplacement de rien (page), ou par-dessus une autre fiche (openStacked, main.js) ;
 // la fiche demandée qui est déjà celle d'en dessous revient simplement (campagne → clip → sa campagne).
@@ -291,9 +293,9 @@ function admPageRetry(url) {
   render();
 }
 // Clips des modales ouvertes (fiche, validation, refus, relevé, propriété), du dessus jusqu'à la première ; comptes des
-// modales de suspension et de badge ; opération de la modale d'un paiement.
+// modales de suspension, de badge et de suppression ; opération de la modale d'un paiement.
 const ADM_CLIP_MODALS = ["adm-clip", "adm-validate", "adm-ownership", "reject", "views"];
-const ADM_USER_MODALS = ["suspend", "adm-verify"];
+const ADM_USER_MODALS = ["suspend", "adm-verify", "adm-delete"];
 const ADM_TX_MODALS = ["adm-tx"];
 function admModalChain() {
   const list = [];

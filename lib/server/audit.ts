@@ -14,7 +14,7 @@ export const AUDIT_GROUPS = {
   clips: ["clip.valide", "clip.refuse", "clip.vues", "clip.propriete", "recours.accepte", "recours.refuse"],
   campagnes: ["campagne.publiee", "campagne.approuvee", "campagne.refusee", "campagne.pause", "campagne.reprise", "campagne.terminee", "campagne.budget"],
   argent: ["retrait.verse", "retrait.refuse", "recharge.confirmee", "recharge.refusee", "registre.correction", "registre.frais"],
-  comptes: ["compte.suspendu", "compte.reactive", "badge.accorde", "badge.refuse", "badge.retire", "2fa.reinitialisee"],
+  comptes: ["compte.suspendu", "compte.reactive", "compte.anonymise", "badge.accorde", "badge.refuse", "badge.retire", "2fa.reinitialisee"],
   site: ["reglages.modifies", "export.transactions", "export.registre"],
 } as const satisfies Record<string, readonly AuditAction[]>;
 export type AuditGroup = keyof typeof AUDIT_GROUPS;

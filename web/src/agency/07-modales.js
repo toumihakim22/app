@@ -60,6 +60,7 @@ function agencyModal() {
   const cancel = `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Annuler")}</button>`;
   const closeBtn = `<button type="button" data-action="close-modal" class="${btn("ghost")}">${t("Fermer")}</button>`;
   const noReason = t("L'équipe {brand} n'a pas précisé de motif.");
+  if (m.type === "delete-account") return deletionModal();
   if (m.type === "ag-new") {
     return modalShell({
       title: t("Nouvelle campagne"), description: t("Elle sera publiée après vérification par l'équipe {brand}."), size: "xl", form: "ag-campaign", live: "campaign",

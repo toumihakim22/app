@@ -1731,10 +1731,10 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   const s = await state(), all = (await load()).users;
   const n = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
 
-  // Compteurs de l'état : comptes par rôle et clippers suspendus.
+  // Compteurs de l'état : comptes par rôle, clippers suspendus et suppressions demandées (aucune dans cette version).
   assert.deepEqual(s.userCounts, {
     total: all.length, clippers: n((u) => u.role === "clipper"), agencies: n((u) => u.role === "agence"), admins: n((u) => u.role === "admin"),
-    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"),
+    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"), deletionRequests: 0,
   });
   // Comptes de l'état : toutes les agences et l'équipe, chaque compte que ses données nomment (opérations, recours et leur
   // décideur, clips, conversations, classement) et leurs parrains ; pas les autres clippers (ceux du lot).
