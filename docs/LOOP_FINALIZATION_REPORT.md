@@ -10,7 +10,7 @@ Statuts utilisés :
 - **NON CORRIGÉ** : problème connu, encore présent.
 - **NON APPLICABLE** : sans objet dans ce projet.
 
-État au 14 décembre 2026 : phases 1 et 7 (points 1 à 6 et 8) faites. Les phases 2 à 6 (logo, site public, espaces, mobile, design system) attendent l'image de référence.
+État au 14 décembre 2026 (soir) : phases 1, 3, 4, 5, 6, 7 et 9 faites ; la phase 8 est décrite honnêtement (aucune intégration n'est testée en réel). **Seul le logo (phase 2) attend votre fichier** : le symbole « play » sur carré orange est provisoire.
 
 ## A. Rapport de renommage (phase 1)
 
@@ -72,10 +72,12 @@ Statuts utilisés :
 | Contrôle | Résultat |
 |---|---|
 | ESLint, TypeScript | Sans erreur |
-| `npm test` (PGlite et PostgreSQL 16) | 191 tests réussis (182 avant la mission, 9 ajoutés) |
+| `npm test` (PGlite et PostgreSQL 16) | 193 tests réussis (182 avant la mission, 11 ajoutés) |
 | `npm run test:routes` (PostgreSQL 16) | 102 tests réussis (95 avant la mission, 7 ajoutés) |
 | Migrations sur une base vide, rejouées, `drizzle-kit check`, données de démo | Réussi ; aucune leçon ne contient encore « ClipBoost » |
 | `npm run build`, démarrage de production, version autonome | Réussi |
+| Accessibilité (axe-core, WCAG 2.1 AA) | 0 violation sur 11 pages : accueil fr, en, ar en clair et sombre, 404, connexion, inscription, espaces clipper et agence |
+| Erreurs dans la console du navigateur | Aucune sur ces pages |
 | CI GitHub de la PR #31 | Verte |
 
 Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses de démo, format `LOOP-XXXX` du code de bio, et un test qui simulait une production sans `CRON_SECRET` (impossible : le serveur refuse de démarrer sans elle).
@@ -90,13 +92,52 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 
 ### Problèmes restants
 
-Les phases 2 à 6 (identité visuelle, site public, espaces, mobile, design system) attendent l'image de référence. Les phases 8 et 9 se complètent avec les captures et les essais réels.
+- Logo LOOP (deux boucles entrelacées) et ses variantes : en attente de votre logo (phase 2).
+- Intégrations réelles (phase 8) : voir la section E.
+- Dépendances signalées par `npm audit` : voir le tableau ci-dessus.
+
+## D. Identité, site public, espaces, mobile (phases 2 à 6)
+
+| Élément | Statut | Détail | Preuve |
+|---|---|---|---|
+| Palette LOOP (noir, gris, orange, crème, vert, rouge) | CORRIGÉ ET TESTÉ | Valeurs des tokens remplacées dans `app/theme.css` et `app/dark.css`, noms inchangés : tout le site, les trois espaces, le PDF des factures et reçus, la couleur de la barre du navigateur passent au noir et à l'orange, en clair et en sombre. Texte **noir** sur l'orange (6,9:1) ; orange foncé `#C2410C` pour le texte et le focus sur fond clair (5,2:1). | Contrastes calculés (tableau dans `docs/design-system.md`) ; axe-core : 0 violation WCAG 2.1 AA sur 11 pages |
+| Logo et ses variantes (horizontal, vertical, symbole, blanc, noir, favicon, icône d'app, `public/brand/`) | À VALIDER MANUELLEMENT | Attend votre logo. Le favicon et le symbole actuels sont provisoires (play noir sur orange). | |
+| Menu du site public | CORRIGÉ ET TESTÉ | Produit, Créateurs, Annonceurs, Tarifs, Ressources, Se connecter, Commencer (en, ar traduits) ; menu mobile avec les mêmes liens. | `tests/landing.test.ts` (ancres des sections) ; captures 01 à 04 |
+| Accroche | CORRIGÉ ET TESTÉ | « Créez. Connectez. Grandissez. » / « Create. Connect. Grow. » / « اصنع. تواصل. انمُ. », sous-titre « L'économie des créateurs, accessible à tous. », boutons « Commencer gratuitement » et « Voir la démo ». | Captures 01 à 04 |
+| « Voir la démo » | À VALIDER MANUELLEMENT | Descend à la section Produit (étapes et maquette marquée « Exemple »). Aucune vidéo LOOP n'existe : l'ancienne vidéo porte le nom ClipBoost. À vous de dire si une vidéo est voulue. | |
+| Bande de chiffres | CORRIGÉ ET TESTÉ | Les chiffres d'audience inventés (« 12 400+ clippers », « 3,2 M vues ») présentés comme réels ont été remplacés par des règles vraies : 4 plateformes, 3 langues, 0 DA pour s'inscrire, 3 jours de contrôle. | Test « accueil honnête » |
+| Sections Créateurs et Annonceurs | CORRIGÉ ET TESTÉ | « Transformez votre contenu en vraies opportunités. » ; annonceurs sur panneau noir. Retrait de « des centaines de créateurs prêts » (non vérifiable) et de « résultats en temps réel » (les vues sont relevées à intervalles). | Captures 01, 02 |
+| Section Plateformes | CORRIGÉ ET TESTÉ | YouTube Shorts et Instagram : « Relevé automatique » (API officielles) ; TikTok et Facebook : « Relevé par l'équipe ». Phrase claire : tant que les accès officiels ne sont pas actifs, l'équipe relève les vues à la main. | Test « accueil honnête » ; capture 06 |
+| Section Tarifs | CORRIGÉ ET TESTÉ | Seulement les offres existantes : créateurs gratuit, retrait standard gratuit dès 2 000 DA, instantané 2 % (min. 100 DA), 3 jours de contrôle ; annonceurs 15 % de commission ajoutée au budget, budget minimum 50 000 DA. Aucun prix modifié. | Test : valeurs identiques à `DEFAULT_SETTINGS` ; capture 05 |
+| Témoignages | CORRIGÉ ET TESTÉ | Toujours marqués « Témoignages illustratifs » ; le titre « Ils utilisent déjà LOOP » (faux avant le lancement) devient « Ce que LOOP peut vous apporter ». | |
+| Pages 404 et 500 | CORRIGÉ ET TESTÉ | En français, anglais et arabe, avec liens vers l'accueil et l'espace ; « Réessayer » sur la 500 ; statut 404 et « noindex ». | Build de production local : `/xyz`, `/en/xyz`, `/a/b/c` → 404 ; page d'essai qui lève une erreur → 500 (page retirée) ; capture 16 |
+| Espaces clipper, agence, admin | CORRIGÉ ET TESTÉ | Aucune page réécrite : la palette s'applique par les tokens. Vérifiés en clair, en sombre, sur ordinateur et sur téléphone (barre de navigation du bas). | Captures 07 à 15 ; axe-core 0 violation ; aucune erreur dans la console |
+| Version autonome (fichier HTML) | CORRIGÉ ET TESTÉ | `npm run build:offline` → `web/dist/loop-site.html` (2,2 Mo), avec les nouvelles sections. | Ouverte dans Chromium, sans erreur |
+| Limite de contraste connue | NON CORRIGÉ | L'orange `#FF6B00` sur blanc fait 2,9:1, un peu sous 3:1 pour un élément graphique seul (interrupteur activé, barre de progression). L'état y est aussi donné par la position ou un texte. À revoir avec le logo définitif. | |
+
+Captures (Chromium, 1440 × 900 et téléphone 390 × 844) : `docs/captures/`, 16 fichiers : accueil (clair, sombre, mobile, arabe), tarifs, plateformes, connexion, inscription (ordinateur et mobile), espaces clipper, agence et admin (ordinateur et mobile), page 404. Données de démonstration seulement.
+
+## E. Intégrations (phase 8)
+
+Aucune intégration n'a été appelée en réel depuis cette branche : le conteneur de travail ne peut pas joindre ces services, et les clés n'existent pas encore.
+
+| Intégration | Statut | Ce qui manque |
+|---|---|---|
+| YouTube (vues) | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Clé API YouTube |
+| Instagram (Reels des comptes pro) | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Application Meta et sa vérification |
+| Facebook | NON APPLICABLE pour le relevé automatique | L'API ne donne pas les vues d'un autre compte : relevé par l'équipe, annoncé ainsi sur le site |
+| TikTok | NON APPLICABLE pour le relevé automatique | Pas d'API branchée : relevé par l'équipe, annoncé ainsi sur le site |
+| Connexion Google et Apple (signature vérifiée) | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
+| Discord | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
+| Paiements Chargily | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Clé de test Chargily ; aucun paiement réel déclenché |
+| E-mails Resend | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Domaine LOOP vérifié et clé |
+| Sauvegarde R2 | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Compte Cloudflare R2 |
 
 ## C. Actions qui demandent vos accès
 
 | Action | Pour quoi |
 |---|---|
-| Envoyer l'image de référence | Logo, site public, espaces |
+| Envoyer le logo LOOP | Logo et ses variantes, favicon, icône d'application |
 | Dire si le dépôt doit rester public | Visibilité du code ; la protection de `main` n'est gratuite qu'en public |
 | Choisir un domaine LOOP et le vérifier chez Resend | Envoi réel des e-mails |
 | Créer le secret `STAGING_ENV` (Vercel, Neon, Resend) | Staging réel, points 9 et intégrations |
