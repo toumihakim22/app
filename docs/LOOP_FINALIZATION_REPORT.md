@@ -55,7 +55,7 @@ Statuts utilisés :
 | 4. Signature OAuth | CORRIGÉ ET TESTÉ (avec des clés de test) ; MODIFIÉ MAIS NON TESTÉ EN RÉEL avec Google et Apple | Signature RS256 de l'id_token vérifiée avec les clés publiques du fournisseur (`lib/server/jwt.ts`), avant l'émetteur, l'audience, l'expiration et le nonce. « none » et HS256 refusés. Discord n'a pas d'id_token (sans objet). | `tests/jwt.test.ts` ; les vraies clés publiques de Google ont été lues et chargées. Un vrai essai de connexion attend les identifiants. |
 | 5. Protection CSRF | CORRIGÉ ET TESTÉ | En plus du contrôle d'Origin et des cookies SameSite=Lax : sans Origin, `Sec-Fetch-Site` cross-site ou same-site est refusé (`route()`, `lib/server/http.ts`). | `tests/routes/origine-ip.test.ts` |
 | 6. Proxys de confiance et adresse IP | CORRIGÉ ET TESTÉ | Sur Vercel, `X-Vercel-Forwarded-For` (Vercel réécrit ces en-têtes, d'après sa documentation) ; ailleurs, l'entrée du proxy de confiance (`TRUSTED_PROXY_HOPS`, 1 par défaut) ; valeur validée (`clientIp`). | `tests/routes/origine-ip.test.ts` : changer l'adresse inventée ne contourne plus la limite de connexion. |
-| 7. Protection de main | À VALIDER MANUELLEMENT | Aucune règle sur `main`. Le dépôt est public, donc la protection est gratuite, et le compte a les droits d'administration. En attente de votre accord. | |
+| 7. Protection de main | CORRIGÉ ET TESTÉ | Règle « Protection de main » créée par vous le 14 décembre, active, sans exception (bypass) : suppression interdite, force push interdit, pull request obligatoire (0 approbation), contrôle « CI » (GitHub Actions) obligatoire avant fusion. | Règle relue par l'API GitHub (`rulesets/29501847` et `rules/branches/main`) le 14 décembre. Pas de tentative de push direct sur `main`, volontairement. Si le dépôt redevient privé sans GitHub Pro, la règle cesse de s'appliquer. |
 | 8. Secrets dans l'historique Git | CORRIGÉ ET TESTÉ | gitleaks 8.30.0 sur toutes les branches : 10 alertes, toutes des valeurs factices des tests (`re_test_123456789`, `secret-de-la-ci-…`). Aucun secret réel. | Analyse du 14 décembre |
 | 9. Isolation du staging | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Projet Vercel séparé (`loop-staging`), base Neon séparée, clé Chargily réelle refusée, recherche des secrets dans le build. | En attente du secret `STAGING_ENV` |
 | 10. Sauvegarde R2 et restauration | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Script prouvé sur un simulateur S3 ; la sauvegarde de nuit est rouge tant que les 6 secrets R2 manquent. | En attente du compte Cloudflare R2 |
@@ -97,7 +97,6 @@ Les phases 2 à 6 (identité visuelle, site public, espaces, mobile, design syst
 | Action | Pour quoi |
 |---|---|
 | Envoyer l'image de référence | Logo, site public, espaces |
-| Accord pour protéger `main` | Point 7 |
 | Dire si le dépôt doit rester public | Visibilité du code ; la protection de `main` n'est gratuite qu'en public |
 | Choisir un domaine LOOP et le vérifier chez Resend | Envoi réel des e-mails |
 | Créer le secret `STAGING_ENV` (Vercel, Neon, Resend) | Staging réel, points 9 et intégrations |
