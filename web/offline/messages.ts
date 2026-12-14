@@ -8,7 +8,7 @@ import type { Ctx } from "./services";
 type Thread = { c: CampaignRow; clipperId: string; team: boolean };
 const CLIPPER_VISIBLE = ["Active", "En pause", "Terminée"];
 
-/** Conversation visée et droit d'y accéder (clipper : la sienne ; agence : ses campagnes ; admin : campagnes de ClipBoost). */
+/** Conversation visée et droit d'y accéder (clipper : la sienne ; agence : ses campagnes ; admin : campagnes de LOOP). */
 function threadFor(db: Store, user: UserRow, campaignId: string, clipperId?: string): Thread {
   const c = db.campaigns.find((x) => x.id === campaignId);
   if (!c) throw notFound("Campagne introuvable");

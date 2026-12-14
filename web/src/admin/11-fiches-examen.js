@@ -53,7 +53,7 @@ function admCampSheet(m) {
   const status = `<div class="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">${statusBadge(c.status)}<span class="min-w-0 text-small text-fg-muted">${admCampHint(c, o, edit)}</span></div>`;
   const reason = refused && c.reviewNote ? `<div class="mt-4">${alertBox("danger", `<p class="font-medium">${t("Motif du refus")}</p><p class="mt-0.5 break-words" dir="auto">${esc(c.reviewNote)}</p>`)}</div>` : "";
 
-  // Organisateur : l'agence (lien vers sa fiche, badge, contact, crédit actuel), sinon ClipBoost.
+  // Organisateur : l'agence (lien vers sa fiche, badge, contact, crédit actuel), sinon LOOP.
   const org = o
     ? `<div class="mt-4 flex items-center gap-3 rounded-tile border border-line p-3">${avatar(o, "md")}
         <div class="min-w-0 flex-1"><p class="text-xs text-fg-subtle">${t("Agence")}</p>

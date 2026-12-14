@@ -102,7 +102,7 @@ const clJoinedOpen = () => activeCampaigns().filter((c) => me().joinedCampaigns.
 const clErr = (msg) => `<span data-field-error class="flex items-center gap-1 text-xs font-medium text-danger-fg" role="alert">${icon("alert", "size-3.5 shrink-0")}${msg}</span>`;
 
 // ---------- Comptes sociaux (Profil → Comptes sociaux) ----------
-// Un compte par plateforme : identifiant normalisé (sans « @ », en minuscules), code « CB-XXXX » à coller dans sa bio,
+// Un compte par plateforme : identifiant normalisé (sans « @ », en minuscules), code « LOOP-XXXX » à coller dans sa bio,
 // statut « pending » puis « verified » (lib/server/services/social.ts). Seuls les clips d'un compte vérifié sont acceptés.
 const clSocial = () => me().socialAccounts || [];
 // Plateforme → identifiant du compte vérifié.
@@ -124,7 +124,7 @@ const clUrlForeign = (p, v, handle) => { const h = clUrlHandle(p, v); return !!h
 
 // ---------- Organisateurs : agences et marques partenaires ----------
 // L'organisateur d'une campagne est l'agence qui la finance (profil public dans db.agencies : photo, couverture, badge) ;
-// sans agence (campagne créée par l'équipe ClipBoost), c'est l'agence visible qui porte le nom de sa marque, sinon la
+// sans agence (campagne créée par l'équipe LOOP), c'est l'agence visible qui porte le nom de sa marque, sinon la
 // marque elle-même, sous la clé « brand:<nom normalisé> » (toutes écritures : arabe, tifinagh…). Page : #/clipper/agence/<clé>.
 // Normalisation : sans accents ni signes diacritiques, en minuscules, espaces réduits (« Café  Noir » = « cafe noir »).
 const clNorm = (s) => String(s || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -137,9 +137,9 @@ const clOrgHref = (key) => `#/clipper/agence/${encodeURIComponent(key)}`;
 const clOrgName = (c) => { const a = clAgencyOf(c); return a ? a.name : c.brand; };
 // Organisateur réduit d'une campagne (lien, pastille, badge) : clé, nom, photo, badge de vérification.
 const clOrgOf = (c) => { const a = clAgencyOf(c); return { key: clOrgKey(c), name: a ? a.name : c.brand, avatar: a ? a.avatar || null : null, verified: !!(a && a.verified) }; };
-// Ligne de type des cartes (la page de l'organisateur précise « Campagne gérée par ClipBoost »).
+// Ligne de type des cartes (la page de l'organisateur précise « Campagne gérée par LOOP »).
 const clOrgType = (o) => (o.agency ? `${t("Agence")} · ${esc(t(o.country || "Algérie"))}` : t("Marque partenaire"));
-// Présentation : la bio de l'agence, sinon une phrase factuelle (marque gérée par ClipBoost, ancienneté de l'agence).
+// Présentation : la bio de l'agence, sinon une phrase factuelle (marque gérée par LOOP, ancienneté de l'agence).
 const clOrgAbout = (o) => (o.bio ? esc(o.bio) : o.agency
   ? t("Agence membre de {brand} depuis le {date}.", { date: date(o.since) })
   : t("Campagnes de la marque {name}, publiées et vérifiées par l'équipe {brand}.", { name: bidi(o.name) }));

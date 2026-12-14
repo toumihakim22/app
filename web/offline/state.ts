@@ -45,7 +45,7 @@ export function stateFor(db: Store, user: UserRow) {
   const pubRows = isClipper ? newestFirst(db.publications.filter((p) => p.userId === user.id)) : [];
 
   // Conversations de campagne : les siennes (clipper, campagnes visibles), celles de ses campagnes (agence), celles des
-  // campagnes de ClipBoost (admin).
+  // campagnes de LOOP (admin).
   const roleOf = new Map(db.users.map((u) => [u.id, u.role]));
   const threadCampaigns = new Set(isAdmin ? campaignRows.filter((c) => isTeamCampaign(c.ownerId, c.ownerId ? roleOf.get(c.ownerId) : null)).map((c) => c.id) : campaignIds);
   const msgRows = db.messages.filter((m) => threadCampaigns.has(m.campaignId) && (!isClipper || m.clipperId === user.id));
@@ -156,13 +156,13 @@ export function stateFor(db: Store, user: UserRow) {
     ...(isClipper || isAdmin ? { lessons: academyState(db, user) } : {}),
     // Relevé des vues (admin) : dernière exécution, son bilan, plateformes en mode simulé (toutes, hors ligne).
     ...(isAdmin ? { tracking: { everyHours: TRACK_EVERY_HOURS, lastRunAt: viewsRun ? new Date(viewsRun.lastRunAt).toISOString() : null, summary: viewsRun?.summary ?? null, simulated: simulatedPlatforms(), unconfigured: [], unavailable: [], manualViews: [] } } : {}),
-    // Comptabilité de ClipBoost (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
+    // Comptabilité de LOOP (admin, vue d'ensemble) : commissions, primes, parrainages et campagnes de l'équipe.
     ...(isAdmin ? { accounting: accountingState(db) } : {}),
   };
 }
 
 /**
- * Comptabilité de ClipBoost pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
+ * Comptabilité de LOOP pour l'admin (platformAccounting) : commissions des campagnes d'agences, primes du
  * classement et de parrainage versées (les gains référencés par weeklyAwards et referralRewards), gains versés sur les
  * campagnes de l'équipe (isTeamCampaign).
  */

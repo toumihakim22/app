@@ -175,9 +175,14 @@ function run(name: "pg_dump" | "pg_restore", args: string[], env: NodeJS.Process
   });
 }
 
-/** Nom d'une sauvegarde : « clipboost-20261130-184500Z.backup » (heure UTC) ; l'ordre alphabétique est l'ordre des dates. */
+/** Nom d'une sauvegarde : « loop-20261130-184500Z.backup » (heure UTC). */
 export const backupName = (at: Date) => `${BRAND_SLUG}-${at.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}Z.backup`;
-const BACKUP_FILE = new RegExp(`^${BRAND_SLUG}-\\d{8}-\\d{6}Z\\.backup$`);
+/**
+ * Sauvegardes reconnues dans le dossier : celles du nom actuel et celles d'avant LOOP (« clipboost-… »), triées par
+ * leur date (partie AAAAMMJJ-HHMMSS du nom) et non par leur préfixe.
+ */
+const BACKUP_FILE = new RegExp(`^(?:${BRAND_SLUG}|clipboost)-(\\d{8}-\\d{6})Z\\.backup$`);
+const backupDate = (f: string) => BACKUP_FILE.exec(f)?.[1] ?? "";
 
 /**
  * Sauvegarde la base `url` dans le dossier `dir` (créé au besoin), puis n'y garde que les `keep` sauvegardes les plus
@@ -199,7 +204,7 @@ export async function createBackup({ url, dir, passphrase, keep }: { url: string
       (stdout) => encryptBackup(part, passphrase, manifest, stdout));
     await client.query("commit");
     renameSync(part, file);
-    const removed = readdirSync(dir).filter((f) => BACKUP_FILE.test(f)).sort().reverse().slice(Math.max(1, keep));
+    const removed = readdirSync(dir).filter((f) => BACKUP_FILE.test(f)).sort((a, b) => backupDate(b).localeCompare(backupDate(a))).slice(Math.max(1, keep));
     for (const old of removed) rmSync(join(dir, old));
     return { file, bytes: statSync(file).size, manifest, removed };
   } catch (err) {

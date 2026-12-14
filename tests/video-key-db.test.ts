@@ -22,7 +22,7 @@ import { recordViews, reviewClip, submitClip } from "../lib/server/services/clip
 import { trackViews } from "../lib/server/services/tracking";
 import { setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-video-key-"));
+after(tempPglite("loop-video-key-"));
 setEnv({ NODE_ENV: "test", VERCEL_ENV: undefined });
 
 // Liens enregistrés avant la migration (forme normalisée d'URL.toString, comme les enregistre submitClip), dans l'ordre d'envoi.

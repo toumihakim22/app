@@ -11,7 +11,7 @@
 //                                    clipboost ─gain interne, prime, parrainage─▶ clipper
 //
 // Fonds des clients : les comptes agence (crédit prépayé), campagne (budget réservé, commission pas encore gagnée
-// comprise) et clipper (gains pas encore retirés). Argent de ClipBoost : le compte clipboost, où entrent les commissions et
+// comprise) et clipper (gains pas encore retirés). Argent de LOOP : le compte clipboost, où entrent les commissions et
 // les frais de retrait, et d'où sortent les primes, le parrainage, les gains de ses propres campagnes et les frais des
 // prestataires de paiement. Un budget réservé n'est jamais un revenu : la commission n'est gagnée qu'avec le budget consommé.
 import type { LedgerKind } from "./db/schema";
@@ -59,9 +59,9 @@ export const refundMove = (c: { id: string; ownerId: string }, amount: number, a
 
 /**
  * Gain d'un clip (transaction « gain » du clipper). Campagne d'agence : le montant passe de la réserve de la campagne aux
- * gains du clipper, et la commission de ClipBoost sur ce montant passe de la réserve au compte clipboost : commissionOn du
+ * gains du clipper, et la commission de LOOP sur ce montant passe de la réserve au compte clipboost : commissionOn du
  * budget consommé après ce gain moins celle d'avant (spent), si bien que les commissions d'une campagne font toujours
- * commissionOn de son budget consommé, comme platformAccounting. Campagne de l'équipe (team) : ClipBoost paie lui-même.
+ * commissionOn de son budget consommé, comme platformAccounting. Campagne de l'équipe (team) : LOOP paie lui-même.
  */
 export function gainMoves(g: { transactionId: string; clipperId: string; amount: number }, c: { id: string; ownerId: string | null; team: boolean; commissionRate: number; spent: number }): LedgerMove[] {
   const base = { userId: g.clipperId, campaignId: c.id, transactionId: g.transactionId };
@@ -72,13 +72,13 @@ export function gainMoves(g: { transactionId: string; clipperId: string; amount:
   return moves;
 }
 
-/** Prime du classement ou de parrainage (gain sans clip) : payée par ClipBoost. */
+/** Prime du classement ou de parrainage (gain sans clip) : payée par LOOP. */
 export const bonusMove = (kind: "prime" | "parrainage", t: { id: string; userId: string; amount: number }): LedgerMove =>
   ({ kind, fromAccount: PLATFORM, toAccount: clipperAccount(t.userId), amount: t.amount, userId: t.userId, transactionId: t.id });
 
 /**
  * Retrait validé (montant négatif, frais compris) : le montant versé (hors frais) sort vers le compte du clipper, les frais
- * vont à ClipBoost. Un retrait en cours ou refusé n'est pas un mouvement : l'argent reste dans les gains du clipper.
+ * vont à LOOP. Un retrait en cours ou refusé n'est pas un mouvement : l'argent reste dans les gains du clipper.
  */
 export function withdrawalMoves(t: { id: string; userId: string; amount: number; fee: number }, actorId: string | null): LedgerMove[] {
   const gross = Math.abs(t.amount), fee = Math.max(0, Math.min(t.fee, gross)), net = gross - fee;
@@ -96,7 +96,7 @@ export function withdrawalMoves(t: { id: string; userId: string; amount: number;
  * inverse) :
  * - correction du crédit d'une agence (credit : ajout, debit : retrait), quand le crédit enregistré ne correspond pas à
  *   l'argent reçu ou rendu (virement reçu sans recharge annoncée, crédit remboursé par virement…) ;
- * - frais d'un prestataire de paiement payés par ClipBoost (relevé de Chargily ou de la banque), à leur date.
+ * - frais d'un prestataire de paiement payés par LOOP (relevé de Chargily ou de la banque), à leur date.
  */
 export type ManualEntry =
   | { kind: "correction"; agencyId: string; direction: "credit" | "debit"; amount: number; note: string }
@@ -262,10 +262,10 @@ const flowOf = (flows: KindFlows, ...kinds: LedgerKind[]): Flow =>
 /**
  * Indicateurs du tableau de bord financier : mouvements de la période (flows, sommés une fois par sorte), argent détenu
  * aujourd'hui (holdings) et faits de la période.
- * - Revenus de ClipBoost : commissions (budget consommé des campagnes d'agences) et frais de retrait ; aucun abonnement ni
+ * - Revenus de LOOP : commissions (budget consommé des campagnes d'agences) et frais de retrait ; aucun abonnement ni
  *   mise en avant payante n'existe dans l'application (null : non applicable, jamais un montant inventé).
  * - Marge brute estimée : revenus moins frais des prestataires de paiement saisis par l'équipe.
- * - Marge nette estimée : marge brute moins ce que ClipBoost paie lui-même (primes, parrainage, gains de ses campagnes).
+ * - Marge nette estimée : marge brute moins ce que LOOP paie lui-même (primes, parrainage, gains de ses campagnes).
  *   Hors charges de l'entreprise, impôts et taxes, que l'application n'enregistre pas.
  * - Fonds des clients : tout ce qui appartient aux agences et aux clippers (jamais un revenu).
  */

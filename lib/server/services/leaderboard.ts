@@ -1,6 +1,6 @@
 // Classement hebdomadaire des clippers : vues validées gagnées du lundi 00:00 au dimanche 24:00 (heure d'Alger), d'après
 // l'historique des relevés (view_snapshots, services/tracking.ts). Chaque semaine terminée est clôturée une seule fois
-// (closeWeek) : les 10 premiers reçoivent la prime de leur rang (réglage weeklyPrizes), payée par ClipBoost comme un gain
+// (closeWeek) : les 10 premiers reçoivent la prime de leur rang (réglage weeklyPrizes), payée par LOOP comme un gain
 // (rétention de holdDays jours). La clôture est lancée par le relevé des vues (trackViews) : aucune tâche planifiée en plus.
 // La dernière semaine clôturée est gardée dans job_runs (tâche « weekly »).
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";

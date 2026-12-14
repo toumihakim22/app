@@ -19,9 +19,9 @@ Conséquence : en production, un clipper ne peut pas faire vérifier son compte 
 
 ## La voie autorisée : Login Kit et Display API
 
-Le clipper connecte lui-même son compte TikTok à ClipBoost (OAuth). ClipBoost lit alors, avec le jeton de ce clipper et les autorisations qu'il a accordées, ses informations et ses vidéos publiques.
+Le clipper connecte lui-même son compte TikTok à LOOP (OAuth). LOOP lit alors, avec le jeton de ce clipper et les autorisations qu'il a accordées, ses informations et ses vidéos publiques.
 
-| Autorisation (scope) | Ce qu'elle donne | Usage pour ClipBoost |
+| Autorisation (scope) | Ce qu'elle donne | Usage pour LOOP |
 |---|---|---|
 | `user.info.basic` | Identifiant `open_id`, avatar, nom affiché | Identifier le compte connecté |
 | `user.info.profile` | `profile_web_link` (adresse du profil), `profile_deep_link`, `bio_description`, `is_verified` | Retrouver le `@compte` montré aux agences (tiré de l'adresse du profil : à confirmer en bac à sable, aucune autorisation ne liste de champ « username ») |
@@ -38,11 +38,11 @@ L'autorisation `video.list` porte sur les vidéos publiques ; ce que `video/quer
 ## Parcours proposé
 
 1. **Profil → Comptes sociaux → TikTok** : bouton « Connecter avec TikTok » à la place du code dans la bio. Le serveur crée un `state` aléatoire lié à la session (protection contre la falsification de requête) et redirige vers `https://www.tiktok.com/v2/auth/authorize/` avec `client_key`, `scope` (`user.info.basic,user.info.profile,video.list`), `redirect_uri`, `state` et `response_type=code`. Pour un site web, PKCE n'est pas exigé (seulement pour les applications mobiles et de bureau).
-2. **Retour sur ClipBoost** (par exemple `/api/social/tiktok/callback`) : `state` contrôlé, puis échange du code contre les jetons (`POST https://open.tiktokapis.com/v2/oauth/token/`, `grant_type=authorization_code`). Le jeton d'accès vaut 24 heures, le jeton de renouvellement 365 jours ; le renouvellement se fait sans redemander l'accord du clipper, et le jeton de renouvellement peut changer à chaque fois (toujours garder le dernier).
+2. **Retour sur LOOP** (par exemple `/api/social/tiktok/callback`) : `state` contrôlé, puis échange du code contre les jetons (`POST https://open.tiktokapis.com/v2/oauth/token/`, `grant_type=authorization_code`). Le jeton d'accès vaut 24 heures, le jeton de renouvellement 365 jours ; le renouvellement se fait sans redemander l'accord du clipper, et le jeton de renouvellement peut changer à chaque fois (toujours garder le dernier).
 3. **Compte vérifié** : `open_id` gardé comme identifiant externe (`social_accounts.external_id`), `@compte` tiré de `profile_web_link`, mêmes règles qu'aujourd'hui (un compte vérifié par un seul clipper, `users.handles` mis à jour, journal).
 4. **Envoi d'un clip TikTok** : identifiant de la vidéo tiré du lien (`videoIdOf`, inchangé), puis `video/query` avec le jeton du clipper. Les décisions actuelles restent (`ownershipDecision`) : vérifiée, refusée (publiée avant la campagne) ou à vérifier par l'équipe.
 5. **Relevé toutes les 6 heures** : jetons renouvelés au besoin, vidéos lues par paquets de 20. Un clipper qui a retiré l'accès dans TikTok (renouvellement refusé) : compte repassé en attente, clips non relevés et comptés en erreur, rien d'inventé ni de payé.
-6. **Déconnexion** (retrait du compte dans ClipBoost) : `POST https://open.tiktokapis.com/v2/oauth/revoke/`, puis jetons effacés.
+6. **Déconnexion** (retrait du compte dans LOOP) : `POST https://open.tiktokapis.com/v2/oauth/revoke/`, puis jetons effacés.
 
 Les comptes TikTok déjà vérifiés par le code dans la bio devraient être reconnectés une fois.
 
@@ -55,7 +55,7 @@ Les comptes TikTok déjà vérifiés par le code dans la bio devraient être rec
 - Une adresse de retour déclarée : 10 au plus, absolues, en `https`, fixes, moins de 512 caractères.
 - Le **bac à sable** (jusqu'à 5, 10 comptes de test chacun, sans examen) permet de développer et de tester avant l'examen.
 
-**Dans ClipBoost** :
+**Dans LOOP** :
 
 - Une table des jetons TikTok (chiffrés au repos avec une clé du serveur) et sa migration.
 - Les variables `TIKTOK_CLIENT_KEY` et `TIKTOK_CLIENT_SECRET` reviendraient, pour Login Kit cette fois.

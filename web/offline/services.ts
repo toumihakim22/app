@@ -541,8 +541,8 @@ function credit(db: Store, p: PubRow, c: CampaignRow, amount: number, label: str
     id: txId, ref: newRef(), userId: p.userId, type: "gain", label, amount, status: "Validé",
     availableAt: Date.now() + holdDays * 86_400_000, publicationId: p.id,
   });
-  // Registre : gain pris sur la réserve de la campagne avec la commission de ClipBoost sur ce montant, ou payé par
-  // ClipBoost pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
+  // Registre : gain pris sur la réserve de la campagne avec la commission de LOOP sur ce montant, ou payé par
+  // LOOP pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
   const team = isTeamCampaign(c.ownerId, c.ownerId ? db.users.find((u) => u.id === c.ownerId)?.role : null);
   recordMoves(db, gainMoves({ transactionId: txId, clipperId: p.userId, amount }, { id: c.id, ownerId: c.ownerId, team, commissionRate: c.commissionRate, spent: before }));
   notify(db, p.userId, "💸", `+${fmt(amount)} pour « ${p.title} ». Retirable dans ${holdDays} jours.`, link.clipperTx(txId));

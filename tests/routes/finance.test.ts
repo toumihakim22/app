@@ -60,7 +60,7 @@ test("registre concordant après un vrai parcours ; filtres, export CSV et accè
   // Export CSV : du plus ancien au plus récent, libellés en français, filtres appliqués.
   const csv = ok(await team("GET", "/api/admin/finance/export"), "export");
   assert.equal(csv.headers.get("content-type"), "text/csv; charset=utf-8");
-  assert.match(csv.headers.get("content-disposition") ?? "", /^attachment; filename="clipboost-registre-\d{4}-\d{2}-\d{2}\.csv"$/);
+  assert.match(csv.headers.get("content-disposition") ?? "", /^attachment; filename="loop-registre-\d{4}-\d{2}-\d{2}\.csv"$/);
   const rows = (text: string) => text.replace(/^\ufeff/, "").trim().split("\r\n").map((l) => l.split(";"));
   const [header, ...lines] = rows(csv.data);
   assert.equal(header.join(";"), "Date;Heure;Mouvement;De;Vers;Montant (DA);Transaction;Utilisateur;Campagne;Par;Note");

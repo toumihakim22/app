@@ -14,7 +14,7 @@ import { academyState, createLesson, deleteLesson, moveLesson, updateLesson } fr
 import { lessonSchema } from "../lib/server/validation";
 import { BRAND_NAME } from "../lib/brand";
 
-const dir = mkdtempSync(join(tmpdir(), "clipboost-academy-"));
+const dir = mkdtempSync(join(tmpdir(), "loop-academy-"));
 process.env.PGLITE_DIR = join(dir, "db");
 after(() => rmSync(dir, { recursive: true, force: true }));
 

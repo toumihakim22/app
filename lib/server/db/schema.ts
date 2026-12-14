@@ -61,7 +61,7 @@ export const oauthAccounts = pgTable("oauth_accounts", {
 export type SocialStatus = "pending" | "verified";
 
 /**
- * Comptes sociaux des clippers (un par plateforme) : le clipper colle le code « CB-XXXX » dans la bio du compte, puis
+ * Comptes sociaux des clippers (un par plateforme) : le clipper colle le code « LOOP-XXXX » dans la bio du compte, puis
  * la vérification le lit par l'API de la plateforme. Seuls les clips publiés depuis un compte vérifié sont acceptés.
  * Un même compte (plateforme + identifiant) n'est vérifié que par un seul clipper (index unique partiel).
  */
@@ -191,7 +191,7 @@ export const campaigns = pgTable("campaigns", {
    * chaque lien (une plateforme) a son propre plafond. Campagnes d'avant la migration 0016 : "clip".
    */
   capScope: text("cap_scope").$type<CapScope>().notNull().default("clip"),
-  // Commission ClipBoost (en %) fixée à l'approbation, et montant prélevé sur le crédit de l'agence.
+  // Commission LOOP (en %) fixée à l'approbation, et montant prélevé sur le crédit de l'agence.
   commissionRate: integer("commission_rate").notNull().default(0),
   reserved: integer("reserved").notNull().default(0),
   status: text("status").$type<CampaignStatus>().notNull(),
@@ -327,7 +327,7 @@ export const appeals = pgTable("appeals", {
 /**
  * Messagerie par campagne entre un clipper et l'organisateur : la conversation est la paire campagne × clipper
  * (clipper_id), qu'elle soit écrite par le clipper ou par l'autre côté (sender_id : l'agence propriétaire, ou un admin
- * pour une campagne de ClipBoost). Le clipper ouvre la conversation ; l'agence ou l'équipe ne peut que répondre.
+ * pour une campagne de LOOP). Le clipper ouvre la conversation ; l'agence ou l'équipe ne peut que répondre.
  * read_at : lu par le destinataire (l'autre côté) ; null : non lu.
  */
 export const messages = pgTable("messages", {
@@ -457,7 +457,7 @@ export const referralRewards = pgTable("referral_rewards", {
 /**
  * Sorte d'un mouvement du registre (lib/server/ledger.ts, LEDGER_KINDS) : recharge validée d'une agence, financement d'une
  * campagne à son approbation, complément de budget, remboursement de fin de campagne, gain d'un clip (budget d'une agence),
- * commission de ClipBoost sur ce gain, gain d'un clip d'une campagne de l'équipe, prime du classement, prime de parrainage,
+ * commission de LOOP sur ce gain, gain d'un clip d'une campagne de l'équipe, prime du classement, prime de parrainage,
  * retrait versé (net de ses frais), frais d'un retrait, frais d'un prestataire de paiement, correction (auditée), et
  * écart repris à l'ouverture du registre.
  */
@@ -468,7 +468,7 @@ export type LedgerKind =
 /**
  * Registre des mouvements d'argent (lib/server/ledger.ts) : chaque ligne fait passer un montant (positif, en DA) d'un compte
  * à un autre. Comptes : « externe » (banque et moyens de paiement, d'où viennent les recharges et où partent les retraits),
- * « clipboost » (l'argent de ClipBoost : ses revenus y entrent, ses coûts en sortent), « agence:<id> » (crédit prépayé),
+ * « clipboost » (l'argent de LOOP : ses revenus y entrent, ses coûts en sortent), « agence:<id> » (crédit prépayé),
  * « campagne:<id> » (budget réservé d'une campagne d'agence, commission comprise), « clipper:<id> » (gains d'un clipper).
  * Écrit dans la même transaction SQL que chaque changement de solde (crédit d'une agence, réserve d'une campagne, gains et
  * retraits) : le solde d'un compte est la somme de ses lignes, comparée chaque jour aux soldes enregistrés (anomalies du

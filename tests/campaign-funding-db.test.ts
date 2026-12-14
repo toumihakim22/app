@@ -9,7 +9,7 @@ import { getDb, schema } from "../lib/server/db";
 import { addBudget, setCampaignStatus } from "../lib/server/services/campaigns";
 import { addCampaign, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-funding-"));
+after(tempPglite("loop-funding-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

@@ -145,7 +145,7 @@ test("campagnes : budget changé par l'agence, approbation avec le montant débi
   const other = ok(await agency("POST", "/api/campaigns", campaignBody()), "campagne soumise").data.id as string;
   fails(await team("PATCH", `/api/campaigns/${other}`, { status: "Refusée" }), 400, "Indiquez le motif du refus");
   ok(await team("PATCH", `/api/campaigns/${other}`, { status: "Refusée", reason: "Visuels illisibles" }), "campagne refusée");
-  const own = ok(await team("POST", "/api/campaigns", { ...campaignBody({ title: "Défi de l'équipe", budget: 60_000 }), brand: "ClipBoost" }), "campagne de l'équipe").data.id as string;
+  const own = ok(await team("POST", "/api/campaigns", { ...campaignBody({ title: "Défi de l'équipe", budget: 60_000 }), brand: "LOOP" }), "campagne de l'équipe").data.id as string;
 
   const decisions = await journal(team, `group=campagnes&actor=${team.id}`);
   assert.deepEqual(lines(decisions), [
@@ -161,7 +161,7 @@ test("campagnes : budget changé par l'agence, approbation avec le montant débi
   assert.deepEqual(approved.target, { type: "campagne", id, name: title, link: `#/admin/campagnes/${id}` });
   assert.deepEqual(resumed.details, { title, from: "En pause", to: "Active" });
   assert.deepEqual(ended.details, { title, from: "Active", to: "Terminée", refunded });
-  assert.deepEqual(published.details, { title: "Défi de l'équipe", brand: "ClipBoost", budget: 60_000, rate: 200 });
+  assert.deepEqual(published.details, { title: "Défi de l'équipe", brand: "LOOP", budget: 60_000, rate: 200 });
   // Budget changé par l'agence : au journal sous son nom (avant le financement, rien n'est prélevé ; après, le montant débité).
   const budget = await journal(team, `actor=${agency.id}`);
   assert.deepEqual(budget.items.map((x) => [x.action, x.details.before, x.details.after, x.details.funded, x.details.debited]), [

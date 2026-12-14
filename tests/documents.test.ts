@@ -33,10 +33,10 @@ function assertValidPdf(bytes: Uint8Array) {
   }
 }
 
-const company = companyFrom({ COMPANY_NAME: "ClipBoost SARL", COMPANY_ADDRESS: "12 rue des Oliviers\\n16000 Alger", COMPANY_TAX_ID: "000216001234567" });
+const company = companyFrom({ COMPANY_NAME: "LOOP SARL", COMPANY_ADDRESS: "12 rue des Oliviers\\n16000 Alger", COMPANY_TAX_ID: "000216001234567" });
 const data = {
   number: "FAC-2026-00001", locale: "fr", issuedAt: new Date("2026-10-08T10:12:00Z"), company,
-  customer: { name: "Tassili Sport", email: "agence@clipboost.dz", contact: "Nassim Ait Ali" },
+  customer: { name: "Tassili Sport", email: "agence@loop.demo", contact: "Nassim Ait Ali" },
   transaction: { ref: "T-7K3F9Q", label: "Recharge par carte Visa / Mastercard · Visa •••• 4242", amount: 300000, fee: 0, method: "carte Visa / Mastercard", provider: null, createdAt: new Date("2026-10-08T09:40:00Z") },
 };
 
@@ -44,7 +44,7 @@ test("PDF : structure valide (en-tête, %%EOF, positions de la table des renvois
   const page = new PdfPage().text(40, 800, "Reçu n° 1 — 2 000 DA", { size: 12, font: "bold" }).line(40, 790, 300, 790).rect(40, 700, 100, 50, { fill: [0.5, 0.2, 0.9] });
   assertValidPdf(pdfDocument([page, new PdfPage().text(40, 800, "Page 2")], { title: "Essai « é »" }));
   assertValidPdf(invoicePdf(data));
-  assertValidPdf(receiptPdf({ ...data, number: "REC-2026-00001", locale: "en", customer: { name: "Yacine Benali", email: "yacine@clipboost.dz" },
+  assertValidPdf(receiptPdf({ ...data, number: "REC-2026-00001", locale: "en", customer: { name: "Yacine Benali", email: "yacine@loop.demo" },
     transaction: { ...data.transaction, label: "Retrait instantané vers CCP", amount: -4000, fee: 100, method: "CCP" } }));
 });
 
@@ -54,8 +54,8 @@ test("PDF : texte en WinAnsi (accents, euro, espaces fines), largeurs Helvetica"
   // Sans équivalent : l'accent disparaît (ő → o), sinon « ? » (l'arabe est dessiné par la police embarquée, plus bas).
   assert.deepEqual(winAnsi("ő"), [0x6f]);
   assert.deepEqual(winAnsi("سلام"), [0x3f, 0x3f, 0x3f, 0x3f]);
-  assert.equal(textWidth("ClipBoost", 10), 42.79);
-  assert.ok(textWidth("ClipBoost", 10, "bold") > textWidth("ClipBoost", 10));
+  assert.equal(textWidth("LOOP", 10), 27.79);
+  assert.ok(textWidth("LOOP", 10, "bold") > textWidth("LOOP", 10));
 });
 
 test("factures et reçus : contenu, langue du compte (l'arabe en français), mentions facultatives", () => {
@@ -66,7 +66,7 @@ test("factures et reçus : contenu, langue du compte (l'arabe en français), men
     return out;
   };
   const fr = text(invoicePdf(data));
-  for (const s of [BRAND_NAME, "FACTURE", "N° FAC-2026-00001", "Tassili Sport", "Contact : Nassim Ait Ali", "agence@clipboost.dz", "T-7K3F9Q", "300 000 DA", "PAYÉE", "NIF : 000216001234567", "16000 Alger", "8 octobre 2026"]) {
+  for (const s of [BRAND_NAME, "FACTURE", "N° FAC-2026-00001", "Tassili Sport", "Contact : Nassim Ait Ali", "agence@loop.demo", "T-7K3F9Q", "300 000 DA", "PAYÉE", "NIF : 000216001234567", "16000 Alger", "8 octobre 2026"]) {
     assert.ok(fr.includes(s), s);
   }
   assert.ok(text(invoicePdf({ ...data, locale: "ar" })).includes("FACTURE"));

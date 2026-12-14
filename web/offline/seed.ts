@@ -15,9 +15,9 @@ import { emptyStore, starterLessons, insertCampaign, insertPublication, insertTr
 import { hashPassword } from "./password";
 import { BRAND_NAME } from "../../lib/brand";
 
-export const ADMIN_EMAIL = "admin@clipboost.dz";
-export const ADMIN_PASSWORD = "AdminClip2026";
-export const DEMO_PASSWORD = "Clipboost2026";
+export const ADMIN_EMAIL = "admin@loop.demo";
+export const ADMIN_PASSWORD = "AdminLoop2026";
+export const DEMO_PASSWORD = "Loop2026";
 
 /**
  * Comptes d'exemple proposés sur l'écran de connexion de la version autonome : web/src/auth.js les lit sur l'API
@@ -27,10 +27,10 @@ export const DEMO_PASSWORD = "Clipboost2026";
  */
 export const DEMO_ACCOUNTS = [
   { label: "Admin", name: `Équipe ${BRAND_NAME}`, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, admin: true },
-  { label: "Clipper", name: "Yacine Benali", email: "yacine@clipboost.dz", password: DEMO_PASSWORD },
-  { label: "Agence", name: "Tassili Sport", email: "agence@clipboost.dz", password: DEMO_PASSWORD },
-  { label: "Agence, badge demandé", name: "Hoggar Boissons", email: "hoggar@clipboost.dz", password: DEMO_PASSWORD },
-  { label: "Agence vérifiée", name: "Djurdjura Médias", email: "djurdjura@clipboost.dz", password: DEMO_PASSWORD, verified: true },
+  { label: "Clipper", name: "Yacine Benali", email: "yacine@loop.demo", password: DEMO_PASSWORD },
+  { label: "Agence", name: "Tassili Sport", email: "agence@loop.demo", password: DEMO_PASSWORD },
+  { label: "Agence, badge demandé", name: "Hoggar Boissons", email: "hoggar@loop.demo", password: DEMO_PASSWORD },
+  { label: "Agence vérifiée", name: "Djurdjura Médias", email: "djurdjura@loop.demo", password: DEMO_PASSWORD, verified: true },
 ];
 
 export async function seed(): Promise<Store> {
@@ -41,11 +41,11 @@ export async function seed(): Promise<Store> {
   const U = async (role: "clipper" | "agence", name: string, email: string, extra: Partial<UserRow> = {}) =>
     insertUser(db, { id: newId(), role, name, email, passwordHash: await hashPassword(DEMO_PASSWORD), ...extra });
   // Chaque clipper reçoit un code de parrainage (insertUser) ; celui de Yacine est fixe (DEMO_REFERRAL_CODE).
-  const yacine = await U("clipper", "Yacine Benali", "yacine@clipboost.dz", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
-  const amira = await U("clipper", "Amira Khelifi", "amira@clipboost.dz", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
-  const lina = await U("clipper", "Lina Mansouri", "lina@clipboost.dz", { level: "Clipper Bronze", handles: { tiktok: "@lina.lol", youtube: "@lina.lol" }, createdAt: daysAgo(60) });
-  const tassili = await U("agence", "Tassili Sport", "agence@clipboost.dz", { contact: "Nassim Ait Ali", bio: "Équipementier sportif algérien : maillots, ballons et tenues d'entraînement. Nous cherchons des clippers passionnés de foot pour faire vivre chaque match.", credit: 400000, createdAt: daysAgo(240) });
-  const hoggar = await U("agence", "Hoggar Boissons", "hoggar@clipboost.dz", { contact: "Meriem Saadi", bio: "Boissons fraîches produites en Algérie, du Hoggar à la côte. Nos campagnes célèbrent les soirées d'été entre amis.", credit: 0, verification: "pending", verificationNote: "Marque déposée en Algérie depuis 2015, registre du commerce disponible sur demande.", createdAt: daysAgo(3) });
+  const yacine = await U("clipper", "Yacine Benali", "yacine@loop.demo", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
+  const amira = await U("clipper", "Amira Khelifi", "amira@loop.demo", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
+  const lina = await U("clipper", "Lina Mansouri", "lina@loop.demo", { level: "Clipper Bronze", handles: { tiktok: "@lina.lol", youtube: "@lina.lol" }, createdAt: daysAgo(60) });
+  const tassili = await U("agence", "Tassili Sport", "agence@loop.demo", { contact: "Nassim Ait Ali", bio: "Équipementier sportif algérien : maillots, ballons et tenues d'entraînement. Nous cherchons des clippers passionnés de foot pour faire vivre chaque match.", credit: 400000, createdAt: daysAgo(240) });
+  const hoggar = await U("agence", "Hoggar Boissons", "hoggar@loop.demo", { contact: "Meriem Saadi", bio: "Boissons fraîches produites en Algérie, du Hoggar à la côte. Nos campagnes célèbrent les soirées d'été entre amis.", credit: 0, verification: "pending", verificationNote: "Marque déposée en Algérie depuis 2015, registre du commerce disponible sur demande.", createdAt: daysAgo(3) });
   // Clippers de plus pour le classement hebdomadaire (lib/server/demo-leaderboard.ts) : un compte vérifié et un clip validé chacun.
   const contenders: { d: (typeof DEMO_CONTENDERS)[number]; u: UserRow }[] = [];
   for (const d of DEMO_CONTENDERS) contenders.push({ d, u: await U("clipper", d.name, d.email, { level: d.level, handles: { [d.platform.toLowerCase()]: `@${d.handle}` }, createdAt: daysAgo(d.createdDaysAgo) }) });
@@ -53,7 +53,7 @@ export async function seed(): Promise<Store> {
   for (const u of db.users) if (DEMO_REFEREES.includes(u.email)) u.referredBy = yacine.id;
   const karim = db.users.find((u) => u.email === DEMO_REFEREE_PAYOUT.email)!;
   Object.assign(karim, { payoutMethod: DEMO_REFEREE_PAYOUT.method, payoutAccount: DEMO_REFEREE_PAYOUT.account });
-  const djurdjura = await U("agence", "Djurdjura Médias", "djurdjura@clipboost.dz", { contact: "Karim Ouali", country: "Algérie", bio: "Studio de production basé à Tizi Ouzou : courts-métrages, clips musicaux et documentaires.", credit: 150000, verification: "verified", createdAt: daysAgo(120) });
+  const djurdjura = await U("agence", "Djurdjura Médias", "djurdjura@loop.demo", { contact: "Karim Ouali", country: "Algérie", bio: "Studio de production basé à Tizi Ouzou : courts-métrages, clips musicaux et documentaires.", credit: 150000, verification: "verified", createdAt: daysAgo(120) });
 
   const C = (ownerId: string | null, title: string, brand: string, category: string, rate: number, budget: number, status: CampaignStatus, emoji: string, gradient: string, platforms: string[], rules: string[], extra: Partial<CampaignRow> = {}) =>
     insertCampaign(db, { id: newId(), ownerId, title, brand, category, rate, budget, status, emoji, gradient, platforms, rules, minPayout: rate * 2, maxPayout: rate * 200, commissionRate: ownerId ? 15 : 0, reserved: ownerId && status !== "En attente" ? Math.round(budget * 1.15) : 0, ...extra });

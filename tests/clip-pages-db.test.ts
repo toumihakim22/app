@@ -15,7 +15,7 @@ import { stateFor } from "../lib/server/services/state";
 import { agencyClipListSchema, clipListSchema } from "../lib/server/validation";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-clip-pages-"));
+after(tempPglite("loop-clip-pages-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

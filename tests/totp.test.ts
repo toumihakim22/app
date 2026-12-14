@@ -42,6 +42,6 @@ test("code saisi : pas de l'instant, d'avant ou d'après ; plus vieux, faux ou d
 });
 
 test("lien otpauth:// : émetteur, compte, clé, réglages standard", () => {
-  const uri = otpauthUri("JBSWY3DPEHPK3PXP", "equipe@exemple.dz", "ClipBoost");
-  assert.equal(uri, "otpauth://totp/ClipBoost%3Aequipe%40exemple.dz?secret=JBSWY3DPEHPK3PXP&issuer=ClipBoost&algorithm=SHA1&digits=6&period=30");
+  const uri = otpauthUri("JBSWY3DPEHPK3PXP", "equipe@exemple.dz", "LOOP");
+  assert.equal(uri, "otpauth://totp/LOOP%3Aequipe%40exemple.dz?secret=JBSWY3DPEHPK3PXP&issuer=LOOP&algorithm=SHA1&digits=6&period=30");
 });

@@ -1,6 +1,6 @@
 // Relevé des vues pour une crontab système (hors Vercel), lancé toutes les heures : le relevé n'a lieu que toutes les
 // 6 heures (dernier relevé terminé il y a 6 heures), et un passage manqué ou en échec est rattrapé l'heure suivante.
-//   17 * * * *  cd /chemin/vers/clipboost && npm run cron:views >> /var/log/clipboost-views.log 2>&1
+//   17 * * * *  cd /chemin/vers/loop && npm run cron:views >> /var/log/loop-views.log 2>&1
 // Même relevé que GET /api/cron/views (runViewsJob, lib/server/services/tracking.ts) : un seul à la fois avec la tâche
 // planifiée et le bouton de l'équipe (verrou partagé), avec la clôture des semaines terminées du classement hebdomadaire,
 // sur la base de DATABASE_URL (PGlite sans elle : arrêtez alors `npm run dev`, PGlite n'accepte qu'un processus à la fois).

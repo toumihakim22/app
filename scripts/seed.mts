@@ -36,8 +36,8 @@ if (process.argv.includes("--demo")) {
 
 // Mots de passe des comptes de démonstration, écrits dans le code public (données d'exemple, version autonome) :
 // jamais pour le vrai compte administrateur. Acceptés seulement avec --demo, sur une base de démonstration.
-const DEMO_PASSWORD = "Clipboost2026";
-const DEMO_PASSWORDS = [DEMO_PASSWORD, "AdminClip2026"];
+const DEMO_PASSWORD = "Loop2026";
+const DEMO_PASSWORDS = [DEMO_PASSWORD, "AdminLoop2026"];
 if (!process.argv.includes("--demo") && DEMO_PASSWORDS.includes(process.env.ADMIN_PASSWORD ?? "")) {
   console.error("ADMIN_PASSWORD est un mot de passe de démonstration, public dans le code : choisissez-en un autre pour le compte administrateur. Rien n'a été modifié.");
   process.exit(1);
@@ -68,13 +68,13 @@ if (process.argv.includes("--demo")) {
     // Chaque clipper a son code de parrainage (celui de Yacine est fixe : DEMO_REFERRAL_CODE).
     const U = (role: "clipper" | "agence", name: string, email: string, extra: Partial<typeof schema.users.$inferInsert> = {}) =>
       ({ id: newId(), role, name, email, passwordHash: pwd, referralCode: role === "clipper" ? referralCode(randomBytes(8)) : null, ...extra });
-    const yacine = U("clipper", "Yacine Benali", "yacine@clipboost.dz", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
-    const amira = U("clipper", "Amira Khelifi", "amira@clipboost.dz", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
-    const lina = U("clipper", "Lina Mansouri", "lina@clipboost.dz", { level: "Clipper Bronze", handles: { tiktok: "@lina.lol", youtube: "@lina.lol" }, createdAt: daysAgo(60) });
-    const tassili = U("agence", "Tassili Sport", "agence@clipboost.dz", { contact: "Nassim Ait Ali", bio: "Équipementier sportif algérien : maillots, ballons et tenues d'entraînement. Nous cherchons des clippers passionnés de foot pour faire vivre chaque match.", credit: 400000, createdAt: daysAgo(240) });
+    const yacine = U("clipper", "Yacine Benali", "yacine@loop.demo", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
+    const amira = U("clipper", "Amira Khelifi", "amira@loop.demo", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
+    const lina = U("clipper", "Lina Mansouri", "lina@loop.demo", { level: "Clipper Bronze", handles: { tiktok: "@lina.lol", youtube: "@lina.lol" }, createdAt: daysAgo(60) });
+    const tassili = U("agence", "Tassili Sport", "agence@loop.demo", { contact: "Nassim Ait Ali", bio: "Équipementier sportif algérien : maillots, ballons et tenues d'entraînement. Nous cherchons des clippers passionnés de foot pour faire vivre chaque match.", credit: 400000, createdAt: daysAgo(240) });
     // Hoggar a demandé le badge de vérification (en attente de l'équipe) ; Djurdjura est déjà vérifiée.
-    const hoggar = U("agence", "Hoggar Boissons", "hoggar@clipboost.dz", { contact: "Meriem Saadi", bio: "Boissons fraîches produites en Algérie, du Hoggar à la côte. Nos campagnes célèbrent les soirées d'été entre amis.", credit: 0, verification: "pending", verificationNote: "Marque déposée en Algérie depuis 2015, registre du commerce disponible sur demande.", createdAt: daysAgo(3) });
-    const djurdjura = U("agence", "Djurdjura Médias", "djurdjura@clipboost.dz", { contact: "Karim Ouali", country: "Algérie", bio: "Studio de production basé à Tizi Ouzou : courts-métrages, clips musicaux et documentaires.", credit: 150000, verification: "verified", createdAt: daysAgo(120) });
+    const hoggar = U("agence", "Hoggar Boissons", "hoggar@loop.demo", { contact: "Meriem Saadi", bio: "Boissons fraîches produites en Algérie, du Hoggar à la côte. Nos campagnes célèbrent les soirées d'été entre amis.", credit: 0, verification: "pending", verificationNote: "Marque déposée en Algérie depuis 2015, registre du commerce disponible sur demande.", createdAt: daysAgo(3) });
+    const djurdjura = U("agence", "Djurdjura Médias", "djurdjura@loop.demo", { contact: "Karim Ouali", country: "Algérie", bio: "Studio de production basé à Tizi Ouzou : courts-métrages, clips musicaux et documentaires.", credit: 150000, verification: "verified", createdAt: daysAgo(120) });
     // Clippers de plus pour le classement hebdomadaire (lib/server/demo-leaderboard.ts) : un compte vérifié et un clip validé chacun.
     const contenders = DEMO_CONTENDERS.map((d) => ({ d, u: U("clipper", d.name, d.email, { level: d.level, handles: { [d.platform.toLowerCase()]: `@${d.handle}` }, createdAt: daysAgo(d.createdDaysAgo) }) }));
     // Parrainage (lib/server/demo-referrals.ts) : filleuls de Yacine ; Karim retire vers son propre compte BaridiMob.
@@ -301,7 +301,7 @@ if (process.argv.includes("--demo")) {
     const entries = await db.transaction((tx) => openLedger(tx));
     console.log(`Registre : ${entries} mouvements d'exemple enregistrés.`);
     console.log(`Données d'exemple créées (mot de passe des comptes d'exemple : ${DEMO_PASSWORD}).`);
-    console.log("Comptes : yacine@, amira@, lina@ (clippers), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @clipboost.dz.");
+    console.log("Comptes : yacine@, amira@, lina@ (clippers), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @loop.demo.");
   }
 }
 await close();

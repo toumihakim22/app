@@ -245,7 +245,7 @@ Object.assign(I18N.ar, {
   "Compte, langue et thème": "الحساب واللغة والمظهر",
   "Vos informations publiques, votre photo et vos comptes sociaux.": "معلوماتك العامة وصورتك وحساباتك على مواقع التواصل.",
 
-  // Profil : comptes sociaux (code « CB-XXXX » dans la bio). « @{handle} » isolé (U+2066…U+2069) : l'arobase reste devant.
+  // Profil : comptes sociaux (code « LOOP-XXXX » dans la bio). « @{handle} » isolé (U+2066…U+2069) : l'arobase reste devant.
   "Comptes sociaux": "حسابات التواصل الاجتماعي",
   "Seuls les clips publiés depuis un compte vérifié sont acceptés.": "لا تُقبل إلا المقاطع المنشورة من حساب موثّق.",
   "Vérifié": "موثّق",

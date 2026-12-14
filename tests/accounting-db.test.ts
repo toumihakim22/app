@@ -13,7 +13,7 @@ import { exportTransactions } from "../lib/server/services/documents";
 import { stateFor } from "../lib/server/services/state";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-accounting-"));
+after(tempPglite("loop-accounting-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

@@ -15,7 +15,7 @@ const filesUnder = (dir: string): string[] => readdirSync(join(ROOT, dir), { wit
   .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(ROOT.length + 1));
 
 test("mots de passe de démonstration : ni dans l'application en ligne, ni dans le README ou .env.example", () => {
-  assert.deepEqual(DEMO_PASSWORDS.sort(), ["AdminClip2026", "Clipboost2026"]);
+  assert.deepEqual(DEMO_PASSWORDS.sort(), ["AdminLoop2026", "Loop2026"]);
   // web/src forme l'application servie à tous les visiteurs (public/espace.html) ; app et components, l'accueil.
   const files = [...filesUnder("web/src"), ...filesUnder("app"), ...filesUnder("components"), "README.md", ".env.example"];
   assert.ok(files.length > 50);
@@ -25,7 +25,7 @@ test("mots de passe de démonstration : ni dans l'application en ligne, ni dans 
 test(".env.example : aucun identifiant fiscal ni raison sociale d'exemple", () => {
   const company = read(".env.example").split("\n").filter((l) => /COMPANY_(NAME|ADDRESS|TAX_ID)=/.test(l));
   assert.equal(company.length, 6, "trois variables et leur format");
-  for (const l of company) assert.ok(!/\d/.test(l.split("=")[1]) && !/SARL|SPA|EURL|ClipBoost/.test(l), l);
+  for (const l of company) assert.ok(!/\d/.test(l.split("=")[1]) && !/SARL|SPA|EURL|LOOP/.test(l), l);
 });
 
 test("compte administrateur : un mot de passe de démonstration est refusé avant toute écriture", () => {

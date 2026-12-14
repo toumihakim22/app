@@ -1,7 +1,7 @@
 // Parrainage des clippers : chaque clipper a un code (lien « /espace?ref=<code>#/inscription »). Un clipper inscrit avec
 // ce code (email ou Google, Apple, Discord) devient son filleul ; quand le PREMIER retrait du filleul est validé par
 // l'équipe (reviewTransaction, services/wallet.ts), le parrain reçoit la prime du réglage referralBonus, payée par
-// ClipBoost comme un gain (rétention de holdDays jours), une seule fois par filleul (table referral_rewards).
+// LOOP comme un gain (rétention de holdDays jours), une seule fois par filleul (table referral_rewards).
 // Comptes d'une même personne : un code est ignoré à l'inscription si le parrain a la même boîte mail (mailboxKey :
 // « +étiquette », points de Gmail). Pas de prime, avec la raison au journal (referralDecision), si le parrain ou le filleul
 // est suspendu, s'ils ont un compte de retrait en commun (profil ou demandes de retrait) ou la même boîte mail, ou si des

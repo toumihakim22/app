@@ -7,7 +7,7 @@
 const ADM_CAMP_STATUS = [["Toutes", "Toutes"], ["Active", "Actives"], ["En attente", "En attente"], ["En pause", "En pause"], ["Terminée", "Terminées"], ["Refusée", "Refusées"]];
 const admTopTag = () => `<span class="inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] bg-warning-bg px-1.5 text-micro font-semibold text-warning-fg ring-1 ring-inset ring-warning-border" title="${esc(t("Top campagne"))}">${icon("star", "size-3", true)}${t("Top")}</span>`;
 
-// Sous-ligne d'une campagne : agence (lien vers sa fiche) ou ClipBoost, marque si elle diffère, catégorie (traduite ;
+// Sous-ligne d'une campagne : agence (lien vers sa fiche) ou LOOP, marque si elle diffère, catégorie (traduite ;
 // une catégorie précisée par l'agence, hors liste, s'affiche telle quelle).
 function admCampSub(c, withOwner = true) {
   const o = c.ownerId ? userById(c.ownerId) : null;

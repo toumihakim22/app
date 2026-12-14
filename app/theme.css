@@ -1,5 +1,5 @@
 /*
- * app/theme.css — Thème ClipBoost : seule source des tokens (couleurs claires, typographie, rayons,
+ * app/theme.css — Thème LOOP : seule source des tokens (couleurs claires, typographie, rayons,
  * ombres, mouvement) et des polices. Importé par app/globals.css (Next.js) et web/styles.css (/espace).
  * Les valeurs sombres sont dans app/dark.css (bascule de variables sous html.dark, rien d'autre).
  */

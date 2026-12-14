@@ -56,7 +56,7 @@ function landingPage(lang) {
   return {
     body,
     css: inlineUrls(sheets.join("\n")),
-    title: head.match(/<title>([^<]*)<\/title>/)?.[1] ?? "ClipBoost",
+    title: head.match(/<title>([^<]*)<\/title>/)?.[1] ?? "LOOP",
     description: head.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "",
   };
 }

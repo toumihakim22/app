@@ -44,7 +44,7 @@ const fail = (message, output) => {
   const { child, output } = start({
     DATABASE_URL: "postgres://ci:ci@127.0.0.1:5/ci",
     RESEND_API_KEY: "re_ci_demarrage",
-    EMAIL_FROM: "ClipBoost <no-reply@exemple.dz>",
+    EMAIL_FROM: "LOOP <no-reply@exemple.dz>",
     CRON_SECRET: "secret-de-la-ci-0123456789",
   });
   let status = 0;

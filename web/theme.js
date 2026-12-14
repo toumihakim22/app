@@ -1,9 +1,9 @@
-// Thème clair, sombre ou celui du système (par défaut), mémorisé dans le navigateur (clé clipboost-theme :
+// Thème clair, sombre ou celui du système (par défaut), mémorisé dans le navigateur (clé loop-theme :
 // "light", "dark" ou absente = système). Boutons : [data-theme-set="light|dark|system"] (menu du compte, écrans de
 // connexion) et [data-theme-toggle] (bascule simple de l'accueil). La couleur de la barre du navigateur mobile
 // (meta theme-color) suit le thème affiché.
 (function () {
-  var KEY = "clipboost-theme";
+  var KEY = "loop-theme";
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   function mode() {
     try { var m = localStorage.getItem(KEY); return m === "light" || m === "dark" ? m : "system"; } catch (e) { return "system"; }

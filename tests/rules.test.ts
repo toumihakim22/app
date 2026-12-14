@@ -67,7 +67,7 @@ test("commission : ajouts de budget calculés sur le budget total, remboursement
   // Jamais plus que ce qui reste réservé, jamais négatif (données incohérentes).
   assert.equal(endRefund({ budget: 10_000, reserved: 5000, commissionRate: 15, spent: 2000 }), 3000);
   assert.equal(endRefund({ budget: 10_000, reserved: 1000, commissionRate: 15, spent: 2000 }), 0);
-  // Campagne de ClipBoost (sans commission ni crédit réservé) : rien à rendre.
+  // Campagne de LOOP (sans commission ni crédit réservé) : rien à rendre.
   assert.equal(endRefund({ budget: 10_000, reserved: 0, commissionRate: 0, spent: 0 }), 0);
 });
 
@@ -149,9 +149,9 @@ test("motif d'un refus cité avec un seul signe final", () => {
   assert.equal(sentence("Dates absentes !"), "Dates absentes !");
 });
 
-test("comptes sociaux : code CB-XXXX, identifiant normalisé, code cherché dans la bio", () => {
-  assert.equal(socialCode([0, 31, 32, 255]), "CB-A9A9");
-  assert.match(socialCode([7, 100, 200, 13]), /^CB-[A-HJ-NP-Z2-9]{4}$/);
+test("comptes sociaux : code LOOP-XXXX, identifiant normalisé, code cherché dans la bio", () => {
+  assert.equal(socialCode([0, 31, 32, 255]), "LOOP-A9A9");
+  assert.match(socialCode([7, 100, 200, 13]), /^LOOP-[A-HJ-NP-Z2-9]{4}$/);
   assert.equal(normalizeHandle("TikTok", "  @Yacine.Clips "), "yacine.clips");
   assert.equal(normalizeHandle("TikTok", "https://www.tiktok.com/@Yacine.Clips?lang=fr"), "yacine.clips");
   assert.equal(normalizeHandle("YouTube", "youtube.com/@YacineClips/shorts"), "yacineclips");
@@ -166,6 +166,7 @@ test("comptes sociaux : code CB-XXXX, identifiant normalisé, code cherché dans
   assert.equal(bioHasCode("code : cb-7f3k.", "CB-7F3K"), true);
   assert.equal(bioHasCode("CB-7F3KX", "CB-7F3K"), false);
   assert.equal(bioHasCode("", "CB-7F3K"), false);
+  assert.equal(bioHasCode("Clips · loop-7f3k", "LOOP-7F3K"), true);
 });
 
 test("clip accepté seulement depuis le compte vérifié de sa plateforme", () => {
@@ -222,7 +223,7 @@ test("score de risque : pic soudain, peu de likes, compte récent, plafond et ni
   assert.deepEqual(fraudRisk({ history: [], views: 10000, likes: 50, accountAgeDays: 90 }).flags, []);
   assert.deepEqual(fraudRisk({ history: [], views: 4999, likes: 0, accountAgeDays: 90 }).flags, []);
   assert.deepEqual(fraudRisk({ history: [], views: 10000, likes: null, accountAgeDays: 90 }).flags, []);
-  // Compte récent : compte ClipBoost, ou compte social vérifié, de moins de 7 jours.
+  // Compte récent : compte LOOP, ou compte social vérifié, de moins de 7 jours.
   assert.deepEqual(fraudRisk({ history: [], views: 0, likes: null, accountAgeDays: 3 }), { score: 20, flags: [RISK_NEW_ACCOUNT] });
   assert.deepEqual(fraudRisk({ history: [], views: 0, likes: null, accountAgeDays: 90, socialAgeDays: 2 }).flags, [RISK_NEW_ACCOUNT]);
   assert.deepEqual(fraudRisk({ history: [], views: 0, likes: null, accountAgeDays: 90, socialAgeDays: 30 }).flags, []);
@@ -332,7 +333,7 @@ test("score des données d'exemple stable à toute heure : un clip ordinaire n'a
   }
 });
 
-test("messagerie : extrait des notifications, campagnes de ClipBoost, conversations et non lus", () => {
+test("messagerie : extrait des notifications, campagnes de LOOP, conversations et non lus", () => {
   assert.equal(messageExcerpt("  Bonjour,\n  une question  "), "Bonjour, une question");
   const long = messageExcerpt("Bonjour, le festival accepte-t-il des extraits sous-titrés en arabe et en français ?");
   assert.ok(long.length <= 61 && long.endsWith("…") && !long.includes(" …"), long);
@@ -467,8 +468,8 @@ test("parrainage : codes, parrain accepté, décision de la prime et textes", ()
   assert.equal(referralFirstName("  Nour El Houda Saidi "), "Nour");
   // Boîte mail : majuscules, sous-adresse « +étiquette », points de Gmail (et googlemail.com) ignorés ; ailleurs les points comptent.
   assert.deepEqual(
-    [" Y.acine+Parrain2@Gmail.com ", "yacine@googlemail.com", "ya.cine+x@clipboost.dz", "yacine@clipboost.dz", "sans-arobase"].map(mailboxKey),
-    ["yacine@gmail.com", "yacine@gmail.com", "ya.cine@clipboost.dz", "yacine@clipboost.dz", "sans-arobase"],
+    [" Y.acine+Parrain2@Gmail.com ", "yacine@googlemail.com", "ya.cine+x@loop.demo", "yacine@loop.demo", "sans-arobase"].map(mailboxKey),
+    ["yacine@gmail.com", "yacine@gmail.com", "ya.cine@loop.demo", "yacine@loop.demo", "sans-arobase"],
   );
   const yacine = { id: "y", role: "clipper", status: "Actif", email: "yacine@gmail.com" };
   const nour = (v: Partial<{ id: string; role: string; email: string }> = {}) => ({ id: "n", role: "clipper", email: "nour@gmail.com", ...v });

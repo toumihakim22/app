@@ -14,7 +14,7 @@ const LOCALES = {
 const I18N = { en: {}, ar: {} };
 // Textes du serveur avec paramètres (erreurs, notifications, journal d'activité) : [motif, traduction avec $1, $2…].
 const I18N_RX = { en: [], ar: [] };
-const LANG_KEY = "clipboost-lang";
+const LANG_KEY = "loop-lang";
 let LANG = (() => { try { const l = localStorage.getItem(LANG_KEY); return LOCALES[l] ? l : "fr"; } catch (e) { return "fr"; } })();
 
 function t(s, params) {

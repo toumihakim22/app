@@ -191,8 +191,8 @@ async function credit(tx: Tx, p: Pub, c: Camp, amount: number, label: string, ho
     id: txId, ref: newRef(), userId: p.userId, type: "gain", label, amount, status: "Validé",
     availableAt: new Date(Date.now() + holdDays * 86_400_000), publicationId: p.id,
   });
-  // Registre : gain pris sur la réserve de la campagne avec la commission de ClipBoost sur ce montant, ou payé par
-  // ClipBoost pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
+  // Registre : gain pris sur la réserve de la campagne avec la commission de LOOP sur ce montant, ou payé par
+  // LOOP pour une campagne de l'équipe (isTeamCampaign, comme platformAccounting).
   const [owner] = c.ownerId ? await tx.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, c.ownerId)) : [];
   const team = isTeamCampaign(c.ownerId, owner?.role);
   await recordMoves(tx, gainMoves({ transactionId: txId, clipperId: p.userId, amount }, { id: c.id, ownerId: c.ownerId, team, commissionRate: c.commissionRate, spent: c.spent }));

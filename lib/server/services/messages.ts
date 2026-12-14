@@ -8,7 +8,7 @@ import { link } from "../links";
 import { ASKABLE_STATUSES, clipperMessageText, isTeamCampaign, MESSAGE_LIMIT, MESSAGE_WINDOW_MS, replyText } from "../rules";
 
 type Campaign = typeof schema.campaigns.$inferSelect;
-/** Conversation visée et qui y répond : team, campagne de ClipBoost (les admins répondent), sinon l'agence propriétaire. */
+/** Conversation visée et qui y répond : team, campagne de LOOP (les admins répondent), sinon l'agence propriétaire. */
 type Thread = { c: Campaign; clipperId: string; team: boolean };
 
 /** Campagnes visibles par un clipper (stateFor) : une conversation n'est possible que sur l'une d'elles. */
@@ -16,7 +16,7 @@ const CLIPPER_VISIBLE = ["Active", "En pause", "Terminée"];
 
 /**
  * Conversation (campagne × clipper) et droit d'y accéder. Un clipper : sa propre conversation, sur une campagne qu'il
- * voit (clipperId ignoré). L'agence : une campagne qui lui appartient. Un admin : une campagne de ClipBoost (une agence
+ * voit (clipperId ignoré). L'agence : une campagne qui lui appartient. Un admin : une campagne de LOOP (une agence
  * répond seule à ses clippers). Pour l'agence et l'admin, clipperId désigne la conversation.
  */
 async function threadFor(tx: Tx, user: User, campaignId: string, clipperId?: string): Promise<Thread> {
@@ -48,7 +48,7 @@ async function readThread(tx: Tx, user: User, t: Thread) {
 
 /**
  * Nouveau message dans une conversation de campagne. Le clipper pose sa question sur une campagne active ou en pause
- * (rejointe ou non) ; l'agence propriétaire, ou l'équipe pour une campagne de ClipBoost, répond seulement dans une
+ * (rejointe ou non) ; l'agence propriétaire, ou l'équipe pour une campagne de LOOP, répond seulement dans une
  * conversation ouverte par le clipper (aucun premier message). Anti-spam : MESSAGE_LIMIT messages par MESSAGE_WINDOW_MS.
  * Répondre vaut lecture des messages reçus. L'autre côté est prévenu (extrait du message, lien vers la conversation).
  */

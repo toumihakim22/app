@@ -21,7 +21,7 @@ import { requestCredit, requestWithdrawal, reviewTransaction } from "../lib/serv
 import { newId, newRef } from "../lib/server/ids";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-finance-"));
+after(tempPglite("loop-finance-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 
@@ -175,7 +175,7 @@ test("écritures de l'équipe : frais de prestataire et correction du crédit, m
   const [{ credit }] = await db.select({ credit: schema.users.credit }).from(schema.users).where(eq(schema.users.id, agency.id));
   assert.equal(credit, before.agencyCredit - 1000);
   const notes = await db.select().from(schema.notifications).where(eq(schema.notifications.userId, agency.id));
-  assert.ok(notes.some((n) => n.text === "Votre crédit a été corrigé de -1 000 DA par l'équipe ClipBoost. Motif : Remboursé par virement."), notes.map((n) => n.text).join("\n"));
+  assert.ok(notes.some((n) => n.text === "Votre crédit a été corrigé de -1 000 DA par l'équipe LOOP. Motif : Remboursé par virement."), notes.map((n) => n.text).join("\n"));
   const log = (await db.select().from(schema.activity)).map((a) => a.text);
   assert.ok(log.includes("Crédit de Tassili Sport corrigé de -1 000 DA par Samia Admin. Motif : Remboursé par virement."));
   assert.ok(log.includes("Frais de prestataire de paiement de 350 DA enregistrés par Samia Admin. Motif : Relevé Chargily de novembre."));

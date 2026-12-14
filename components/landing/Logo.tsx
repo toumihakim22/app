@@ -1,11 +1,11 @@
-// Logo ClipBoost (§7.2, §8) : symbole « play » blanc sur carré violet + mot-symbole Plus Jakarta Sans 800,
+// Logo LOOP (§7.2, §8) : symbole « play » blanc sur carré violet + mot-symbole Plus Jakarta Sans 800,
 // oblique contrôlé par -skew-x-6. Le mot-symbole suit text-fg : il bascule seul en sombre. Utilisé aussi par Footer.
 import Link from "next/link";
 import { BRAND_NAME } from "../../lib/brand";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-// href : accueil dans la langue de la page (/, /en, /ar) ; label : « ClipBoost, accueil » dans cette langue.
+// href : accueil dans la langue de la page (/, /en, /ar) ; label : « LOOP, accueil » dans cette langue.
 export default function Logo({ href, label, className }: { href: string; label: string; className?: string }) {
   return (
     <Link href={href} className={`inline-flex items-center gap-2.5 rounded-control ${FOCUS} ${className ?? ""}`} aria-label={label}>

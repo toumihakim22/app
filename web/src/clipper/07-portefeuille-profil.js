@@ -35,7 +35,7 @@ function cPortefeuille() {
     </div>`;
 }
 
-// Comptes sociaux du Profil : un compte par plateforme, prouvé par le code « CB-XXXX » collé dans sa bio. En attente :
+// Comptes sociaux du Profil : un compte par plateforme, prouvé par le code « LOOP-XXXX » collé dans sa bio. En attente :
 // le code (copié d'un clic), le mode d'emploi et « Vérifier » ; vérifié : sa date. Retirer un compte vérifié demande
 // confirmation (modale cl-social-remove). Ajout : une plateforme encore libre et l'identifiant (ou le lien du profil).
 function clSocialCard() {

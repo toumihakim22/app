@@ -1,5 +1,5 @@
 /*
- * app/dark.css — Mode sombre ClipBoost : uniquement la bascule des variables de app/theme.css
+ * app/dark.css — Mode sombre LOOP : uniquement la bascule des variables de app/theme.css
  * sous html.dark (classe posée par theme.js / theme-init.ts). Aucune règle de classe ici :
  * les utilitaires sémantiques (bg-surface, text-fg-muted…) basculent seuls.
  */

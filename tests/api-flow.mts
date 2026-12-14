@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { totpCode, totpStep } from "../lib/server/totp";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
-const ADMIN = { email: process.env.ADMIN_EMAIL ?? "admin@clipboost.dz", password: process.env.ADMIN_PASSWORD ?? "AdminClip2026" };
+const ADMIN = { email: process.env.ADMIN_EMAIL ?? "admin@loop.demo", password: process.env.ADMIN_PASSWORD ?? "AdminLoop2026" };
 
 function client() {
   let cookie = "";
@@ -190,7 +190,7 @@ r = await clip([{ platform: "Facebook", url: `https://www.facebook.com/reel/${st
 // que les clés des API ne sont pas dans .env), un compte par plateforme, un compte vérifié par un seul clipper.
 const tiktokUrl = `https://www.tiktok.com/@rayan${stamp}/video/${stamp}`;
 r = await clip([{ platform: "TikTok", url: tiktokUrl }]); assert.equal(r.status, 400); assert.match(r.data.error, /^Vérifiez d'abord votre compte TikTok/);
-r = await clipper("POST", "/api/social", { platform: "TikTok", handle: `@Rayan${stamp}` }); assert.equal(r.status, 201); assert.match(r.data.code, /^CB-[A-HJ-NP-Z2-9]{4}$/);
+r = await clipper("POST", "/api/social", { platform: "TikTok", handle: `@Rayan${stamp}` }); assert.equal(r.status, 201); assert.match(r.data.code, /^LOOP-[A-HJ-NP-Z2-9]{4}$/);
 const tiktokAccount = r.data.id;
 r = await clipper("POST", "/api/social", { platform: "Instagram", handle: `https://www.instagram.com/rayan${stamp}/` }); assert.equal(r.status, 201);
 const instagramAccount = r.data.id;
@@ -310,7 +310,7 @@ step("campagne terminée, 92 000 DA rendus à l'agence, plus aucun clip validé"
 
 // 9. Clip refusé : la notification mène au clip ; données d'exemple : chaque notification a son lien.
 const yacine = client();
-ok(await yacine("POST", "/api/auth/login", { email: "yacine@clipboost.dz", password: "Clipboost2026" }), "connexion yacine");
+ok(await yacine("POST", "/api/auth/login", { email: "yacine@loop.demo", password: "Loop2026" }), "connexion yacine");
 const derby = (await yacine("GET", "/api/state")).data.campaigns.find((c: { title: string; status: string }) => c.title === "Derby Algérois" && c.status === "Active");
 // Autre vidéo que celle de Rayan (même identifiant refusé : une vidéo n'est acceptée qu'une fois, voir README).
 r = await yacine("POST", "/api/clips", { campaignId: derby.id, title: "Hors sujet", links: [{ platform: "TikTok", url: `https://www.tiktok.com/@yacine.clips/video/${stamp + 1}` }] }); ok(r, "soumission yacine");

@@ -506,7 +506,7 @@ function avatar(u, size = "md") {
   return `<span class="inline-grid ${cls} shrink-0 select-none place-items-center rounded-full font-semibold text-on-brand ${tone}" aria-hidden="true">${esc(initials(shownName(u.name)))}</span>`;
 }
 
-// Badge de vérification (agence vérifiée par l'équipe ClipBoost) : sceau bleu et coche blanche, à côté du nom.
+// Badge de vérification (agence vérifiée par l'équipe LOOP) : sceau bleu et coche blanche, à côté du nom.
 const verifiedBadge = (cls = "size-4", label = t("Agence vérifiée")) =>
   `<svg viewBox="0 0 24 24" class="${cls} inline-block shrink-0 align-[-0.125em] text-verified" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path fill="currentColor" d="M10.80 1.91Q12.00 0.80 13.20 1.91Q14.41 3.02 16.00 2.66Q17.60 2.30 18.09 3.86Q18.58 5.42 20.14 5.91Q21.70 6.40 21.34 8.00Q20.98 9.59 22.09 10.80Q23.20 12.00 22.09 13.20Q20.98 14.41 21.34 16.00Q21.70 17.60 20.14 18.09Q18.58 18.58 18.09 20.14Q17.60 21.70 16.00 21.34Q14.41 20.98 13.20 22.09Q12.00 23.20 10.80 22.09Q9.59 20.98 8.00 21.34Q6.40 21.70 5.91 20.14Q5.42 18.58 3.86 18.09Q2.30 17.60 2.66 16.00Q3.02 14.41 1.91 13.20Q0.80 12.00 1.91 10.80Q3.02 9.59 2.66 8.00Q2.30 6.40 3.86 5.91Q5.42 5.42 5.91 3.86Q6.40 2.30 8.00 2.66Q9.59 3.02 10.80 1.91Z"/><path d="M8.2 12.3l2.6 2.6 5-5.3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 // Nom + badge si l'utilisateur (ou l'agence publique) est vérifié : u.verified === true.
@@ -1009,7 +1009,7 @@ function msgAutoRead(thread, payload) {
   setTimeout(() => api("POST", "/api/messages/read", payload).then(refresh).then(render).catch(() => {}), 0);
 }
 
-// Messages de l'agence (ses campagnes) et de l'équipe (campagnes de ClipBoost) : conversations ouvertes par les clippers,
+// Messages de l'agence (ses campagnes) et de l'équipe (campagnes de LOOP) : conversations ouvertes par les clippers,
 // filtre « À répondre » (dernier message du clipper), réponse seulement (aucun premier message).
 // area : « agence » ou « admin » ; form : formulaire de réponse ; campaignAction : action qui ouvre la fiche de la campagne ;
 // filter : filtre courant ("all" | "awaiting"), filterAction : action du filtre.

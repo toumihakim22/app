@@ -231,7 +231,7 @@ test("export CSV des transactions : équipe seulement, filtres contrôlés", asy
   fails(await agency("GET", "/api/admin/transactions/export"), 403);
   const r = ok(await team("GET", "/api/admin/transactions/export"), "export");
   assert.equal(r.headers.get("content-type"), "text/csv; charset=utf-8");
-  assert.match(r.headers.get("content-disposition") ?? "", /^attachment; filename="clipboost-transactions-\d{4}-\d{2}-\d{2}\.csv"$/);
+  assert.match(r.headers.get("content-disposition") ?? "", /^attachment; filename="loop-transactions-\d{4}-\d{2}-\d{2}\.csv"$/);
   const rows = (csv: string) => csv.replace(/^﻿/, "").trim().split("\r\n").map((l) => l.split(";"));
   const [header, ...all] = rows(r.data);
   assert.equal(header.join(";"), "Référence;Date;Heure;Type;Utilisateur;Email;Rôle;Libellé;Montant (DA);Frais (DA);Statut;Moyen;Document;Catégorie");

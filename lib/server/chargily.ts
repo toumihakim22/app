@@ -27,7 +27,7 @@ export class ChargilyError extends Error {}
 
 /**
  * État d'un paiement chez Chargily (checkout) : statut, montant et devise (null s'ils manquent), mode (true réel, false
- * test, null inconnu) et transaction ClipBoost de ses métadonnées.
+ * test, null inconnu) et transaction LOOP de ses métadonnées.
  */
 export type Checkout = {
   id: string; status: string; amount: number | null; currency: string | null; livemode: boolean | null; transactionId: string | null;
@@ -36,7 +36,7 @@ export type Checkout = {
 
 /** Vrai ou faux, en booléen ou en texte (« true », « false » : Chargily écrit parfois le mode ainsi) ; null sinon. */
 const flag = (v: unknown): boolean | null => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
-/** Transaction ClipBoost des métadonnées d'un paiement (metadata.transaction_id), null sans elle. */
+/** Transaction LOOP des métadonnées d'un paiement (metadata.transaction_id), null sans elle. */
 const metaTransaction = (meta: unknown) => {
   const id = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as { transaction_id?: unknown }).transaction_id : undefined;
   return typeof id === "string" ? id : null;
@@ -80,7 +80,7 @@ export type CheckoutInput = {
   successUrl: string; failureUrl: string; webhookUrl: string;
 };
 
-/** Crée la page de paiement (POST /checkouts) ; la transaction ClipBoost est rappelée dans les métadonnées. */
+/** Crée la page de paiement (POST /checkouts) ; la transaction LOOP est rappelée dans les métadonnées. */
 export async function createCheckout(input: CheckoutInput): Promise<{ id: string; checkoutUrl: string }> {
   const c = await call("POST", "/checkouts", {
     amount: input.amount, currency: CHARGILY_CURRENCY, payment_method: CHARGILY_METHODS[input.method],
@@ -116,7 +116,7 @@ export function verifySignature(raw: string, signature: string | null | undefine
 export const signPayload = (raw: string, key = chargilyKey()) => createHmac("sha256", key).update(raw, "utf8").digest("hex");
 
 /**
- * Événement d'un webhook utile à ClipBoost : identifiant de l'événement (null s'il manque), type, paiement (checkout),
+ * Événement d'un webhook utile à LOOP : identifiant de l'événement (null s'il manque), type, paiement (checkout),
  * son issue, son montant et sa devise, le mode (true réel, false test, null inconnu) et la transaction des métadonnées.
  */
 export type ChargilyEvent = {

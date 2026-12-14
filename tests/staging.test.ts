@@ -21,7 +21,7 @@ const FULL: StagingEnv = {
   VERCEL_TOKEN: "jeton_vercel_de_test_0123456789",
   DATABASE_URL: "postgresql://staging:mot-de-passe-base-test@base.example.test/clipboost?sslmode=require",
   RESEND_API_KEY: "re_cle_resend_de_test_0123",
-  EMAIL_FROM: "ClipBoost Test <test@example.test>",
+  EMAIL_FROM: "LOOP Test <test@example.test>",
   ADMIN_EMAIL: "equipe@example.test",
   ADMIN_PASSWORD: "mot-de-passe-equipe-test",
   YOUTUBE_API_KEY: "cle-youtube-de-test-0123456789",
@@ -30,9 +30,9 @@ const FULL: StagingEnv = {
 };
 
 test("STAGING_ENV : lignes, commentaires, guillemets, valeurs vides, sans jamais citer une ligne fautive", () => {
-  const text = "﻿# Clés du staging\r\nVERCEL_TOKEN=abc=def==\r\n\r\nexport EMAIL_FROM=\"ClipBoost Test <t@example.test>\"\nADMIN_EMAIL='a@example.test'\nRESEND_API_KEY=\nre_valeur_collee_sans_nom\nmauvais-nom=valeur-secrete-1\nAUTRE_CLE=x\nVERCEL_TOKEN=deux\n";
+  const text = "﻿# Clés du staging\r\nVERCEL_TOKEN=abc=def==\r\n\r\nexport EMAIL_FROM=\"LOOP Test <t@example.test>\"\nADMIN_EMAIL='a@example.test'\nRESEND_API_KEY=\nre_valeur_collee_sans_nom\nmauvais-nom=valeur-secrete-1\nAUTRE_CLE=x\nVERCEL_TOKEN=deux\n";
   const { env, problems, unknown } = parseStagingEnv(text);
-  assert.deepEqual(env, { VERCEL_TOKEN: "abc=def==", EMAIL_FROM: "ClipBoost Test <t@example.test>", ADMIN_EMAIL: "a@example.test", AUTRE_CLE: "x" });
+  assert.deepEqual(env, { VERCEL_TOKEN: "abc=def==", EMAIL_FROM: "LOOP Test <t@example.test>", ADMIN_EMAIL: "a@example.test", AUTRE_CLE: "x" });
   assert.deepEqual(unknown, ["AUTRE_CLE"]);
   assert.equal(problems.length, 3);
   assert.match(problems[0], /^Ligne 7 : pas de signe « = »/);
@@ -127,9 +127,9 @@ test("fichiers construits : un secret trouvé n'importe où dans l'arborescence,
 });
 
 test("adresse du déploiement lue dans la sortie de vercel deploy", () => {
-  assert.equal(deploymentUrlFrom('{"url":"clipboost-staging-abc.vercel.app"}'), "https://clipboost-staging-abc.vercel.app");
+  assert.equal(deploymentUrlFrom('{"url":"loop-staging-abc.vercel.app"}'), "https://loop-staging-abc.vercel.app");
   assert.equal(deploymentUrlFrom('{"deployment":{"url":"https://d-1.vercel.app"}}'), "https://d-1.vercel.app");
-  assert.equal(deploymentUrlFrom("Vercel CLI\nhttps://clipboost-staging-xyz.vercel.app\n"), "https://clipboost-staging-xyz.vercel.app");
+  assert.equal(deploymentUrlFrom("Vercel CLI\nhttps://loop-staging-xyz.vercel.app\n"), "https://loop-staging-xyz.vercel.app");
   assert.equal(deploymentUrlFrom("Erreur"), null);
   assert.deepEqual(assetPaths('<script src="/_next/static/a.js?v=1"></script><link href="/x.css" rel="stylesheet"><a href="/espace">e</a><script src="https://cdn.example.test/b.js"></script>'), ["/_next/static/a.js", "/x.css"]);
 });
@@ -140,7 +140,7 @@ async function fakeStaging(variant: "good" | "leak" | "bare" | "open"): Promise<
     "content-security-policy": "default-src 'self'", "strict-transport-security": "max-age=63072000",
     "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "strict-origin-when-cross-origin",
   };
-  const page = '<html><head><script src="/_next/static/app.js"></script><link rel="stylesheet" href="/theme.css"></head><body>ClipBoost</body></html>';
+  const page = '<html><head><script src="/_next/static/app.js"></script><link rel="stylesheet" href="/theme.css"></head><body>LOOP</body></html>';
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://local").pathname;
     if (["/", "/en", "/ar", "/espace"].includes(path)) res.writeHead(200, { "content-type": "text/html", ...headers }).end(page);
@@ -197,7 +197,7 @@ function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectEx
     const reply = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     if (options.failOn && `${method} ${url.pathname}` === options.failOn) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
     if (url.pathname === "/v2/teams") return reply(200, { teams: options.teams ?? [{ id: "team_test", slug: "equipe-test" }], pagination: {} });
-    if (url.pathname === "/v9/projects/clipboost-staging" && method === "GET") return options.projectExists ? reply(200, { id: "prj_test", accountId: "team_test" }) : reply(404, { error: { code: "not_found" } });
+    if (url.pathname === "/v9/projects/loop-staging" && method === "GET") return options.projectExists ? reply(200, { id: "prj_test", accountId: "team_test" }) : reply(404, { error: { code: "not_found" } });
     if (url.pathname === "/v11/projects") return reply(200, { id: "prj_test", accountId: "team_test" });
     if (url.pathname === "/v9/projects/prj_test" && method === "PATCH") return reply(200, { id: "prj_test" });
     if (url.pathname === "/v10/projects/prj_test/env" && method === "GET") {
@@ -228,7 +228,7 @@ test("projet Vercel : créé, public, à Francfort, construit comme la CI, varia
   });
   assert.ok(calls.every((c) => c.auth === `Bearer ${FULL.VERCEL_TOKEN}`));
   assert.ok(calls.filter((c) => c.path !== "/v2/teams").every((c) => c.query.teamId === "team_test"), "chaque appel vise l'équipe");
-  assert.deepEqual(calls.find((c) => c.path === "/v11/projects")!.body, { name: "clipboost-staging", framework: "nextjs" });
+  assert.deepEqual(calls.find((c) => c.path === "/v11/projects")!.body, { name: "loop-staging", framework: "nextjs" });
   assert.deepEqual(calls.find((c) => c.method === "PATCH")!.body, {
     ssoProtection: null, serverlessFunctionRegion: "fra1", framework: "nextjs", nodeVersion: "22.x", installCommand: "npm ci", buildCommand: "npm run build",
   });

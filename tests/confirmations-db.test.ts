@@ -24,7 +24,7 @@ import { reviewClip } from "../lib/server/services/clips";
 import { reviewTransaction } from "../lib/server/services/wallet";
 import { addCampaign, addPublication, addUser, setEnv, tempPglite } from "./fixtures";
 
-after(tempPglite("clipboost-confirmations-"));
+after(tempPglite("loop-confirmations-"));
 for (const k of ["DATABASE_URL", "VERCEL_ENV"]) delete process.env[k];
 setEnv({ NODE_ENV: "test" });
 

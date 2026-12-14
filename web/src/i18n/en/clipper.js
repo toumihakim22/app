@@ -245,7 +245,7 @@ Object.assign(I18N.en, {
   "Compte, langue et thème": "Account, language and theme",
   "Vos informations publiques, votre photo et vos comptes sociaux.": "Your public information, photo and social accounts.",
 
-  // Profil : comptes sociaux (code « CB-XXXX » dans la bio)
+  // Profil : comptes sociaux (code « LOOP-XXXX » dans la bio)
   "Comptes sociaux": "Social accounts",
   "Seuls les clips publiés depuis un compte vérifié sont acceptés.": "Only clips posted from a verified account are accepted.",
   "Vérifié": "Verified",
