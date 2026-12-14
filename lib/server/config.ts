@@ -15,6 +15,20 @@ const ADDRESS = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
 /** Déploiement preview ou development de Vercel (le staging en est un) : ni la production, ni un serveur hors de Vercel. */
 const onVercelPreview = (env: Env) => env.VERCEL_ENV === "preview" || env.VERCEL_ENV === "development";
 
+/**
+ * Boîte unique du staging (EMAIL_REDIRECT_TO) : reçoit tous les emails du site à la place de leurs destinataires, qui
+ * sont rappelés dans l'objet (lib/server/email.ts). Indispensable avec l'expéditeur de test de Resend
+ * (onboarding@resend.dev), qui n'envoie qu'à l'adresse du compte Resend, et pratique pour tester plusieurs comptes avec
+ * une seule boîte. Seulement sur un déploiement de test de Vercel (le staging) ou en développement ; en production,
+ * null : chaque email part à son destinataire (et le serveur refuse de démarrer, voir productionConfigErrors).
+ */
+export function emailRedirect(env: Env = process.env): string | null {
+  const to = env.EMAIL_REDIRECT_TO?.trim();
+  if (!to || !ADDRESS.test(to) || env.VERCEL_ENV === "production") return null;
+  if (!onVercelPreview(env) && env.NODE_ENV === "production") return null;
+  return to;
+}
+
 /** Problèmes qui empêchent la production de fonctionner (liste vide : configuration valide). */
 export function productionConfigErrors(env: Env = process.env): string[] {
   const errors: string[] = [];
@@ -23,6 +37,11 @@ export function productionConfigErrors(env: Env = process.env): string[] {
   else if (!/^re_[\w-]+$/.test(env.RESEND_API_KEY)) errors.push("RESEND_API_KEY invalide : une clé Resend commence par « re_ », sans espace ni guillemet.");
   if (!env.EMAIL_FROM) errors.push("EMAIL_FROM manquante : expéditeur des emails, par exemple « LOOP <no-reply@votre-domaine> », sur un domaine vérifié chez Resend.");
   else if (!SENDER.test(env.EMAIL_FROM)) errors.push("EMAIL_FROM invalide : « Nom <adresse@domaine> » ou « adresse@domaine ».");
+  // Boîte unique du staging : jamais en production, où chaque email (codes, alertes) doit partir à son destinataire.
+  if (env.EMAIL_REDIRECT_TO?.trim()) {
+    if (!onVercelPreview(env)) errors.push("EMAIL_REDIRECT_TO est réservée au staging : en production, chaque email doit partir à son destinataire. Supprimez cette variable.");
+    else if (!ADDRESS.test(env.EMAIL_REDIRECT_TO.trim())) errors.push("EMAIL_REDIRECT_TO invalide : une seule adresse email, la boîte qui reçoit tous les emails du staging.");
+  }
   if (!env.CRON_SECRET || env.CRON_SECRET.length < 16) errors.push("CRON_SECRET manquante ou trop courte (16 caractères au moins) : secret de la tâche planifiée qui relève les vues.");
   if (env.ALERT_EMAIL?.trim() && !env.ALERT_EMAIL.split(",").every((a) => ADDRESS.test(a.trim()))) {
     errors.push("ALERT_EMAIL invalide : une ou plusieurs adresses email séparées par des virgules (alertes des erreurs du serveur).");
@@ -63,6 +82,7 @@ export function productionConfigWarnings(env: Env = process.env): string[] {
   if (onVercelPreview(env) && env.CHARGILY_SECRET_KEY?.trim().startsWith("test_")) {
     warnings.push("CHARGILY_SECRET_KEY est une clé de test : les recharges en ligne sont créditées sans paiement réel. À remplacer par « live_sk_… » sur le site public.");
   }
+  if (onVercelPreview(env) && emailRedirect(env)) warnings.push("EMAIL_REDIRECT_TO : tous les emails partent vers une seule boîte (staging), pas à leurs destinataires.");
   return warnings;
 }
 

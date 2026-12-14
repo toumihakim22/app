@@ -8,7 +8,14 @@
 // Sur Vercel, le staging est un projet à part (STAGING_PROJECT) dont chaque version est un déploiement de test
 // (« preview ») : VERCEL_ENV y vaut « preview », jamais « production ». La clé de test de Chargily y est donc acceptée par
 // lib/server/config.ts, qui la refuse sur un déploiement de production. L'adresse fixe (STAGING_DOMAIN) est un alias
-// déplacé sur chaque nouveau déploiement.
+// déplacé sur chaque nouveau déploiement ; sans STAGING_DOMAIN, c'est loop-staging-<nom court du compte Vercel>.vercel.app
+// (resolveStagingDomain), car une adresse en .vercel.app appartient au premier compte qui la prend. Avant d'envoyer un
+// secret au site (relevé des vues, tests automatiques), stagingAddressOwned vérifie que l'adresse mène à ce projet.
+//
+// Offres gratuites : le staging tient sur l'offre Hobby de Vercel. Ses déploiements sont construits sans la tâche
+// planifiée de vercel.json (stagingVercelConfig) ; le relevé des vues est appelé par GitHub Actions
+// (.github/workflows/staging-releve.yml, runStagingViews). Avec l'expéditeur de test de Resend (onboarding@resend.dev),
+// tous les emails partent vers une seule boîte (EMAIL_REDIRECT_TO, voir appEnvFor).
 import { createHmac } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -16,9 +23,12 @@ import { productionConfigErrors } from "../lib/server/config";
 
 /** Projet Vercel du staging (créé au premier déploiement s'il n'existe pas). */
 export const STAGING_PROJECT = "loop-staging";
-/** Adresse publique du staging si STAGING_DOMAIN n'est pas donnée. */
-export const DEFAULT_STAGING_DOMAIN = "loop-staging.vercel.app";
-/** Région des fonctions : Francfort, comme la base Neon conseillée (compte rendu de la phase 0). */
+/**
+ * Adresse publique du staging si STAGING_DOMAIN n'est pas donnée : propre au compte Vercel du jeton (son nom court). Une
+ * adresse en .vercel.app appartient au premier compte qui la prend : « loop-staging.vercel.app » l'était déjà.
+ */
+export const defaultStagingDomain = (accountSlug: string) => `${STAGING_PROJECT}-${accountSlug.toLowerCase()}.vercel.app`;
+/** Région des fonctions : Francfort, comme la base Neon conseillée. Si Vercel la refuse, région par défaut du compte. */
 export const STAGING_REGION = "fra1";
 /** Longueur minimale du mot de passe de la base : la base du staging est joignable depuis Internet. */
 export const MIN_DB_PASSWORD = 12;
@@ -31,7 +41,7 @@ export const REQUIRED_KEYS = ["VERCEL_TOKEN", "DATABASE_URL", "RESEND_API_KEY", 
  * l'équipe (créé par scripts/seed.mts), sauvegarde R2.
  */
 export const APP_KEYS = [
-  "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "ALERT_EMAIL",
+  "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "EMAIL_REDIRECT_TO", "ALERT_EMAIL",
   "YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID", "FACEBOOK_ACCESS_TOKEN",
   "CHARGILY_SECRET_KEY",
   "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
@@ -93,8 +103,14 @@ export function parseStagingEnv(text: string): { env: StagingEnv; problems: stri
   return { env, problems, unknown };
 }
 
-/** Adresse publique du staging : STAGING_DOMAIN, sinon l'adresse par défaut. */
-export const stagingDomain = (env: StagingEnv) => (env.STAGING_DOMAIN ?? DEFAULT_STAGING_DOMAIN).toLowerCase();
+/**
+ * Adresse publique du staging : STAGING_DOMAIN, donnée dans STAGING_ENV ou choisie par lire-env (resolveStagingDomain)
+ * avant les autres étapes. Jamais une adresse supposée : elle pourrait appartenir à un autre compte.
+ */
+export function stagingDomain(env: StagingEnv): string {
+  if (!env.STAGING_DOMAIN) throw new Error("Adresse du staging inconnue : lire-env la choisit avant les autres étapes (resolveStagingDomain).");
+  return env.STAGING_DOMAIN.toLowerCase();
+}
 
 /**
  * Secret de la tâche planifiée du staging : CRON_SECRET si elle est donnée, sinon dérivé du jeton Vercel. Le même à
@@ -115,11 +131,24 @@ function databasePassword(url: string): string | null {
   }
 }
 
-/** Variables du site sur Vercel : clés du site présentes, adresse publique et secret de la tâche planifiée. */
+/** Expéditeur de test de Resend (onboarding@resend.dev) : sans domaine vérifié, il n'envoie qu'à l'adresse du compte Resend. */
+export const usesResendTestSender = (env: StagingEnv) => /@resend\.dev>?\s*$/i.test(env.EMAIL_FROM ?? "");
+
+/**
+ * Boîte qui reçoit tous les emails du staging (EMAIL_REDIRECT_TO du site, lib/server/config.ts) : celle donnée dans
+ * STAGING_ENV, sinon ADMIN_EMAIL avec l'expéditeur de test de Resend (qui refuserait tout autre destinataire) ; sinon
+ * aucune, chaque email part à son destinataire.
+ */
+export const stagingEmailBox = (env: StagingEnv): string | null => env.EMAIL_REDIRECT_TO ?? (usesResendTestSender(env) && env.ADMIN_EMAIL ? env.ADMIN_EMAIL : null);
+
+/** Variables du site sur Vercel : clés du site présentes, boîte unique des emails, adresse publique et secret de la tâche planifiée. */
 export function appEnvFor(env: StagingEnv): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of APP_KEYS) if (env[key]) out[key] = env[key];
-  out.APP_URL = `https://${stagingDomain(env)}`;
+  const box = stagingEmailBox(env);
+  if (box) out.EMAIL_REDIRECT_TO = box;
+  // Adresse encore inconnue (contrôle des clés, avant resolveStagingDomain) : pas d'APP_URL, facultative pour le site.
+  if (env.STAGING_DOMAIN) out.APP_URL = `https://${stagingDomain(env)}`;
   const cron = stagingCronSecret(env);
   if (cron) out.CRON_SECRET = cron;
   return out;
@@ -131,9 +160,10 @@ const EMAIL = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
 /**
  * Problèmes qui empêchent l'action demandée (liste vide : on peut continuer). « deployer » exige toutes les clés du
  * déploiement et applique au site les règles de démarrage de la production (lib/server/config.ts), avec VERCEL_ENV à
- * « preview » comme sur Vercel ; « verifier » n'a besoin que de l'adresse.
+ * « preview » comme sur Vercel ; « verifier » n'a besoin que de l'adresse ; « tester » (scripts/staging-tests.ts), de la
+ * base du staging et du secret dont dérivent la clé des codes et celui du relevé des vues.
  */
-export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier"): string[] {
+export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier" | "tester"): string[] {
   const problems: string[] = [];
   // Jamais de clé Chargily réelle sur le staging, quelle que soit l'action : rien n'est envoyé nulle part.
   if (env.CHARGILY_SECRET_KEY && !env.CHARGILY_SECRET_KEY.startsWith("test_")) {
@@ -142,7 +172,17 @@ export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier"):
   if (env.STAGING_DOMAIN && !HOSTNAME.test(env.STAGING_DOMAIN.toLowerCase())) {
     problems.push("STAGING_DOMAIN invalide : un nom de domaine seul, sans https:// ni /, par exemple loop-staging.vercel.app.");
   }
-  if (mode === "verifier") return problems;
+  if (mode === "verifier") {
+    if (!env.STAGING_DOMAIN && !env.VERCEL_TOKEN) problems.push("Clé manquante dans STAGING_ENV : VERCEL_TOKEN (ou STAGING_DOMAIN), pour trouver l'adresse du staging.");
+    return problems;
+  }
+  if (mode === "tester") {
+    if (!env.DATABASE_URL) problems.push("Clé manquante dans STAGING_ENV : DATABASE_URL (base du staging, où les tests lisent les codes envoyés par email).");
+    if (!env.VERCEL_TOKEN && (!env.CRON_SECRET || !env.STAGING_DOMAIN)) {
+      problems.push("Clé manquante dans STAGING_ENV : VERCEL_TOKEN (ou CRON_SECRET et STAGING_DOMAIN), dont dérivent le secret et l'adresse du staging.");
+    }
+    return problems;
+  }
 
   const missing = REQUIRED_KEYS.filter((key) => !env[key]);
   if (missing.length) problems.push(`Clés manquantes dans STAGING_ENV : ${missing.join(", ")}.`);
@@ -172,12 +212,13 @@ export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier"):
 export function stagingSummary(env: StagingEnv): string[] {
   const has = (...keys: string[]) => keys.every((key) => env[key]);
   return [
-    `Adresse : https://${stagingDomain(env)}`,
+    `Adresse : https://${env.STAGING_DOMAIN ? stagingDomain(env) : defaultStagingDomain("<compte Vercel>")}`,
     `YouTube : ${has("YOUTUBE_API_KEY") ? "vraie clé, vérifications et relevés réels" : "pas de clé, vérifications refusées"}`,
     `Instagram : ${has("INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID") ? "vraies clés" : "pas de clé, vérifications refusées"}`,
     `Facebook : ${has("FACEBOOK_ACCESS_TOKEN") ? "vraie clé (vues relevées à la main)" : "pas de clé, vérifications refusées"}`,
     "TikTok : aucune API branchée",
     `Paiement en ligne : ${has("CHARGILY_SECRET_KEY") ? "Chargily en mode test, aucune carte débitée" : "pas de clé, paiement en ligne refusé"}`,
+    `Emails : ${stagingEmailBox(env) ? `tous vers une seule boîte (${env.EMAIL_REDIRECT_TO ? "EMAIL_REDIRECT_TO" : "ADMIN_EMAIL, expéditeur de test de Resend"}), destinataire rappelé dans l'objet` : "envoyés à leurs destinataires"}`,
     `Alertes par email : ${has("ALERT_EMAIL") ? "oui" : "non (ALERT_EMAIL absente)"}`,
     `Sauvegarde R2 : ${has("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "BACKUP_PASSPHRASE") ? "clés présentes" : "clés absentes"}`,
   ];
@@ -349,7 +390,8 @@ export async function verifyStaging(base: string, needles: Needle[], fetchImpl: 
   checks.push({ ok: health.database === "ok", label: `Base de données : ${String(health.database ?? `réponse ${healthRes.status}`)}` });
   checks.push({ ok: health.email === "ok", label: `Envoi des emails : ${String(health.email ?? "inconnu")}` });
   // Les tâches planifiées de Vercel ne tournent que sur les déploiements de production : sur le staging, le relevé des
-  // vues est lancé par l'équipe (« Relever les vues maintenant », modération). « late » y est attendu, sans panne.
+  // vues est appelé toutes les heures par GitHub Actions (staging-releve.yml, une fois sur main) ou lancé par l'équipe
+  // (« Relever les vues maintenant »). « late » reste possible entre deux, sans panne.
   checks.push({ ok: true, warning: health.views === "late", label: `Relevé des vues : ${String(health.views ?? "inconnu")}` });
 
   // API réservée à l'équipe : sans session, refusée (/api/state, elle, répond à tous avec les données publiques).
@@ -382,17 +424,144 @@ const VERCEL_API = "https://api.vercel.com";
 /** Variables gérées par le workflow sur Vercel : celles du site, l'adresse publique et le secret de la tâche planifiée. */
 const MANAGED_KEYS: readonly string[] = [...APP_KEYS, "APP_URL", "CRON_SECRET"];
 
+type VercelReply = { status: number; data: unknown };
+type VercelApi = {
+  call: (method: string, path: string, query: Record<string, string>, body?: unknown) => Promise<VercelReply>;
+  /** Refus de Vercel : ce qui était demandé, le statut et le message de Vercel (jamais une valeur envoyée). */
+  failure: (what: string, res: VercelReply) => VercelApiError;
+};
+
+/** Appels à l'API de Vercel avec le jeton du staging (jamais affiché). */
+export function vercelApi(env: StagingEnv, fetchImpl: FetchLike = fetch): VercelApi {
+  return {
+    async call(method, path, query, body) {
+      const url = new URL(path, VERCEL_API);
+      for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+      const headers: Record<string, string> = { authorization: `Bearer ${env.VERCEL_TOKEN}` };
+      if (body !== undefined) headers["content-type"] = "application/json";
+      const res = await fetchImpl(url.toString(), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await res.text();
+      let data: unknown = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = null;
+      }
+      return { status: res.status, data };
+    },
+    failure(what, res) {
+      const error = (res.data as { error?: { code?: string; message?: string } } | null)?.error;
+      return new VercelApiError(`${what} : réponse ${res.status} de Vercel${error?.code ? ` (${error.code})` : ""}${error?.message ? ` : ${error.message}` : ""}`);
+    },
+  };
+}
+
+/**
+ * Compte Vercel du staging : `query` le désigne dans chaque appel ; `slug`, son nom court quand il est connu sans autre
+ * appel (sinon null, voir accountSlug).
+ */
+export type VercelScope = { query: Record<string, string>; slug: string | null };
+
+/**
+ * Compte Vercel du staging : l'équipe VERCEL_TEAM, sinon la seule équipe que le jeton ouvre (un compte Hobby a son
+ * équipe personnelle), sinon le compte personnel du jeton. Plusieurs équipes : VERCEL_TEAM est demandée.
+ */
+export async function vercelScope(env: StagingEnv, api: VercelApi): Promise<VercelScope> {
+  if (env.VERCEL_TEAM) {
+    return env.VERCEL_TEAM.startsWith("team_") ? { query: { teamId: env.VERCEL_TEAM }, slug: null } : { query: { slug: env.VERCEL_TEAM }, slug: env.VERCEL_TEAM };
+  }
+  const res = await api.call("GET", "/v2/teams", { limit: "20" });
+  if (res.status !== 200) throw api.failure("Lecture des équipes Vercel du jeton", res);
+  const teams = (res.data as { teams?: { id: string; slug: string }[] } | null)?.teams ?? [];
+  if (teams.length > 1) {
+    throw new VercelApiError(`Le jeton Vercel ouvre ${teams.length} équipes (${teams.map((t) => t.slug).join(", ")}) : ajoutez à STAGING_ENV la ligne VERCEL_TEAM=<nom de l'équipe du staging>.`);
+  }
+  return teams.length === 1 ? { query: { teamId: teams[0].id }, slug: teams[0].slug } : { query: {}, slug: null };
+}
+
+/** Nom court du compte Vercel du staging : celui de l'équipe, ou le nom d'utilisateur du compte personnel. */
+async function accountSlug(scope: VercelScope, api: VercelApi): Promise<string> {
+  if (scope.slug) return scope.slug;
+  if (scope.query.teamId) {
+    const res = await api.call("GET", `/v2/teams/${scope.query.teamId}`, {});
+    if (res.status !== 200) throw api.failure("Lecture de l'équipe Vercel VERCEL_TEAM", res);
+    return String((res.data as { slug?: string } | null)?.slug ?? "");
+  }
+  const res = await api.call("GET", "/v2/user", {});
+  if (res.status !== 200) throw api.failure("Lecture du compte Vercel du jeton", res);
+  return String((res.data as { user?: { username?: string } } | null)?.user?.username ?? "");
+}
+
+/**
+ * Adresse publique du staging : STAGING_DOMAIN si elle est donnée, sinon loop-staging-<nom court du compte>.vercel.app,
+ * la même à chaque passage pour un même compte Vercel. Choisie par lire-env et par le relevé des vues, avant tout appel
+ * au site.
+ */
+export async function resolveStagingDomain(env: StagingEnv, fetchImpl: FetchLike = fetch): Promise<string> {
+  if (env.STAGING_DOMAIN) return stagingDomain(env);
+  if (!env.VERCEL_TOKEN) throw new VercelApiError("Adresse du staging inconnue : STAGING_ENV n'a ni STAGING_DOMAIN ni VERCEL_TOKEN.");
+  const api = vercelApi(env, fetchImpl);
+  const slug = await accountSlug(await vercelScope(env, api), api);
+  const domain = defaultStagingDomain(slug);
+  if (!slug || !HOSTNAME.test(domain)) {
+    throw new VercelApiError("Aucune adresse par défaut possible pour ce compte Vercel : ajoutez à STAGING_ENV la ligne STAGING_DOMAIN=<nom>.vercel.app.");
+  }
+  return domain;
+}
+
+/** Contrôle de l'adresse avant l'envoi d'un secret. `missing` : rien de ce compte Vercel à cette adresse (pas encore déployé). */
+export type AddressCheck = { ok: boolean; missing?: boolean; label: string };
+
+/**
+ * L'adresse mène-t-elle au projet loop-staging de ce compte Vercel ? Vérifié avant d'envoyer un secret au site (relevé
+ * des vues, tests automatiques) : une adresse en .vercel.app prise par un autre compte ne reçoit jamais rien.
+ */
+export async function stagingAddressOwned(env: StagingEnv, domain: string, fetchImpl: FetchLike = fetch): Promise<AddressCheck> {
+  const api = vercelApi(env, fetchImpl);
+  const { query } = await vercelScope(env, api);
+  const project = await api.call("GET", `/v9/projects/${STAGING_PROJECT}`, query);
+  if (project.status === 404) return { ok: false, missing: true, label: `Aucun projet ${STAGING_PROJECT} sur ce compte Vercel : lancez d'abord l'action deployer.` };
+  if (project.status !== 200) throw api.failure(`Lecture du projet ${STAGING_PROJECT}`, project);
+  const projectId = (project.data as { id?: string } | null)?.id;
+  // Lue avec l'équipe du staging : une adresse d'un autre compte n'y est pas (404).
+  const alias = await api.call("GET", `/v4/aliases/${encodeURIComponent(domain)}`, query);
+  if (alias.status === 404) return { ok: false, missing: true, label: `${domain} n'est pas une adresse de ce compte Vercel : lancez d'abord l'action deployer.` };
+  if (alias.status !== 200) throw api.failure(`Lecture de l'adresse ${domain}`, alias);
+  const target = alias.data as { projectId?: string | null; deploymentId?: string | null; deployment?: { id?: string } | null } | null;
+  let targetProject = target?.projectId ?? null;
+  const deploymentId = target?.deploymentId ?? target?.deployment?.id ?? null;
+  // Projet non indiqué sur l'adresse : celui du déploiement vers lequel elle mène.
+  if (!targetProject && deploymentId) {
+    const deployment = await api.call("GET", `/v13/deployments/${encodeURIComponent(deploymentId)}`, query);
+    if (deployment.status !== 200) throw api.failure(`Lecture du déploiement de l'adresse ${domain}`, deployment);
+    targetProject = (deployment.data as { projectId?: string } | null)?.projectId ?? null;
+  }
+  if (!projectId || targetProject !== projectId) {
+    return { ok: false, label: `${domain} mène à un autre projet Vercel que ${STAGING_PROJECT} : rien n'est envoyé.` };
+  }
+  return { ok: true, label: `${domain} mène au projet ${STAGING_PROJECT} de ce compte Vercel` };
+}
+
 export type VercelProject = {
   /** Équipe propriétaire du projet (VERCEL_ORG_ID de la ligne de commande). */
   orgId: string;
   projectId: string;
   /** Projet créé par cet appel. */
   created: boolean;
-  /** Aucun déploiement encore : le tout premier d'un projet est toujours un déploiement de production chez Vercel. */
-  firstDeployment: boolean;
+  /**
+   * Page de garde à mettre en ligne (déploiement de production, voir le workflow) : aucun déploiement de production
+   * encore (le tout premier d'un projet en est toujours un chez Vercel), ou une page de garde qui renvoie vers une autre
+   * adresse que celle du staging (meta loopStagingDomain posée à sa mise en ligne).
+   */
+  placeholderNeeded: boolean;
   /** Noms des variables envoyées, et de celles retirées parce qu'elles ne sont plus dans STAGING_ENV. */
   envSet: string[];
   envRemoved: string[];
+  /**
+   * Région des fonctions : STAGING_REGION, ou null si Vercel a refusé de la choisir (offre gratuite) : les fonctions
+   * restent alors dans la région par défaut du compte, plus loin de la base (réponses plus lentes, sans autre effet).
+   */
+  region: string | null;
 };
 
 /**
@@ -401,37 +570,10 @@ export type VercelProject = {
  * STAGING_ENV est retirée de Vercel : STAGING_ENV reste la seule source des clés.
  */
 export async function prepareVercelProject(env: StagingEnv, fetchImpl: FetchLike = fetch): Promise<VercelProject> {
-  const call = async (method: string, path: string, query: Record<string, string>, body?: unknown) => {
-    const url = new URL(path, VERCEL_API);
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    const headers: Record<string, string> = { authorization: `Bearer ${env.VERCEL_TOKEN}` };
-    if (body !== undefined) headers["content-type"] = "application/json";
-    const res = await fetchImpl(url.toString(), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    const text = await res.text();
-    let data: unknown = null;
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch {
-      data = null;
-    }
-    return { status: res.status, data };
-  };
-  const failure = (what: string, res: { status: number; data: unknown }) => {
-    const error = (res.data as { error?: { code?: string; message?: string } } | null)?.error;
-    return new VercelApiError(`${what} : réponse ${res.status} de Vercel${error?.code ? ` (${error.code})` : ""}${error?.message ? ` : ${error.message}` : ""}`);
-  };
-
-  let team: Record<string, string> = {};
-  if (env.VERCEL_TEAM) team = env.VERCEL_TEAM.startsWith("team_") ? { teamId: env.VERCEL_TEAM } : { slug: env.VERCEL_TEAM };
-  else {
-    const res = await call("GET", "/v2/teams", { limit: "20" });
-    if (res.status !== 200) throw failure("Lecture des équipes Vercel du jeton", res);
-    const teams = (res.data as { teams?: { id: string; slug: string }[] } | null)?.teams ?? [];
-    if (teams.length > 1) {
-      throw new VercelApiError(`Le jeton Vercel ouvre ${teams.length} équipes (${teams.map((t) => t.slug).join(", ")}) : ajoutez à STAGING_ENV la ligne VERCEL_TEAM=<nom de l'équipe du staging>.`);
-    }
-    if (teams.length === 1) team = { teamId: teams[0].id };
-  }
+  const domain = stagingDomain(env);
+  const api = vercelApi(env, fetchImpl);
+  const { call, failure } = api;
+  const team = (await vercelScope(env, api)).query;
 
   let created = false;
   let res = await call("GET", `/v9/projects/${STAGING_PROJECT}`, team);
@@ -444,11 +586,16 @@ export async function prepareVercelProject(env: StagingEnv, fetchImpl: FetchLike
 
   // Construction comme dans la CI : Node.js 22, installation exacte du package-lock, puis « npm run build » (qui écrit
   // l'application /espace avec web/build.mjs avant « next build »).
-  const settings = await call("PATCH", `/v9/projects/${project.id}`, team, {
-    ssoProtection: null, serverlessFunctionRegion: STAGING_REGION,
-    framework: "nextjs", nodeVersion: "22.x", installCommand: "npm ci", buildCommand: "npm run build",
-  });
-  if (settings.status !== 200) throw failure("Réglages du projet (accès public, région, construction)", settings);
+  const build = { framework: "nextjs", nodeVersion: "22.x", installCommand: "npm ci", buildCommand: "npm run build" };
+  let region: string | null = STAGING_REGION;
+  const settings = await call("PATCH", `/v9/projects/${project.id}`, team, { ssoProtection: null, serverlessFunctionRegion: STAGING_REGION, ...build });
+  if (settings.status !== 200) {
+    // L'offre gratuite de Vercel (Hobby) n'a qu'une région de fonctions, dont le choix n'est pas garanti : second essai
+    // sans la région. Si celui-ci échoue aussi, le refus vient d'ailleurs : la première réponse est rapportée.
+    const retry = await call("PATCH", `/v9/projects/${project.id}`, team, { ssoProtection: null, ...build });
+    if (retry.status !== 200) throw failure("Réglages du projet (accès public, région, construction)", settings);
+    region = null;
+  }
 
   const desired = appEnvFor(env);
   const list = await call("GET", `/v10/projects/${project.id}/env`, team);
@@ -466,11 +613,83 @@ export async function prepareVercelProject(env: StagingEnv, fetchImpl: FetchLike
   const upsert = await call("POST", `/v10/projects/${project.id}/env`, { ...team, upsert: "true" }, body);
   if (upsert.status !== 200 && upsert.status !== 201) throw failure("Envoi des variables du site", upsert);
 
-  const deployments = await call("GET", "/v7/deployments", { ...team, projectId: project.id, limit: "1" });
-  if (deployments.status !== 200) throw failure("Lecture des déploiements du projet", deployments);
-  const firstDeployment = ((deployments.data as { deployments?: unknown[] } | null)?.deployments ?? []).length === 0;
+  const productions = await call("GET", "/v7/deployments", { ...team, projectId: project.id, target: "production", limit: "1" });
+  if (productions.status !== 200) throw failure("Lecture des déploiements du projet", productions);
+  type Listed = { meta?: Record<string, string>; state?: string; readyState?: string };
+  const latest = ((productions.data as { deployments?: Listed[] } | null)?.deployments ?? [])[0];
+  // Une page de garde en ligne (pas en échec) qui renvoie déjà vers cette adresse n'est pas remise en ligne.
+  const online = (latest?.state ?? latest?.readyState ?? "READY") === "READY";
+  const placeholderNeeded = !latest || !online || latest.meta?.loopStagingDomain !== domain;
 
-  return { orgId: project.accountId, projectId: project.id, created, firstDeployment, envSet: Object.keys(desired), envRemoved };
+  return { orgId: project.accountId, projectId: project.id, created, placeholderNeeded, envSet: Object.keys(desired), envRemoved, region };
+}
+
+/** En-tête du staging sur toutes ses réponses : copie de test, jamais indexée par les moteurs de recherche. */
+export const STAGING_NOINDEX = { source: "/(.*)", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] } as const;
+
+/**
+ * vercel.json du staging : celui du dépôt sans tâche planifiée (« crons »), avec l'en-tête STAGING_NOINDEX ajouté à ses
+ * en-têtes. L'offre gratuite de Vercel (Hobby) refuse un déploiement dont une tâche tourne plus d'une fois par jour, et
+ * Vercel ne lance ces tâches que sur les déploiements de production : sur le staging, le relevé des vues est appelé par
+ * GitHub Actions (runStagingViews). Seule la copie du dépôt dans GitHub Actions est réécrite, juste avant
+ * « vercel build » : le vercel.json de la production ne change pas.
+ */
+export function stagingVercelConfig(text: string): { config: string; removed: number } {
+  const data = JSON.parse(text) as Record<string, unknown>;
+  const removed = Array.isArray(data.crons) ? data.crons.length : 0;
+  delete data.crons;
+  data.headers = [...(Array.isArray(data.headers) ? data.headers : []), STAGING_NOINDEX];
+  return { config: `${JSON.stringify(data, null, 2)}\n`, removed };
+}
+
+/** Délai d'un appel du relevé des vues : la route peut travailler 5 minutes (maxDuration de app/api/cron/views). */
+export const VIEWS_CALL_TIMEOUT_MS = 330_000;
+
+/**
+ * Réponse d'un appel du relevé des vues du staging (jamais le secret envoyé). `warning` : staging introuvable à son
+ * adresse (pas encore déployé) ; signalé sans échec, pour ne pas faire échouer le workflow toutes les heures.
+ */
+export type ViewsCall = { ok: boolean; warning?: boolean; status: number | null; label: string };
+
+/**
+ * Relevé des vues du staging, appelé par GitHub Actions au lieu de Vercel Cron : même adresse, même secret
+ * (Authorization: Bearer CRON_SECRET) que la tâche planifiée de la production. La route ne relève que si c'est dû
+ * (toutes les 6 heures) ; un appel plus fréquent répond « skipped », sans rien faire. Elle clôture aussi les semaines
+ * terminées du classement.
+ */
+export async function runStagingViews(env: StagingEnv, fetchImpl: FetchLike = fetch, timeoutMs = VIEWS_CALL_TIMEOUT_MS): Promise<ViewsCall> {
+  const secret = stagingCronSecret(env);
+  if (!secret) return { ok: false, status: null, label: "Secret de la tâche planifiée introuvable : VERCEL_TOKEN ou CRON_SECRET manquant dans STAGING_ENV." };
+  if (!env.STAGING_DOMAIN) return { ok: false, status: null, label: "Adresse du staging inconnue : rien n'est appelé (resolveStagingDomain)." };
+  const url = `https://${stagingDomain(env)}/api/cron/views`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { redirect: "manual", headers: { authorization: `Bearer ${secret}`, "user-agent": "loop-staging-releve" }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    const cause = (err as Error & { cause?: { code?: string } }).cause?.code;
+    return { ok: false, status: null, label: `Relevé des vues : aucune réponse de ${url} (${cause ?? (err as Error).name})` };
+  }
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // Réponse illisible : le statut suffit.
+  }
+  if (res.status === 404) {
+    return { ok: true, warning: true, status: 404, label: `Relevé des vues : aucun staging à ${url} (pas encore déployé ?), rien n'est relevé` };
+  }
+  if (res.status !== 200) {
+    // 401 de la route (« Accès refusé ») : le secret a changé dans STAGING_ENV depuis le dernier déploiement.
+    const why = res.status === 401 && data.error === "Accès refusé"
+      ? " : secret refusé, redéployez le staging (action deployer) pour remettre le secret à jour"
+      : typeof data.error === "string" ? ` : ${data.error.slice(0, 200)}` : "";
+    return { ok: false, status: res.status, label: `Relevé des vues : réponse ${res.status}${why}` };
+  }
+  // Champs de runViewsJob (lib/server/services/tracking.ts) ; seuls les nombres et les mots courts sont repris.
+  const facts = Object.entries(data)
+    .filter(([key, value]) => key !== "ok" && (typeof value === "number" || typeof value === "boolean" || (typeof value === "string" && value.length <= 40)))
+    .map(([key, value]) => `${key} ${String(value)}`);
+  return { ok: true, status: 200, label: `Relevé des vues : 200${facts.length ? ` (${facts.join(", ")})` : ""}` };
 }
 
 /**

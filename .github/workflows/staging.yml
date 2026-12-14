@@ -1,9 +1,12 @@
 # Staging : copie de test publique du site, séparée de la production (README, section « Staging »). Lancé à la main
-# (Actions → Staging → Run workflow), jamais par un envoi sur main.
+# (Actions → Staging → Run workflow), jamais par un envoi sur main. Tient dans les offres gratuites (Vercel Hobby).
 # - deployer : lit les clés du secret STAGING_ENV, met à jour la base du staging (migrations, compte de l'équipe),
-#   prépare le projet Vercel « loop-staging », construit le site, vérifie qu'aucune valeur secrète n'est dans les
-#   fichiers construits, le met en ligne en test (« preview », jamais en production) sur son adresse fixe, puis la contrôle ;
-# - verifier : contrôle seulement l'adresse publique (pages, en-têtes de sécurité, état du service, secrets).
+#   prépare le projet Vercel « loop-staging », construit le site sans tâche planifiée (offre gratuite ; le relevé des
+#   vues est appelé par staging-releve.yml), vérifie qu'aucune valeur secrète n'est dans les fichiers construits, le met
+#   en ligne en test (« preview », jamais en production) sur son adresse fixe, puis la contrôle ;
+# - verifier : contrôle seulement l'adresse publique (pages, en-têtes de sécurité, état du service, secrets) ;
+# - tester : contrôle l'adresse, puis lance les parcours automatiques (scripts/staging-tests.ts : inscriptions avec les
+#   codes reçus par email, rôles, campagne, clips, vues, argent, Chargily en mode test, sécurité).
 # Aucune clé Chargily réelle n'est acceptée : le staging ne voit jamais d'argent réel. Aucune valeur de clé n'apparaît
 # dans les journaux : chacune est masquée dès sa lecture.
 name: Staging
@@ -12,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deployer : construit, met en ligne et contrôle le staging ; verifier : contrôle seulement son adresse"
+        description: "deployer : construit, met en ligne et contrôle le staging ; verifier : contrôle seulement son adresse ; tester : contrôle puis parcours automatiques"
         type: choice
-        options: [deployer, verifier]
+        options: [deployer, verifier, tester]
         default: deployer
 
 permissions:
@@ -60,14 +63,22 @@ jobs:
         run: npx tsx scripts/staging.mts projet-vercel
 
       # Le tout premier déploiement d'un projet est toujours en production chez Vercel : c'est une page statique qui
-      # renvoie vers le staging, sans fonction ni variable. Le site n'est ensuite déployé qu'en test.
-      - name: Première mise en ligne du projet (page de garde)
-        if: inputs.action == 'deployer' && env.STAGING_PREMIER == '1'
+      # renvoie vers le staging, sans fonction ni variable. Le site n'est ensuite déployé qu'en test. La page est remise
+      # en ligne seulement si l'adresse du staging a changé (meta loopStagingDomain).
+      - name: Page de garde du projet (premier passage ou adresse changée)
+        if: inputs.action == 'deployer' && env.STAGING_PAGE_DE_GARDE == '1'
         run: |
           dir="$RUNNER_TEMP/page-de-garde"
           npx tsx scripts/staging.mts page-de-garde "$dir"
           cd "$dir"
-          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --yes
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --yes --meta "loopStagingDomain=$STAGING_DOMAIN"
+
+      # Offre gratuite de Vercel : une tâche planifiée plus fréquente qu'une fois par jour fait échouer le déploiement.
+      # Seule la copie de vercel.json de ce runner est réécrite ; le relevé des vues du staging passe par staging-releve.yml.
+      # Elle reçoit aussi l'en-tête X-Robots-Tag: noindex : la copie de test n'est pas indexée par les moteurs de recherche.
+      - name: Staging sans tâche planifiée (offre gratuite), non indexé
+        if: inputs.action == 'deployer'
+        run: npx tsx scripts/staging.mts config-vercel vercel.json
 
       - name: Construction du site avec les variables du staging
         if: inputs.action == 'deployer'
@@ -94,3 +105,8 @@ jobs:
 
       - name: Contrôle de l'adresse publique
         run: npx tsx scripts/staging.mts verifier
+
+      # Comptes, campagne et opérations de test laissés dans la base du staging ; aucun argent réel.
+      - name: Tests automatiques du staging
+        if: inputs.action == 'tester'
+        run: npx tsx scripts/staging.mts tester

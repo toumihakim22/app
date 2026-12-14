@@ -3,7 +3,9 @@
 // développement et dans les tests, sans clé, l'email est affiché dans la console du serveur au lieu d'être envoyé.
 // Un envoi qui échoue n'est jamais présenté comme réussi : EmailError (503, message traduit par l'interface), détail
 // dans les journaux du serveur (jamais le contenu de l'email, qui peut contenir un code).
+// Sur le staging seulement, EMAIL_REDIRECT_TO envoie tous les emails à une seule boîte (emailRedirect, lib/server/config.ts).
 import { BRAND_NAME, BRAND_SLUG } from "../brand";
+import { emailRedirect } from "./config";
 import { ApiError } from "./http";
 
 export const EMAIL_FAILED = "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.";
@@ -28,8 +30,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * propre à cet envoi, gardée 24 heures par Resend ; un second essai avec la même clé ne renvoie pas l'email s'il était
  * déjà parti (réponse perdue, délai dépassé).
  * Deux essais au plus, avec une clé d'idempotence et pour une erreur passagère seulement ; sinon EmailError.
+ * Staging : avec EMAIL_REDIRECT_TO, l'email part à cette seule boîte, et ses vrais destinataires sont rappelés dans l'objet.
  */
 export async function sendEmail(to: string | string[], subject: string, text: string, { idempotencyKey }: { idempotencyKey?: string } = {}) {
+  const redirect = emailRedirect();
+  if (redirect) {
+    subject = `[Staging, pour ${[to].flat().join(", ")}] ${subject}`;
+    to = redirect;
+  }
   const key = process.env.RESEND_API_KEY;
   if (!key) {
     if (process.env.NODE_ENV === "production") {
