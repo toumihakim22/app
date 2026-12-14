@@ -6,7 +6,7 @@ import {
   amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
   loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
-  financeSchema, ledgerEntrySchema, clipListSchema, userListSchema, txListSchema, auditListSchema,
+  financeSchema, ledgerEntrySchema, clipListSchema, agencyClipListSchema, userListSchema, txListSchema, auditListSchema,
 } from "../../lib/server/validation";
 import { AUDIT_PAGE_SIZE } from "../../lib/server/audit";
 import { csvFilename } from "../../lib/server/documents";
@@ -22,7 +22,7 @@ import { createLesson, deleteLesson, moveLesson, updateLesson } from "./academy"
 import { resumeOnlineTopUp, simulatePayment, startOnlineTopUp } from "./payments";
 import { DEMO_ACCOUNTS } from "./seed";
 import { publicState, stateFor } from "./state";
-import { adminClipPage } from "./clip-pages";
+import { adminClipPage, agencyClipPage } from "./clip-pages";
 import { adminUserPage } from "./user-pages";
 import { adminTransactionPage } from "./transaction-pages";
 import { runDueJobs, trackViews } from "./tracking";
@@ -357,6 +357,14 @@ const routes: Record<string, Record<string, Handler>> = {
       svc.requireUser(req.db, "admin");
       const q = req.query;
       return { data: adminClipPage(req.db, clipListSchema.parse({ status: q.get("status"), sort: q.get("sort"), user: q.get("user"), campaign: q.get("campaign"), ids: q.get("ids"), page: q.get("page") })) };
+    },
+  },
+  // Clips reçus par une agence page par page (Clips reçus, accueil, fiche d'une campagne) : mêmes filtres.
+  "/api/agency/clips": {
+    GET: (req) => {
+      const user = svc.requireUser(req.db, "agence");
+      const q = req.query;
+      return { data: agencyClipPage(req.db, user.id, agencyClipListSchema.parse({ status: q.get("status"), campaign: q.get("campaign"), ids: q.get("ids"), page: q.get("page") })) };
     },
   },
   // Comptes de l'équipe page par page (liste des utilisateurs, fiche d'un compte) : mêmes filtres.

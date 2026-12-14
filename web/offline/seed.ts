@@ -7,7 +7,7 @@ import { DEMO_APPEAL_MESSAGE, DEMO_PROOF_DATA_URL } from "../../lib/server/demo-
 import { DEMO_CONTENDERS, demoLastWeek } from "../../lib/server/demo-leaderboard";
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../../lib/server/demo-referrals";
 import { demoThreads } from "../../lib/server/demo-messages";
-import { numberDocuments } from "../../lib/server/documents";
+import { documentCustomer, numberDocuments } from "../../lib/server/documents";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
 import { DEFAULT_SETTINGS } from "../../lib/server/settings";
@@ -216,13 +216,13 @@ export async function seed(): Promise<Store> {
   notes.push([karim, kp.paidDaysAgo, "✅", `Votre retrait de ${fmt(kp.amount)} a été validé.`, link.clipperTx(karimPayoutId)], [yacine, kp.paidDaysAgo, "🎁", referralNotice(karim.name, bonus), link.clipperTx(bonusId)]);
   acts.push([kp.requestedDaysAgo, "💸", `${karim.name} a demandé un retrait de ${fmt(kp.amount)}.`], [kp.paidDaysAgo, "✅", `Retrait de ${fmt(kp.amount)} validé par Équipe ${BRAND_NAME}.`], [kp.paidDaysAgo, "🎁", referralPaidText(yacine.name, karim.name, bonus)]);
   const docs = [
-    { kind: "facture" as const, transactionId: onlineId, userId: tassili.id, amount: 300000, createdAt: daysAgo(11) },
-    { kind: "facture" as const, transactionId: transferId, userId: djurdjura.id, amount: 500000, createdAt: daysAgo(8) },
-    { kind: "recu" as const, transactionId: payoutId, userId: yacine.id, amount: 4000, createdAt: daysAgo(4) },
-    { kind: "recu" as const, transactionId: karimPayoutId, userId: karim.id, amount: kp.amount, createdAt: daysAgo(kp.paidDaysAgo) },
+    { kind: "facture" as const, transactionId: onlineId, owner: tassili, amount: 300000, createdAt: daysAgo(11) },
+    { kind: "facture" as const, transactionId: transferId, owner: djurdjura, amount: 500000, createdAt: daysAgo(8) },
+    { kind: "recu" as const, transactionId: payoutId, owner: yacine, amount: 4000, createdAt: daysAgo(4) },
+    { kind: "recu" as const, transactionId: karimPayoutId, owner: karim, amount: kp.amount, createdAt: daysAgo(kp.paidDaysAgo) },
   ];
   const numbers = numberDocuments(docs.map((d) => ({ kind: d.kind, at: d.createdAt })));
-  for (const [k, d] of docs.entries()) db.documents.push({ id: newId(), number: numbers[k], ...d });
+  for (const [k, { owner, ...d }] of docs.entries()) db.documents.push({ id: newId(), number: numbers[k], userId: owner.id, customer: documentCustomer(owner), ...d });
   notes.push([djurdjura, 8, "✅", `Votre recharge de ${fmt(500000)} a été validée.`, link.agencyBudget(transferId)], [yacine, 4, "✅", `Votre retrait de ${fmt(4000)} a été validé.`, link.clipperTx(payoutId)]);
   acts.push([8, "✅", `Recharge de ${fmt(500000)} validée par Équipe ${BRAND_NAME}.`], [4.2, "💸", `${yacine.name} a demandé un retrait de ${fmt(4000)}.`], [4, "✅", `Retrait de ${fmt(4000)} validé par Équipe ${BRAND_NAME}.`]);
   acts.push([1, "💸", `${amira.name} a demandé un retrait de ${fmt(2000)}.`]);

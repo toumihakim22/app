@@ -11,11 +11,19 @@ const admBalance = (u) => (u.role === "agence" ? u.credit || 0 : balance(u));
 const admBalanceLabel = (u) => (u.role === "agence" ? t("crédit") : t("gains"));
 // Étiquette « Badge demandé » (même gabarit que roleBadge) : l'agence attend une décision sur le badge bleu.
 const admBadgeAsked = () => `<span class="inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] bg-info-bg px-1.5 text-micro font-semibold text-info-fg ring-1 ring-inset ring-info-border">${icon("shield", "size-3")}${t("Badge demandé")}</span>`;
+// Étiquette « Suppression demandée » (même gabarit) : le titulaire attend la suppression de son compte.
+const admDeletionAsked = () => `<span class="inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] bg-warning-bg px-1.5 text-micro font-semibold text-warning-fg ring-1 ring-inset ring-warning-border">${icon("trash", "size-3")}${t("Suppression demandée")}</span>`;
+const admDeletionPending = (u) => !!u.deletionRequestedAt && !u.anonymizedAt;
+// Statut d'un compte : « Supprimé » pour un compte anonymisé (suspendu pour toujours), sinon son statut.
+const admStatusTag = (u) => (u.anonymizedAt ? badge(t("Supprimé"), "idle", { ic: "trash" }) : statusBadge(u.status));
+// Email d'un compte ; celui d'un compte supprimé (adresse remplacée, inutilisable) n'est pas montré.
+const admEmail = (u) => (u.anonymizedAt ? `<span class="text-fg-subtle">${t("Email effacé")}</span>` : `<span dir="ltr">${esc(u.email)}</span>`);
 
-// Colonne d'actions : « Profil » partout ; un compte admin ne se suspend pas, un espace vide garde l'alignement du tableau.
+// Colonne d'actions : « Profil » partout ; un compte admin ne se suspend pas, un compte supprimé ne se réactive pas : un
+// espace vide garde l'alignement du tableau.
 function admUserActions(u, size, table = false) {
   const profile = `<a href="${admUserHref(u)}" class="${btn("ghost", size)}">${t("Profil")}</a>`;
-  if (u.role === "admin") return table ? `${profile}<span class="w-[6.5rem] shrink-0" aria-hidden="true"></span>` : profile;
+  if (u.role === "admin" || u.anonymizedAt) return table ? `${profile}<span class="w-[6.5rem] shrink-0" aria-hidden="true"></span>` : profile;
   return `${profile}
     <button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("secondary", size, "sm:min-w-[6.5rem]")}">${u.status === "Actif" ? t("Suspendre") : t("Réactiver")}</button>`;
 }
@@ -46,6 +54,31 @@ function admBadgeRequests(list) {
     </section>`;
 }
 
+// Suppressions demandées par leurs titulaires (haut de la page Utilisateurs) : date de la demande, ce qui l'empêche encore
+// (deletionBlockers), puis la suppression (modale adm-delete) quand plus rien n'est dû ni en cours.
+function admDeletionRequests(list) {
+  if (!list.length) return "";
+  const items = list.map((u) => {
+    const blockers = u.deletionBlockers || [];
+    return `<li data-row="${u.id}" class="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-x-6 sm:px-5">
+      <div class="flex min-w-0 items-start gap-3">${avatar(u, "md")}
+        <div class="min-w-0 flex-1">
+          <p class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium text-fg">${admUserLink(u)}${roleTag(u)}</p>
+          <p class="mt-0.5 truncate text-xs text-fg-subtle"><span dir="ltr">${esc(u.email)}</span> · ${t("demandée le {date}", { date: date(u.deletionRequestedAt) })}</p>
+          <div class="mt-2">${blockers.length ? deletionBlockerList(blockers, "text-small")
+            : `<p class="flex items-center gap-1.5 text-small font-medium text-success-fg">${icon("checkCircle", "size-4 shrink-0")}${t("Plus rien n'est dû ni en cours")}</p>`}</div>
+        </div></div>
+      <div class="grid sm:flex sm:justify-end">${blockers.length
+        ? `<a href="${admUserHref(u)}" class="${btn("secondary", "md")}">${t("Voir le compte")}</a>`
+        : `<button type="button" data-action="adm-user-delete" data-id="${u.id}" class="${btn("danger", "md")}">${icon("trash")}${t("Supprimer le compte")}</button>`}</div></li>`;
+  }).join("");
+  return `<section class="mt-6" aria-labelledby="adm-deletions-title">
+      <div class="flex items-center gap-2"><h2 id="adm-deletions-title" class="text-heading text-fg">${t("Suppressions demandées")}</h2>${countBadge(list.length, "queue")}</div>
+      <p class="mt-1 max-w-2xl text-small text-fg-muted">${t("Ces titulaires demandent la suppression de leur compte. Supprimez-le quand plus rien ne leur est dû ni n'est en cours : leurs données personnelles sont effacées, leurs opérations gardées.")}</p>
+      <ul class="mt-3 divide-y divide-line overflow-hidden ${CARD}">${items}</ul>
+    </section>`;
+}
+
 // Liste des comptes, page par page (GET /api/admin/users ; « Pages de l'équipe », 01-commun.js) : rôle, statut et recherche
 // (nom, email, pays) appliqués par le serveur ; nombre de comptes de chaque rôle envoyé avec l'état (admUserCounts). La
 // recherche trouve aussi le pays dans la langue affichée (« Algeria », « الجزائر ») : les pays dont le nom traduit la
@@ -56,8 +89,8 @@ function aUtilisateurs() {
   const counts = { "Tous les rôles": uc.total, Clippers: uc.clippers, Agences: uc.agencies, Admins: uc.admins };
   const roles = Object.keys(ADM_ROLES).map((r) => [r, t(r === "Tous les rôles" ? "Tous" : r), counts[r] || 0]);
   const statuses = [["Tous", t("Tous les statuts")], ["Actif", t("Actifs")], ["Suspendu", t("Suspendus")]];
-  const requests = admPendingBadges();
-  const nameLine = (u, cls) => `<div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}</div>`;
+  const requests = admPendingBadges(), deletions = admPendingDeletions();
+  const nameLine = (u, cls) => `<div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">${admUserLink(u, cls)}${roleTag(u)}${u.verification === "pending" ? admBadgeAsked() : ""}${admDeletionPending(u) ? admDeletionAsked() : ""}</div>`;
 
   const key = `adm-users:${f.userRole}:${f.userStatus}:${ql}`;
   const countries = ql ? COUNTRIES.filter((c) => t(c) !== c && t(c).toLowerCase().includes(ql)) : [];
@@ -67,15 +100,15 @@ function aUtilisateurs() {
     const money_ = u.role === "admin" ? admDash : `${money(admBalance(u))}<span class="${TBL.tdSub} font-normal">${admBalanceLabel(u)}</span>`;
     return {
       tr: `<tr data-row="${u.id}" class="${TBL.tr}">
-        <td class="${ADM_TD_MAIN}"><div class="flex min-w-0 items-center gap-3">${avatar(u, "sm")}<div class="min-w-0">${nameLine(u, "font-medium text-fg")}<span class="${TBL.tdSub} truncate"><span dir="ltr">${esc(u.email)}</span></span></div></div></td>
+        <td class="${ADM_TD_MAIN}"><div class="flex min-w-0 items-center gap-3">${avatar(u, "sm")}<div class="min-w-0">${nameLine(u, "font-medium text-fg")}<span class="${TBL.tdSub} truncate">${admEmail(u)}</span></div></div></td>
         <td class="${TBL.td} hidden xl:table-cell"><span class="whitespace-nowrap text-fg-muted">${esc(t(u.country || ""))}</span></td>
         <td class="${TBL.td} hidden xl:table-cell"><span class="whitespace-nowrap tabular-nums text-fg-muted">${date(u.joined)}</span></td>
         <td class="${TBL.td} ${TBL.tdNum}">${money_}</td>
-        <td class="${TBL.td}">${statusBadge(u.status)}</td>
+        <td class="${TBL.td}">${admStatusTag(u)}</td>
         <td class="${TBL.td} ${TBL.tdActions}"><div class="flex items-center justify-end gap-2">${admUserActions(u, "sm", true)}</div></td>
       </tr>`,
       li: `<li data-row="${u.id}" class="${TBL.item}">
-        <div class="flex items-start gap-3">${avatar(u, "md")}<div class="min-w-0 flex-1">${nameLine(u, "text-sm font-medium text-fg")}<p class="truncate text-xs text-fg-subtle"><span dir="ltr">${esc(u.email)}</span></p></div>${statusBadge(u.status)}</div>
+        <div class="flex items-start gap-3">${avatar(u, "md")}<div class="min-w-0 flex-1">${nameLine(u, "text-sm font-medium text-fg")}<p class="truncate text-xs text-fg-subtle">${admEmail(u)}</p></div>${admStatusTag(u)}</div>
         <div class="flex items-center justify-between gap-3 text-small"><span class="min-w-0 truncate text-fg-subtle">${esc(t(u.country || ""))} · ${t("inscrit le {date}", { date: date(u.joined) })}</span>${u.role === "admin" ? "" : `<span class="shrink-0 font-medium">${money(admBalance(u))}<span class="font-normal text-fg-subtle"> ${admBalanceLabel(u)}</span></span>`}</div>
         <div class="grid grid-cols-2 gap-2">${admUserActions(u, "md")}</div>
       </li>`,
@@ -88,7 +121,8 @@ function aUtilisateurs() {
 
   return `${pageHeader(t("Utilisateurs"), t("Clippers, agences et administrateurs. Les nouvelles inscriptions apparaissent ici automatiquement."))}
     ${admBadgeRequests(requests)}
-    ${requests.length ? `<h2 class="mt-8 text-heading text-fg">${t("Tous les comptes")}</h2>` : ""}
+    ${admDeletionRequests(deletions)}
+    ${requests.length || deletions.length ? `<h2 class="mt-8 text-heading text-fg">${t("Tous les comptes")}</h2>` : ""}
     ${admToolbar(`<div class="flex min-w-0 gap-2 xl:contents">${searchInput("adm-user-q", f.userQ, t("Nom, email, pays"), t("Rechercher un utilisateur"), "min-w-0 flex-1 xl:max-w-xs")}${select("adm-user-status", f.userStatus, [["Tous", t("Tous statuts")], ...statuses.slice(1)], { label: t("Statut"), cls: "w-36 shrink-0 sm:hidden" })}</div>`,
       `<div class="flex min-w-0 items-center gap-2">${segmented("adm-user-role", f.userRole, roles, t("Rôle"), { scroll: true })}<span class="hidden sm:contents">${segmented("adm-user-status", f.userStatus, statuses, t("Statut"))}</span></div>`)}
     ${!d ? `<div class="mt-4">${admPageWaiting(e)}</div>` : `${admCountLine(d.total, uc.total, "compte", "comptes", busy ? `<span class="inline-flex items-center gap-1">${icon("refresh", "size-3.5 animate-spin")}${t("Mise à jour…")}</span>` : "")}
@@ -131,6 +165,39 @@ function admVerifCard(u) {
       <div class="mt-4 flex sm:justify-end">${act_("adm-verify-approve", "secondary", t("Accorder le badge"), "shield")}</div>`,
   }[v]();
   return card(`${cardHeader(t("Badge de vérification"), t("Le badge bleu certifie l'identité de l'agence."), ADM_VERIF_TAG[v]())}${body}`);
+}
+
+// Ce qui empêche encore la suppression de ce compte (GET /api/admin/users/<id>/delete), demandé au serveur pendant le
+// rendu de sa fiche ou de la modale de suppression (admPage) et redemandé avec l'état après chaque action ; en attendant,
+// celui que l'état envoie pour une suppression demandée. null : pas encore connu (le serveur revérifie de toute façon).
+function admDeletionBlockersOf(u) {
+  if (!deletionOn() || u.role === "admin" || u.anonymizedAt) return [];
+  const e = admPage(`${ADM_USERS_API}/${encodeURIComponent(u.id)}/delete`);
+  return e.data ? e.data.blockers : u.deletionBlockers || null;
+}
+
+// Suppression du compte (fiche d'un clipper ou d'une agence) : faite (date) ; demandée par le titulaire (date, ce qui
+// l'empêche encore, quoi faire) ; sinon possible sur une demande reçue hors de l'application (email, courrier), avec un
+// motif.
+function admDeletionCard(u) {
+  if (!deletionOn() || u.role === "admin") return "";
+  if (u.anonymizedAt) {
+    return card(`${cardHeader(t("Compte supprimé"), t("Supprimé le {date}.", { date: date(u.anonymizedAt) }), badge(t("Supprimé"), "idle", { ic: "trash" }))}
+      <p class="mt-3 text-small text-fg-muted">${t("Ses données personnelles sont effacées et la connexion est impossible. Ses opérations, factures et reçus restent pour la comptabilité. Le compte ne peut plus être réactivé ; la décision est au journal d'audit.")}</p>`);
+  }
+  const requested = !!u.deletionRequestedAt, blockers = admDeletionBlockersOf(u), known = Array.isArray(blockers), blocked = known && blockers.length > 0;
+  const hint = u.role === "agence"
+    ? t("Terminez ses campagnes (le budget non consommé revient à son crédit) et traitez sa recharge en attente. Rendez-lui ensuite son crédit restant et enregistrez-le dans Finances : correction de crédit, « Retirer du crédit ».")
+    : t("Les gains en rétention et les clips encore payés se débloquent avec le temps ; les clips et les contestations en attente, avec vos décisions. Une fois tout le reste terminé, le clipper peut retirer tout son solde, même sous le minimum de retrait.");
+  const status = blocked
+    ? `<p class="mt-4 text-sm font-medium text-fg">${t("Avant la suppression :")}</p><div class="mt-2">${deletionBlockerList(blockers)}</div><p class="mt-3 text-small text-fg-muted">${hint}</p>`
+    : known ? `<div class="mt-4">${alertBox("success", t("Plus rien n'est dû ni en cours : le compte peut être supprimé."))}</div>` : "";
+  const desc = requested
+    ? t("Demandée par le titulaire le {date}.", { date: date(u.deletionRequestedAt) })
+    : t("Le titulaire ne l'a pas demandée dans l'application. Sur une demande reçue autrement (email, courrier), supprimez le compte avec un motif.");
+  return card(`${cardHeader(requested ? t("Suppression demandée") : t("Suppression du compte"), desc, requested ? badge(t("En attente"), "warning", { dot: true }) : "")}
+    ${status}
+    <div class="mt-4 flex sm:justify-end"><button type="button" data-action="adm-user-delete" data-id="${u.id}" class="${btn(requested && known && !blocked ? "danger" : "dangerSoft", "md", "w-full sm:w-auto")}"${blocked ? " disabled" : ""}>${icon("trash")}${t("Supprimer le compte")}</button></div>`);
 }
 
 // Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence), une page reçue du serveur
@@ -178,10 +245,13 @@ function aUtilisateur() {
   // En-tête : couverture (agence), photo, nom et badge, rôle et statut, coordonnées.
   const tags = [
     admin ? badge(t("Administrateur"), "brand", { ic: "shield" }) : agency ? badge(t("Agence"), "info", { ic: "building" }) : badge(esc(t(u.level || "Clipper")), "brand", { ic: "medal" }),
-    statusBadge(u.status),
+    admStatusTag(u),
     agency && u.verification === "pending" ? badge(t("Badge demandé"), "info", { ic: "clock" }) : "",
+    admDeletionPending(u) ? badge(t("Suppression demandée"), "warning", { ic: "trash" }) : "",
   ].filter(Boolean).join("");
+  // Compte supprimé : ni suspension ni réactivation (le serveur refuse de le réactiver).
   const toggle = admin ? (self ? `<a href="#/admin/compte" class="${btn("secondary")}">${icon("pencil")}${t("Modifier mon compte")}</a>` : "")
+    : u.anonymizedAt ? ""
     : u.status === "Actif"
       ? `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("dangerSoft")}">${icon("ban")}${t("Suspendre le compte")}</button>`
       : `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("secondary")}">${icon("play")}${t("Réactiver le compte")}</button>`;
@@ -191,7 +261,8 @@ function aUtilisateur() {
   const country = u.country || "Algérie";
   // Contact libre (nom, téléphone…) : dir="auto", un numéro reste lisible de gauche à droite en arabe.
   const facts = [
-    fact(t("Email"), `<span class="min-w-0 break-all" dir="ltr">${esc(u.email || "")}</span>${u.email ? admCopyBtn(u.email, t("Copier l'adresse email"), t("Adresse copiée")) : ""}`),
+    u.anonymizedAt ? fact(t("Email"), admEmail(u))
+      : fact(t("Email"), `<span class="min-w-0 break-all" dir="ltr">${esc(u.email || "")}</span>${u.email ? admCopyBtn(u.email, t("Copier l'adresse email"), t("Adresse copiée")) : ""}`),
     agency ? fact(t("Contact"), u.contact ? `<span class="min-w-0 break-words" dir="auto">${esc(u.contact)}</span>` : `<span class="text-fg-subtle">${t("Non renseigné")}</span>`) : "",
     clipper && u.handle ? fact(t("Compte principal"), `<span class="min-w-0 truncate" dir="ltr">${esc(u.handle)}</span>`) : "",
     fact(t("Pays"), `<span class="inline-flex items-center gap-1.5">${esc(t(country))}${country === "Algérie" ? flagDz() : ""}</span>`),
@@ -217,6 +288,10 @@ function aUtilisateur() {
       </div>
     </section>`;
 
+  // Suppression du compte : en haut de la fiche si elle est demandée ou faite, sinon tout en bas.
+  const del = admDeletionCard(u), delTop = !!(u.deletionRequestedAt || u.anonymizedAt);
+  const delBlock = (top) => (del && delTop === top ? `<div class="${top ? "mt-4 lg:mt-5" : "mt-8"} max-w-3xl">${del}</div>` : "");
+
   if (admin) {
     return `${crumb(u.name)}${header}
       <div class="mt-4 lg:mt-5">${alertBox("info", t("Compte administrateur : accès complet à l'espace d'administration. Il ne peut pas être suspendu depuis l'administration."))}</div>`;
@@ -233,13 +308,14 @@ function aUtilisateur() {
       kpi({ label: t("Budget consommé"), value: bigMoney(admSum(camps, (c) => c.spent)), sub: t("sur {amount} engagés", { amount: da(admSum(running, (c) => c.budget)) }) }),
       kpi({ label: t("Clips reçus"), value: kpiValue(fmt(received)), sub: toModerate ? t("{n} à modérer", { n: fmt(toModerate) }) : t("Tout est modéré") }),
     ];
-    return `${crumb(u.name)}${header}
+    return `${crumb(u.name)}${header}${delBlock(true)}
       <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
       <div class="mt-4 max-w-3xl lg:mt-5">${admVerifCard(u)}</div>
       ${sectionHeader(t("Campagnes de l'agence"))}
       ${camps.length ? admPaged(camps, `adm-user-camps:${u.id}`, (items) => admCampTable(items, { owner: false })) : emptyState("target", t("Aucune campagne"), t("Les campagnes créées par cette agence apparaîtront ici."))}
       ${sectionHeader(t("Recharges de crédit"))}
-      ${admTxList(txKey, txParams, admTxRows, emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici.")))}`;
+      ${admTxList(txKey, txParams, admTxRows, emptyState("bank", t("Aucune recharge"), t("Les recharges de crédit annoncées par l'agence apparaîtront ici.")))}
+      ${delBlock(false)}`;
   }
 
   // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits. Ses clips
@@ -275,11 +351,12 @@ function aUtilisateur() {
       ${rows.length ? `<ul class="mt-4 divide-y divide-line">${rows.map(accRow).join("")}</ul>`
         : `<p class="mt-4 text-small text-fg-subtle">${t("Aucun compte social ajouté.")}</p>`}`);
   // amountLabel : texte source français, traduit par publicationsTable.
-  return `${crumb(u.name)}${header}
+  return `${crumb(u.name)}${header}${delBlock(true)}
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
     ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
     ${sectionHeader(t("Retraits"))}
-    ${admTxList(txKey, txParams, admTxRows, emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici.")))}`;
+    ${admTxList(txKey, txParams, admTxRows, emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici.")))}
+    ${delBlock(false)}`;
 }

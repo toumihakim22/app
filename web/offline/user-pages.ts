@@ -22,6 +22,9 @@ export function fullUser(u: UserRow) {
     ...publicUser(u), email: u.email, contact: u.contact, credit: u.credit, bio: u.bio, handles: u.handles, payoutMethod: u.payoutMethod, payoutAccount: u.payoutAccount,
     cover: u.cover, verification: u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
     referralCode: u.referralCode, referredBy: u.referredBy,
+    // Suppression des comptes : réservée au serveur (aucune demande ni suppression dans cette version).
+    deletionRequestedAt: u.deletionRequestedAt === null ? null : new Date(u.deletionRequestedAt).toISOString(),
+    anonymizedAt: u.anonymizedAt === null ? null : new Date(u.anonymizedAt).toISOString(),
   };
 }
 
@@ -43,10 +46,13 @@ export function adminUserViews(db: Store, rows: UserRow[]) {
   }));
 }
 
-/** Nombre de comptes par rôle, et de clippers suspendus (userCounts). */
+/** Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées (userCounts). */
 export function userCounts(db: Store) {
   const n = (role: string) => db.users.filter((u) => u.role === role).length;
-  return { total: db.users.length, clippers: n("clipper"), agencies: n("agence"), admins: n("admin"), suspendedClippers: db.users.filter((u) => u.role === "clipper" && u.status === "Suspendu").length };
+  return {
+    total: db.users.length, clippers: n("clipper"), agencies: n("agence"), admins: n("admin"), suspendedClippers: db.users.filter((u) => u.role === "clipper" && u.status === "Suspendu").length,
+    deletionRequests: db.users.filter((u) => u.deletionRequestedAt !== null && u.anonymizedAt === null).length,
+  };
 }
 
 /** Parrains de ces comptes absents de la liste (referrersOf). */
