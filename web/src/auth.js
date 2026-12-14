@@ -161,6 +161,20 @@ const authLegalLinks = () => ({
   privacy: `<a href="${siteHref("#confidentialite")}" target="_blank" rel="noopener" class="${btn("link")}">${t("politique de confidentialité")}</a>`,
 });
 
+// Âge minimum pour s'inscrire (réglage de l'équipe, lib/server/legal.ts).
+const authMinAge = () => Number(db.settings.minAge) || 18;
+
+// Cases obligatoires de l'inscription et de l'écran des conditions : conditions d'utilisation et politique de
+// confidentialité acceptées, âge minimum atteint. f : cases cochées ; err : messages sous chaque case.
+function authConsentBoxes(f, err, age) {
+  const box = (name, label) => `<div class="grid gap-1.5">
+      <label class="flex items-start gap-3 text-small text-fg-muted"><input name="${name}" type="checkbox" ${f[name] ? "checked" : ""} class="${CHECKBOX} mt-px"${err[name] ? ` aria-invalid="true" aria-describedby="auth-${name}-help"` : ""}/>
+        <span>${label}</span></label>
+      ${err[name] ? `<div class="ps-7">${authHelp(`auth-${name}-help`, "", err[name])}</div>` : ""}
+    </div>`;
+  return box("terms", t("J'accepte les {terms} et la {privacy}.", authLegalLinks())) + box("adult", t("J'ai au moins {age} ans.", { age: fmt(age) }));
+}
+
 // Clic sur « Continuer avec … ». En ligne : départ vers le serveur (/api/auth/oauth/<fournisseur>), qui renvoie vers la
 // page de consentement du fournisseur ; le bouton passe en attente jusqu'au départ. Version autonome : fenêtre de
 // connexion simulée (authModal), aucune donnée ne quitte le navigateur.
@@ -524,11 +538,7 @@ function viewInscription() {
         ${field(t("Pays"), authCountrySelect(f.country, !!err.country), "", err.country)}
         ${authPwdField({ id: "auth-new-password", label: t("Mot de passe"), name: "password", autocomplete: "new-password", meter: true, hint: t("8 caractères minimum, avec une lettre et un chiffre."), error: err.password })}
         ${authPwdField({ id: "auth-confirm", label: t("Confirmer le mot de passe"), name: "confirm", autocomplete: "new-password", error: err.confirm })}
-        <div class="grid gap-1.5">
-          <label class="flex items-start gap-3 text-small text-fg-muted"><input name="terms" type="checkbox" ${f.terms ? "checked" : ""} class="${CHECKBOX} mt-px"${inv("terms")}${err.terms ? ' aria-describedby="auth-terms-help"' : ""}/>
-            <span>${t("J'accepte les {terms} et la {privacy}.", authLegalLinks())}</span></label>
-          ${err.terms ? `<div class="ps-7">${authHelp("auth-terms-help", "", err.terms)}</div>` : ""}
-        </div>
+        ${authConsentBoxes(f, err, authMinAge())}
         ${authSubmit(t("Recevoir mon code par email"))}
       </form>
     </div>
@@ -545,6 +555,7 @@ function captureSignupForm() {
   const d = Object.fromEntries(new FormData(form)), f = state.auth.form;
   ["first", "last", "agency", "contact", "email", "country"].forEach((k) => { if (k in d) f[k] = d[k]; });
   f.terms = !!d.terms;
+  f.adult = !!d.adult;
 }
 
 // En développement (aucun service d'email configuré), le serveur renvoie le code pour pouvoir tester.
@@ -663,12 +674,32 @@ function authLeaveSecondFactor() {
   else navigate("#/connexion");
 }
 
+// ---------- Conditions à accepter (clipper, agence) ----------
+// Compte créé avec Google, Apple ou Discord, compte plus ancien que l'enregistrement des acceptations, textes changés
+// (CONSENT_VERSION) ou âge minimum relevé : le serveur refuse toute action tant que les conditions ne sont pas acceptées
+// (lib/server/auth.ts, requireUser) et l'état du compte le signale (me.consent.required). Cet écran remplace alors
+// l'espace (render, main.js) ; refuser, c'est se déconnecter.
+
+function viewConsent() {
+  const c = me().consent, a = state.auth, again = !!c.acceptedAt;
+  return authLayout(`
+    ${authHead(again ? t("Conditions mises à jour") : t("Avant de continuer"), again
+      ? t("Nos conditions ou l'âge minimum ont changé depuis votre dernière acceptation. Relisez-les et acceptez-les pour continuer.")
+      : t("Une dernière étape avant d'utiliser votre compte {brand}."), "shield")}
+    <form data-form="consent" class="mt-8 grid gap-4" novalidate>
+      ${authError(a.error)}
+      ${authConsentBoxes(a.consent || {}, a.fieldErrors || {}, c.minAge)}
+      ${authSubmit(t("Accepter et continuer"))}
+    </form>
+    <p class="mt-6 text-small text-fg-muted">${t("Vous ne souhaitez pas les accepter\u00a0?")} <button type="button" data-action="logout" class="${btn("link")}">${t("Se déconnecter")}</button></p>`);
+}
+
 // ---------- Envoi des formulaires ----------
 
 function signupPayload() {
   const f = state.auth.form;
   return {
-    role: f.role, email: f.email, country: f.country, password: state.auth.pendingPassword, terms: true,
+    role: f.role, email: f.email, country: f.country, password: state.auth.pendingPassword, terms: true, adult: true,
     name: f.role === "agence" ? f.agency : `${f.first} ${f.last}`,
     contact: f.role === "agence" ? f.contact : undefined,
     ref: authSignupRef(f.role),
@@ -704,7 +735,7 @@ async function authSubmitForm(form, data) {
       return enter();
     }
     if (form === "signup") {
-      const f = { ...a.form, first: (data.first || "").trim(), last: (data.last || "").trim(), agency: (data.agency || "").trim(), contact: (data.contact || "").trim(), email: (data.email || "").trim().toLowerCase(), country: data.country || "", terms: !!data.terms };
+      const f = { ...a.form, first: (data.first || "").trim(), last: (data.last || "").trim(), agency: (data.agency || "").trim(), contact: (data.contact || "").trim(), email: (data.email || "").trim().toLowerCase(), country: data.country || "", terms: !!data.terms, adult: !!data.adult };
       const err = {};
       if (f.role === "agence") {
         if (!f.agency) err.agency = t("Nom de l'agence requis.");
@@ -720,6 +751,7 @@ async function authSubmitForm(form, data) {
       if (pwd.length < 8 || !/\p{L}/u.test(pwd) || !/\p{Nd}/u.test(pwd)) err.password = t("8 caractères minimum, avec une lettre et un chiffre.");
       else if (data.confirm !== pwd) err.confirm = t("Les mots de passe ne correspondent pas.");
       if (!f.terms) err.terms = t("Vous devez accepter les conditions.");
+      if (!f.adult) err.adult = t("Vous devez avoir au moins {age} ans pour utiliser {brand}.", { age: fmt(authMinAge()) });
       a.form = f; a.fieldErrors = err;
       if (Object.keys(err).length) {
         // Un mot de passe refusé est à ressaisir ; une autre erreur (case non cochée…) ne vide pas les mots de passe.
@@ -752,6 +784,25 @@ async function authSubmitForm(form, data) {
       if (res.twoFactor) return authSecondFactor(res, t("Mot de passe modifié"));
       return enter(t("Mot de passe modifié"));
     }
+    if (form === "consent") {
+      const age = me().consent.minAge, f = { terms: !!data.terms, adult: !!data.adult }, err = {};
+      if (!f.terms) err.terms = t("Vous devez accepter les conditions.");
+      if (!f.adult) err.adult = t("Vous devez avoir au moins {age} ans pour utiliser {brand}.", { age: fmt(age) });
+      a.consent = f; a.fieldErrors = err;
+      if (Object.keys(err).length) {
+        render();
+        const el = root.querySelector('[data-form="consent"] [aria-invalid="true"]');
+        if (el) el.focus();
+        return;
+      }
+      await api("POST", "/api/me/consent", { terms: true, adult: true, locale: LANG });
+      await refresh();
+      // Langue choisie sur cet écran : enregistrée sur le compte (refusé tant que les conditions n'étaient pas acceptées).
+      if (me() && me().locale !== LANG) api("PATCH", "/api/me", { locale: LANG }).catch(() => {});
+      a.consent = null; a.fieldErrors = {};
+      render();
+      return toast(t("Conditions acceptées"));
+    }
     if (form === "two-factor") {
       const f = a.twoFactor;
       if (!f) return render();
@@ -762,6 +813,10 @@ async function authSubmitForm(form, data) {
     a.error = e.message;
     // Code de la double authentification : plus de session qui l'attend (10 minutes écoulées) : retour au mot de passe,
     // avec le message (repris par la page de connexion si l'on vient du nouveau mot de passe).
+    if (form === "consent" && e.status === 401) {
+      await refresh().catch(() => {});
+      return navigate("#/connexion");
+    }
     if (form === "two-factor" && e.status === 401) {
       a.twoFactor = null;
       if (state.route.view !== "connexion") { authCarryError = e.message; return navigate("#/connexion"); }
@@ -796,7 +851,7 @@ async function resendCode() {
 // authCarryError : message à montrer sur la page suivante (code de la double authentification expiré).
 let authCarryError = "";
 function resetAuth() {
-  state.auth = { email: "", error: authCarryError, oauthError: authOAuthPending, showPwd: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false }, fieldErrors: {}, devCode: "", pendingPassword: "", twoFactor: null };
+  state.auth = { email: "", error: authCarryError, oauthError: authOAuthPending, showPwd: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false, adult: false }, fieldErrors: {}, devCode: "", pendingPassword: "", twoFactor: null };
   authOAuthPending = null;
   authCarryError = "";
   authFresh = true;

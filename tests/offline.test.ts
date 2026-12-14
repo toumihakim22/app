@@ -117,7 +117,7 @@ test("agences des campagnes : profil public pour les clippers, présentation mod
 
 test("inscription avec code, campagne financée, clip payé et retrait instantané", async () => {
   await call("POST", "/api/auth/logout");
-  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true });
+  const signup = await call("POST", "/api/auth/signup", { role: "agence", name: "Atlas Média", contact: "Sara", email: "atlas@test.dz", country: "Algérie", password: "Atlas2026x", terms: true, adult: true });
   assert.match(signup.data.devCode, /^\d{6}$/);
   assert.deepEqual(await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode === "000000" ? "111111" : "000000" }), { status: 400, data: { error: "Code incorrect" } });
   assert.equal((await call("POST", "/api/auth/verify", { email: "atlas@test.dz", code: signup.data.devCode })).status, 200);
@@ -1228,7 +1228,7 @@ test("parrainage : lien, inscription avec code, prime au premier retrait seuleme
   // Inscription d'un clipper avec le code (email + code) : filleul de Yacine, avec son propre code.
   const signup = async (email: string, ref: unknown, role = "clipper") => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role, name: `Test ${email.split("@")[0]}`, contact: role === "agence" ? "Sara" : undefined, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
@@ -1332,7 +1332,7 @@ test("parrainage : pas de filleul de sa propre boîte mail ; pas de prime pour u
   await call("GET", "/api/state");
   const signup = async (name: string, email: string, ref: unknown) => {
     await call("POST", "/api/auth/logout");
-    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, ref });
+    const res = await call("POST", "/api/auth/signup", { role: "clipper", name, email, country: "Algérie", password: "Filleul2026", terms: true, adult: true, ref });
     assert.equal(res.status, 200, `${email} : ${JSON.stringify(res.data)}`);
     assert.equal((await call("POST", "/api/auth/verify", { email, code: res.data.devCode })).status, 200);
     return (await state()).me as User;
@@ -1780,10 +1780,10 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   const s = await state(), all = (await load()).users;
   const n = (f: (u: (typeof all)[number]) => boolean) => all.filter(f).length;
 
-  // Compteurs de l'état : comptes par rôle et clippers suspendus.
+  // Compteurs de l'état : comptes par rôle, clippers suspendus et suppressions demandées (aucune dans cette version).
   assert.deepEqual(s.userCounts, {
     total: all.length, clippers: n((u) => u.role === "clipper"), agencies: n((u) => u.role === "agence"), admins: n((u) => u.role === "admin"),
-    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"),
+    suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"), deletionRequests: 0,
   });
   // Comptes de l'état : toutes les agences et l'équipe, chaque compte que ses données nomment (opérations, recours et leur
   // décideur, clips, conversations, classement) et leurs parrains ; pas les autres clippers (ceux du lot).

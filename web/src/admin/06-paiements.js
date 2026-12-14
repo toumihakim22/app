@@ -16,6 +16,10 @@ const admDocAction = (tx) => txDocBtn(tx, { size: "md", variant: "secondary", ex
 const admMonoLine = (label, html, value, copyLabel, msg) =>
   `<div class="grid gap-0.5"><dt class="text-xs text-fg-subtle">${label}</dt><dd class="flex min-w-0 items-center justify-between gap-2"><span class="min-w-0 truncate font-mono text-sm text-fg" dir="ltr">${html}</span>${value ? admCopyBtn(value, copyLabel, msg) : ""}</dd></div>`;
 const admMoneyRows = (rows) => `<dl class="grid gap-1.5 text-small">${rows.map(([l, v, strong]) => `<div class="flex items-baseline justify-between gap-4 ${strong ? "border-t border-line pt-2 font-semibold text-fg first:border-t-0 first:pt-0" : "text-fg-muted"}"><dt>${l}</dt><dd class="text-end">${v}</dd></div>`).join("")}</dl>`;
+// Retrait de clôture (lib/server/deletion.ts) : le clipper a demandé la suppression de son compte et retire tout son
+// solde, même sous le minimum de retrait ; son libellé le signale.
+const admClosing = (tx) => tx.type === "retrait" && String(tx.label || "").startsWith("Retrait de clôture");
+const admClosingTag = () => `<span title="${esc(t("Suppression du compte demandée : tout le solde, même sous le minimum de retrait."))}">${badge(t("Retrait de clôture"), "warning", { ic: "trash" })}</span>`;
 const admWhen = (tx) => `${date(tx.date)}${tx.time ? ` · <span dir="ltr">${esc(tx.time)}</span>` : ""}`;
 // Carte d'une demande (sous la largeur du tableau) : identité et coordonnées en tête, argent et décision en bout dès sm.
 const admPayItem = (u, sub, badgeHtml, details, moneyHtml, actions, id) => `<li data-row="${id}" class="grid gap-4 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] sm:gap-x-8 sm:px-5">
@@ -44,7 +48,7 @@ function admWithdrawals(list) {
     return {
       tr: `<tr data-row="${tx.id}" class="${TBL.tr}">
         <td class="${ADM_TD_MAIN}">${admPayer(u, tx)}</td>
-        <td class="${TBL.td}"><div class="flex items-center gap-1.5"><div class="grid justify-items-start gap-1">${method ? badge(esc(t(method)), "idle") : ""}${acc ? `<span class="whitespace-nowrap font-mono text-small text-fg" dir="ltr">${admAccount(acc)}</span>` : `<span class="text-xs text-fg-subtle">${noAccount}</span>`}</div>${acc ? admCopyBtn(acc, t("Copier le numéro"), t("Numéro copié")) : ""}</div></td>
+        <td class="${TBL.td}"><div class="flex items-center gap-1.5"><div class="grid justify-items-start gap-1">${method ? badge(esc(t(method)), "idle") : ""}${admClosing(tx) ? admClosingTag() : ""}${acc ? `<span class="whitespace-nowrap font-mono text-small text-fg" dir="ltr">${admAccount(acc)}</span>` : `<span class="text-xs text-fg-subtle">${noAccount}</span>`}</div>${acc ? admCopyBtn(acc, t("Copier le numéro"), t("Numéro copié")) : ""}</div></td>
         <td class="${TBL.td}"><span class="whitespace-nowrap text-small text-fg">${code(tx.ref)}</span></td>
         <td class="${TBL.td} ${TBL.tdNum}">${money(-tx.amount)}</td>
         <td class="${TBL.td} ${TBL.tdNum}">${fee}</td>
@@ -53,7 +57,8 @@ function admWithdrawals(list) {
       </tr>`,
       li: admPayItem(u, t("Demandé le {date}", { date: admWhen(tx) }), pending ? badge(t("À virer"), "info", { dot: true }) : statusBadge(tx.status),
         admMonoLine(method ? t("Compte {method}", { method: esc(t(method)) }) : t("Compte"), acc ? admAccount(acc) : `<span class="font-sans text-small text-fg-subtle" dir="auto">${noAccount}</span>`, acc, t("Copier le numéro"), t("Numéro copié"))
-        + admMonoLine(t("Référence"), esc(tx.ref), tx.ref, t("Copier la référence"), t("Référence copiée")),
+        + admMonoLine(t("Référence"), esc(tx.ref), tx.ref, t("Copier la référence"), t("Référence copiée"))
+        + (admClosing(tx) ? `<div class="grid gap-0.5"><dt class="text-xs text-fg-subtle">${t("Suppression demandée")}</dt><dd class="flex flex-wrap items-center gap-1.5">${admClosingTag()}<span class="text-xs text-fg-muted">${t("Tout son solde, même sous le minimum de retrait.")}</span></dd></div>` : ""),
         admMoneyRows([[t("Montant demandé"), money(-tx.amount)], [t("Frais"), fee], [t("Net à virer"), money(admNet(tx)), true]]),
         admPayActions(tx, "md", t("Virement effectué")) || admDocAction(tx), tx.id),
     };

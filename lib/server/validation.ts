@@ -6,6 +6,8 @@ import { PLATFORMS } from "./gradients";
 import { CAP_SCOPES, normalizeReferralCode } from "./rules";
 import { LEDGER_GROUP_NAMES, MANUAL_NOTE_MIN } from "./ledger";
 import { AUDIT_GROUP_NAMES, AUDIT_REASON_MAX, AUDIT_REASON_MIN } from "./audit";
+import { MIN_AGE_MAX, MIN_AGE_MIN } from "./legal";
+import { DELETION_CONFIRM_REQUIRED } from "./deletion";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -36,6 +38,8 @@ export const LOCALES = ["fr", "en", "ar"] as const;
  * l'audit final). Facultative, et une valeur inconnue est ignorée (email en français) au lieu de bloquer la demande.
  */
 const emailLocale = z.enum(LOCALES).optional().catch(undefined);
+/** Case « j'ai au moins N ans » de l'inscription et de l'écran des conditions (âge minimum : réglage minAge). */
+const ADULT_REQUIRED = "Confirmez avoir l'âge minimum requis";
 
 export const signupSchema = z.object({
   role: z.enum(["clipper", "agence"]),
@@ -43,7 +47,14 @@ export const signupSchema = z.object({
   contact: z.string().trim().max(80).optional(),
   email, country: text("Pays", 60), password,
   terms: z.literal(true, { error: "Vous devez accepter les conditions d'utilisation" }),
+  adult: z.literal(true, { error: ADULT_REQUIRED }),
   ref: referralRef,
+  locale: emailLocale,
+});
+/** Écran des conditions (POST /api/me/consent) : mêmes cases que l'inscription ; locale : langue des textes lus. */
+export const consentSchema = z.object({
+  terms: z.literal(true, { error: "Vous devez accepter les conditions d'utilisation" }),
+  adult: z.literal(true, { error: ADULT_REQUIRED }),
   locale: emailLocale,
 });
 export const verifySchema = z.object({ email, code });
@@ -305,6 +316,18 @@ export const ledgerEntrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("frais_prestataire"), amount: ledgerAmount, note: ledgerNote, date: exportDay("Date") }),
 ], { error: "Type d'écriture invalide" });
 /**
+ * Demande de suppression de son compte (POST /api/me/deletion) : case de confirmation cochée, et mot de passe actuel si le
+ * compte en a un (vérifié par services/deletion.ts ; un compte créé avec Google, Apple ou Discord n'en a pas toujours).
+ */
+export const deletionRequestSchema = z.object({
+  confirm: z.literal(true, { error: DELETION_CONFIRM_REQUIRED }),
+  password: z.string().max(200).optional(),
+});
+/** Suppression d'un compte par l'équipe (POST /api/admin/users/[id]/delete) : motif, exigé si le titulaire n'a rien demandé dans l'app. */
+export const accountDeletionSchema = z.object({
+  reason: z.string().trim().max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`).optional(),
+});
+/**
  * Statut d'un compte décidé par l'équipe : suspension avec un motif obligatoire, réactivation avec un motif facultatif ;
  * l'un et l'autre sont inscrits au journal d'audit (le motif n'est pas envoyé au titulaire du compte).
  */
@@ -344,6 +367,8 @@ export const settingsSchema = z.object({
     .length(10, "Indiquez les 10 primes du classement"),
   // Prime de parrainage versée au premier retrait d'un filleul, en DA.
   referralBonus: z.number({ error: "Prime de parrainage invalide" }).int("Prime de parrainage invalide").min(0, "Prime de parrainage invalide").max(1_000_000, "Prime de parrainage trop élevée (1 000 000 DA maximum)"),
+  // Âge minimum pour s'inscrire (attesté avec les conditions), en années.
+  minAge: z.number({ error: "Âge minimum invalide" }).int("Âge minimum invalide").min(MIN_AGE_MIN, `Âge minimum : de ${MIN_AGE_MIN} à ${MIN_AGE_MAX} ans`).max(MIN_AGE_MAX, `Âge minimum : de ${MIN_AGE_MIN} à ${MIN_AGE_MAX} ans`),
 }).partial();
 
 // Académie : leçon écrite par l'équipe. Titre, résumé et contenu en français obligatoires, en anglais et en arabe
