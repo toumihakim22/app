@@ -11,7 +11,7 @@ import { ApiError } from "../lib/server/http";
 import { PLATFORM_ENV } from "../lib/server/platforms";
 import { simulatePayment, startOnlineTopUp } from "../lib/server/services/payments";
 import { verifySocialAccount } from "../lib/server/services/social";
-import { simulatedPlatforms, trackViews, unavailablePlatforms, unconfiguredPlatforms } from "../lib/server/services/tracking";
+import { manualViewsPlatforms, simulatedPlatforms, trackViews, unavailablePlatforms, unconfiguredPlatforms } from "../lib/server/services/tracking";
 import { addCampaign, addPublication, addSocialAccount, addUser, setEnv, tempPglite } from "./fixtures";
 
 after(tempPglite("clipboost-simulation-"));
@@ -32,7 +32,7 @@ test("hors développement : vérification refusée (503), relevé sans vue inven
   for (const NODE_ENV of ["production", undefined]) {
     setEnv({ NODE_ENV });
     // TikTok n'a aucune API branchée (aucune clé à ajouter) : alerte à part dans la modération.
-    assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms()], [[], ["Instagram", "YouTube", "Facebook"], ["TikTok"]]);
+    assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms(), manualViewsPlatforms()], [[], ["Instagram", "YouTube", "Facebook"], ["TikTok"], []]);
 
     // Vérification : erreur explicite, le compte reste en attente (tentative datée).
     await assert.rejects(verifySocialAccount(clipper, tiktok.id), isApiError(503, "Vérification TikTok impossible pour le moment : la connexion à cette plateforme n'est pas encore configurée. Votre compte reste en attente."));
@@ -68,10 +68,37 @@ test("hors développement : vérification refusée (503), relevé sans vue inven
 
   // Dans les tests, la simulation reste permise : compte vérifié sans lecture, vues simulées enregistrées.
   setEnv({ NODE_ENV: "test" });
-  assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms()], [["TikTok", "Instagram", "YouTube", "Facebook"], [], []]);
+  assert.deepEqual([simulatedPlatforms(), unconfiguredPlatforms(), unavailablePlatforms(), manualViewsPlatforms()], [["TikTok", "Instagram", "YouTube", "Facebook"], [], [], []]);
   assert.deepEqual(await verifySocialAccount(clipper, tiktok.id), { simulated: true });
   const run = await trackViews("script");
   assert.deepEqual([run.updated, run.simulated, run.failed, run.unconfigured], [2, 2, 0, 0]);
   const [p] = await db.select().from(schema.publications).where(eq(schema.publications.id, pending.id));
   assert.ok(p.views > 0 && p.checkedAt);
+});
+
+test("Facebook avec sa clé : clips non relevés (pas d'API des vues), sans appel ni erreur suivie, alerte de la modération", async () => {
+  const db = await getDb();
+  const clipper = await addUser(db, "clipper"), agency = await addUser(db, "agence", { credit: 0 });
+  const campaign = await addCampaign(db, { ownerId: agency.id });
+  const clip = await addPublication(db, clipper.id, campaign.id, { platform: "Facebook", url: "https://www.facebook.com/dzsketchs/videos/1234567890123/", status: "Validée", approvedAt: new Date(), views: 5_000, paid: 500 });
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("{}", { status: 500 }); }) as typeof fetch;
+  try {
+    // En production comme dans les tests : avec sa clé, Facebook n'est ni simulé ni « sans clés », mais relevé à la main.
+    for (const NODE_ENV of ["production", "test"]) {
+      setEnv({ NODE_ENV, FACEBOOK_ACCESS_TOKEN: "jeton-facebook" });
+      assert.deepEqual([simulatedPlatforms().includes("Facebook"), unconfiguredPlatforms().includes("Facebook"), manualViewsPlatforms()], [false, false, ["Facebook"]]);
+      const run = await trackViews("script");
+      assert.ok(run.unconfigured >= 1 && run.failed >= run.unconfigured, JSON.stringify(run));
+      const [p] = await db.select().from(schema.publications).where(eq(schema.publications.id, clip.id));
+      assert.deepEqual([p.views, p.paid, p.checkedAt], [5_000, 500, null]);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    setEnv({ NODE_ENV: "test", FACEBOOK_ACCESS_TOKEN: undefined });
+  }
+  assert.equal(calls, 0);
+  assert.equal((await db.select().from(schema.viewSnapshots).where(eq(schema.viewSnapshots.publicationId, clip.id))).length, 0);
+  assert.equal((await db.select().from(schema.serverErrors)).length, 0);
 });

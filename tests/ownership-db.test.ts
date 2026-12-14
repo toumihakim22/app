@@ -108,9 +108,9 @@ function platformReply(url: string): [number, unknown] {
     return youtubeVideo(id, CHANNEL, AFTER);
   }
   if (url.includes("business_discovery")) return [200, { business_discovery: { media: { data: [{ permalink: "https://www.instagram.com/reel/C5xYz_12AbC/", timestamp: "2026-03-12T17:30:00+0000" }] } } }];
-  if (url.includes("/v21.0/dzsketchs?fields=id&")) return [200, { id: PAGE }];
-  if (url.includes("/v21.0/1234567890123?fields=from,created_time&")) return [200, { id: "1234567890123", from: { id: PAGE, name: "DZ Sketchs" }, created_time: "2026-03-12T17:30:00+0000" }];
-  if (url.includes("/v21.0/2234567890123?fields=from,created_time&")) return [200, { id: "2234567890123", from: { id: "100099999999999", name: "Autre page" }, created_time: "2026-03-12T17:30:00+0000" }];
+  if (url.includes("/v24.0/dzsketchs?fields=id&")) return [200, { id: PAGE }];
+  if (url.includes("/v24.0/1234567890123?fields=from,created_time&")) return [200, { id: "1234567890123", from: { id: PAGE, name: "DZ Sketchs" }, created_time: "2026-03-12T17:30:00+0000" }];
+  if (url.includes("/v24.0/2234567890123?fields=from,created_time&")) return [200, { id: "2234567890123", from: { id: "100099999999999", name: "Autre page" }, created_time: "2026-03-12T17:30:00+0000" }];
   return [500, { error: { message: `inattendu : ${url}` } }];
 }
 

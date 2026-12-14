@@ -196,6 +196,7 @@ Object.assign(I18N.ar, {
   "Mode simulé pour {platforms} : sans clés d'API, les vues sont estimées par une croissance réaliste.": "وضع المحاكاة لـ {platforms}: بدون مفاتيح API تُقدَّر المشاهدات بنمو واقعي.",
   "Clés d'API manquantes pour {platforms} : les comptes de ces plateformes ne peuvent pas être vérifiés et leurs clips ne sont pas relevés. Aucune vue n'est inventée ni payée.": "مفاتيح API ناقصة لـ {platforms}: لا يمكن توثيق الحسابات على هذه المنصات ولا تُرصد مقاطعها. لا تُختلق أي مشاهدات ولا تُدفع.",
   "Pas d'API branchée pour {platforms} : les comptes ne peuvent pas y être vérifiés et les clips n'y sont pas relevés (aucune clé à ajouter). Aucune vue n'est inventée ni payée.": "لا توجد واجهة API موصولة لـ {platforms}: لا يمكن توثيق الحسابات عليها ولا تُرصد مقاطعها (لا يوجد مفتاح لإضافته). لا تُختلق أي مشاهدات ولا تُدفع.",
+  "Pas de relevé automatique des vues pour {platforms} : sans accès à la page du clipper, l'API officielle ne donne pas les vues de ses vidéos. Relevez-les à la main (« Relever les vues » dans la fiche du clip) ; aucune vue n'est inventée.": "لا رصد تلقائي للمشاهدات على {platforms}: من دون الوصول إلى صفحة صانع المقاطع، لا تعطي الواجهة الرسمية عدد مشاهدات فيديوهاتها. حدّثوها يدويًا («تحديث المشاهدات» في بطاقة المقطع)؛ لا تُختلق أي مشاهدات.",
   "Relevé terminé : {clips} sur {total} mis à jour.": "اكتمل الرصد: تم تحديث {clips} من أصل {total}.",
   "Relevé terminé : {clips} sur {total} mis à jour, {failed} en erreur.": "اكتمل الرصد: تم تحديث {clips} من أصل {total}، وتعذّر رصد {failed}.",
 
