@@ -1,20 +1,26 @@
 // Outils du staging (scripts/staging.ts, workflow .github/workflows/staging.yml) : lecture du secret STAGING_ENV sans
 // jamais citer une valeur, refus d'une clé Chargily réelle et des clés qui empêcheraient le site de démarrer, variables
 // envoyées au site (et celles qui restent dans GitHub), masquage dans les journaux, recherche des secrets dans les
-// fichiers construits et dans ce que sert le site, préparation du projet Vercel (API simulée) et contrôle d'une adresse
-// (vrai serveur HTTP local). Les valeurs ci-dessous sont des valeurs de test, pas des clés.
+// fichiers construits et dans ce que sert le site, préparation du projet Vercel (API simulée, région refusée par l'offre
+// gratuite), contrôle d'une adresse (vrai serveur HTTP local), vercel.json du staging sans tâche planifiée, boîte unique
+// des emails, appel du relevé des vues, et outils des tests automatiques (session, codes, mots de passe). Les valeurs
+// ci-dessous sont des valeurs de test, pas des clés.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { codeKey, hashCode } from "../lib/server/codes";
+import { emailRedirect, productionConfigErrors } from "../lib/server/config";
+import { strongEnough } from "../lib/server/rules";
 import {
   DEFAULT_STAGING_DOMAIN, VercelApiError, appEnvFor, assetPaths, deploymentUrlFrom, githubEnvLines, maskCommands,
-  parseStagingEnv, prepareVercelProject, secretNeedles, secretsIn, secretsInDirectory, stagingCronSecret,
-  stagingProblems, verifyStaging, type StagingEnv,
+  parseStagingEnv, prepareVercelProject, runStagingViews, secretNeedles, secretsIn, secretsInDirectory, stagingCronSecret,
+  stagingEmailBox, stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
 } from "../scripts/staging";
+import { ApiSession, codeFromHash, testerPassword, testsSummary } from "../scripts/staging-tests";
 
 /** Clés complètes de test (aucune n'est une vraie clé). */
 const FULL: StagingEnv = {
@@ -187,7 +193,7 @@ test("contrôle de l'adresse : tout passe sur un site conforme, une clé dans un
 type Call = { method: string; path: string; query: Record<string, string>; auth: string | null; body: unknown };
 
 /** API de Vercel simulée : projet absent puis créé, variables existantes, aucun déploiement. */
-function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectExists?: boolean; failOn?: string } = {}) {
+function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectExists?: boolean; failOn?: string; refuseRegion?: boolean } = {}) {
   const calls: Call[] = [];
   const fetchImpl = async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
@@ -199,7 +205,10 @@ function fakeVercel(options: { teams?: { id: string; slug: string }[]; projectEx
     if (url.pathname === "/v2/teams") return reply(200, { teams: options.teams ?? [{ id: "team_test", slug: "equipe-test" }], pagination: {} });
     if (url.pathname === "/v9/projects/loop-staging" && method === "GET") return options.projectExists ? reply(200, { id: "prj_test", accountId: "team_test" }) : reply(404, { error: { code: "not_found" } });
     if (url.pathname === "/v11/projects") return reply(200, { id: "prj_test", accountId: "team_test" });
-    if (url.pathname === "/v9/projects/prj_test" && method === "PATCH") return reply(200, { id: "prj_test" });
+    if (url.pathname === "/v9/projects/prj_test" && method === "PATCH") {
+      if (options.refuseRegion && (body as Record<string, unknown>).serverlessFunctionRegion) return reply(400, { error: { code: "bad_request", message: "Region not available on your plan" } });
+      return reply(200, { id: "prj_test" });
+    }
     if (url.pathname === "/v10/projects/prj_test/env" && method === "GET") {
       return reply(200, { envs: [
         { id: "env_youtube", key: "YOUTUBE_API_KEY", target: ["preview"] },
@@ -225,6 +234,7 @@ test("projet Vercel : créé, public, à Francfort, construit comme la CI, varia
     orgId: "team_test", projectId: "prj_test", created: true, firstDeployment: true,
     envSet: ["DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "CHARGILY_SECRET_KEY", "APP_URL", "CRON_SECRET"],
     envRemoved: ["YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN"],
+    region: "fra1",
   });
   assert.ok(calls.every((c) => c.auth === `Bearer ${FULL.VERCEL_TOKEN}`));
   assert.ok(calls.filter((c) => c.path !== "/v2/teams").every((c) => c.query.teamId === "team_test"), "chaque appel vise l'équipe");
@@ -262,4 +272,141 @@ test("projet Vercel : équipe donnée par VERCEL_TEAM, plusieurs équipes refus�
     return true;
   });
   assert.ok(!denied.calls.some((c) => c.path.includes("/env")), "aucune variable envoyée après un refus");
+});
+
+test("projet Vercel, offre gratuite : région refusée, second essai sans elle ; autre refus rapporté tel quel", async () => {
+  const hobby = fakeVercel({ refuseRegion: true });
+  const result = await prepareVercelProject(FULL, hobby.fetchImpl);
+  assert.equal(result.region, null);
+  const patches = hobby.calls.filter((c) => c.method === "PATCH").map((c) => c.body as Record<string, unknown>);
+  assert.equal(patches.length, 2);
+  assert.equal(patches[0].serverlessFunctionRegion, "fra1");
+  assert.deepEqual(patches[1], { ssoProtection: null, framework: "nextjs", nodeVersion: "22.x", installCommand: "npm ci", buildCommand: "npm run build" });
+  assert.ok(hobby.calls.some((c) => c.method === "POST" && c.path.endsWith("/env")), "variables envoyées après le second essai");
+  // Refus qui ne vient pas de la région : les deux essais échouent, la première réponse est rapportée.
+  const denied = fakeVercel({ failOn: "PATCH /v9/projects/prj_test" });
+  await assert.rejects(prepareVercelProject(FULL, denied.fetchImpl), (err: Error) => err instanceof VercelApiError && /^Réglages du projet .*réponse 403/.test(err.message));
+  assert.equal(denied.calls.filter((c) => c.method === "PATCH").length, 2);
+});
+
+test("vercel.json du staging : sans tâche planifiée, le reste gardé ; celui du dépôt n'est pas touché", () => {
+  const { config, removed } = stagingVercelConfig(JSON.stringify({ crons: [{ path: "/api/cron/views", schedule: "0 * * * *" }], regions: ["fra1"], cleanUrls: true }));
+  assert.equal(removed, 1);
+  assert.deepEqual(JSON.parse(config), { regions: ["fra1"], cleanUrls: true });
+  assert.deepEqual(stagingVercelConfig("{}"), { config: "{}\n", removed: 0 });
+  // vercel.json réel du dépôt : sa tâche horaire (production) est la seule chose retirée.
+  const real = readFileSync(join(import.meta.dirname, "..", "vercel.json"), "utf8");
+  assert.ok(JSON.parse(real).crons.length >= 1);
+  const staging = JSON.parse(stagingVercelConfig(real).config);
+  assert.equal(staging.crons, undefined);
+  const { crons: _crons, ...rest } = JSON.parse(real);
+  assert.deepEqual(staging, rest);
+});
+
+test("boîte unique du staging : automatique avec l'expéditeur de test de Resend, donnée explicite prioritaire, jamais citée", () => {
+  const resendTest = { ...FULL, EMAIL_FROM: "LOOP <onboarding@resend.dev>" };
+  assert.equal(stagingEmailBox(FULL), null, "expéditeur sur un domaine vérifié : chaque email à son destinataire");
+  assert.equal(stagingEmailBox(resendTest), FULL.ADMIN_EMAIL);
+  assert.equal(stagingEmailBox({ ...resendTest, EMAIL_FROM: "onboarding@resend.dev" }), FULL.ADMIN_EMAIL);
+  assert.equal(stagingEmailBox({ ...FULL, EMAIL_REDIRECT_TO: "boite@example.test" }), "boite@example.test");
+  assert.equal(stagingEmailBox({ ...resendTest, EMAIL_REDIRECT_TO: "boite@example.test" }), "boite@example.test");
+  // Envoyée au site, et acceptée par ses règles de démarrage sur un déploiement de test (refusée en production).
+  const app = appEnvFor(resendTest);
+  assert.equal(app.EMAIL_REDIRECT_TO, FULL.ADMIN_EMAIL);
+  assert.deepEqual(stagingProblems(resendTest, "deployer"), []);
+  assert.equal(emailRedirect({ ...app, VERCEL_ENV: "preview", NODE_ENV: "production" }), FULL.ADMIN_EMAIL);
+  assert.match(productionConfigErrors({ ...app, VERCEL_ENV: "production" }).join(), /EMAIL_REDIRECT_TO est réservée au staging/);
+  assert.ok(stagingProblems({ ...FULL, EMAIL_REDIRECT_TO: "pas-une-adresse" }, "deployer").some((p) => p.startsWith("Site : EMAIL_REDIRECT_TO invalide")));
+  // Résumé des journaux (publics) : des noms de clés, jamais l'adresse.
+  const summary = stagingSummary(resendTest).join("\n");
+  assert.match(summary, /Emails : tous vers une seule boîte \(ADMIN_EMAIL, expéditeur de test de Resend\)/);
+  assert.ok(!summary.includes(FULL.ADMIN_EMAIL));
+  assert.match(stagingSummary(FULL).join("\n"), /Emails : envoyés à leurs destinataires/);
+});
+
+test("STAGING_ENV pour les tests automatiques : base et jeton (ou CRON_SECRET) seulement", () => {
+  assert.deepEqual(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, VERCEL_TOKEN: FULL.VERCEL_TOKEN }, "tester"), []);
+  assert.deepEqual(stagingProblems({ DATABASE_URL: FULL.DATABASE_URL, CRON_SECRET: "secret-donne-de-test-0123" }, "tester"), []);
+  const missing = stagingProblems({}, "tester");
+  assert.equal(missing.length, 2);
+  assert.match(missing[0], /DATABASE_URL/);
+  assert.match(missing[1], /VERCEL_TOKEN/);
+  assert.ok(stagingProblems({ ...FULL, CHARGILY_SECRET_KEY: "live_sk_cle_reelle_de_test" }, "tester").some((p) => p.startsWith("CHARGILY_SECRET_KEY n'est pas une clé de test")));
+});
+
+test("relevé des vues du staging : bon secret à la bonne adresse, réponses lues sans rien citer de secret", async () => {
+  const calls: { url: string; auth: string | null; redirect?: string }[] = [];
+  const answer = (status: number, body: unknown) => async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, auth: new Headers(init.headers).get("authorization"), redirect: init.redirect });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  const skipped = await runStagingViews(FULL, answer(200, { ok: true, by: "cron", skipped: "not_due", lastRunAt: "2026-12-14T12:00:00.000Z", dueAt: "2026-12-14T18:00:00.000Z" }));
+  assert.deepEqual([skipped.ok, skipped.warning, skipped.status], [true, undefined, 200]);
+  assert.match(skipped.label, /^Relevé des vues : 200 \(by cron, skipped not_due, lastRunAt 2026-12-14T12:00:00.000Z, dueAt 2026-12-14T18:00:00.000Z\)$/);
+  assert.deepEqual(calls[0], { url: `https://${DEFAULT_STAGING_DOMAIN}/api/cron/views`, auth: `Bearer ${stagingCronSecret(FULL)}`, redirect: "manual" });
+  const done = await runStagingViews({ ...FULL, STAGING_DOMAIN: "staging.example.test" }, answer(200, { ok: true, by: "cron", checked: 12, paid: 3, closedWeeks: [] }));
+  assert.equal(done.label, "Relevé des vues : 200 (by cron, checked 12, paid 3)");
+  assert.equal(calls[1].url, "https://staging.example.test/api/cron/views");
+  // Secret changé depuis le dernier déploiement, staging absent, panne, aucune réponse, aucun secret.
+  const refused = await runStagingViews(FULL, answer(401, { error: "Accès refusé" }));
+  assert.deepEqual([refused.ok, refused.status], [false, 401]);
+  assert.match(refused.label, /redéployez le staging/);
+  const absent = await runStagingViews(FULL, answer(404, {}));
+  assert.deepEqual([absent.ok, absent.warning], [true, true]);
+  assert.match(absent.label, /pas encore déployé/);
+  assert.equal((await runStagingViews(FULL, answer(500, { error: "Erreur interne du serveur" }))).label, "Relevé des vues : réponse 500 : Erreur interne du serveur");
+  const down = await runStagingViews(FULL, async () => {
+    throw new TypeError("fetch failed");
+  });
+  assert.deepEqual([down.ok, down.status], [false, null]);
+  assert.equal((await runStagingViews({ STAGING_DOMAIN: "staging.example.test" }, answer(200, {}))).ok, false);
+  for (const result of [skipped, done, refused, absent, down]) assert.ok(!result.label.includes(stagingCronSecret(FULL)), "secret jamais cité");
+});
+
+test("tests automatiques : code retrouvé avec la clé du staging, mots de passe stables et valables, jamais le même", () => {
+  const key = codeKey({ CRON_SECRET: stagingCronSecret(FULL) });
+  for (const code of ["000000", "042917", "999999"]) assert.equal(codeFromHash("a@example.com", "signup", hashCode("a@example.com", "signup", code, key), key), code);
+  // Autre adresse ou autre but : l'empreinte ne correspond à aucun code.
+  assert.equal(codeFromHash("b@example.com", "signup", hashCode("a@example.com", "signup", "123456", key), key), null);
+  const team = testerPassword(FULL, "equipe");
+  assert.equal(testerPassword({ ...FULL }, "equipe"), team, "le même à chaque exécution");
+  assert.notEqual(testerPassword(FULL, "autre"), team);
+  assert.notEqual(testerPassword({ ...FULL, VERCEL_TOKEN: "autre_jeton_de_test_012345" }, "equipe"), team);
+  assert.ok(strongEnough(team));
+  assert.ok(!team.includes(FULL.VERCEL_TOKEN));
+});
+
+test("tests automatiques : session de navigateur (cookies, origine du site) et résumé par section", async () => {
+  const seen: { method: string; origin?: string; cookie?: string; site?: string }[] = [];
+  const server = createServer((req, res) => {
+    seen.push({ method: req.method ?? "", origin: req.headers.origin, cookie: req.headers.cookie, site: req.headers["sec-fetch-site"] as string | undefined });
+    if (req.url === "/entree") res.writeHead(200, { "content-type": "application/json", "set-cookie": ["cb_session=abc; Path=/; HttpOnly; Secure; SameSite=lax", "cb_device=dev; Path=/api/auth"] }).end('{"ok":true}');
+    else if (req.url === "/sortie") res.writeHead(200, { "set-cookie": "cb_session=; Path=/; Max-Age=0" }).end("pas du JSON");
+    else res.writeHead(404, { "content-type": "application/json" }).end('{"error":"Introuvable"}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const s = new ApiSession(base);
+    const login = await s.call("POST", "/entree", { a: 1 });
+    assert.deepEqual([login.status, login.data, login.cookies.length], [200, { ok: true }, 2]);
+    assert.deepEqual([...s.cookies.keys()], ["cb_session", "cb_device"]);
+    const other = await s.call("GET", "/autre");
+    assert.deepEqual([other.status, other.data], [404, { error: "Introuvable" }]);
+    await s.call("POST", "/sortie", undefined, { origin: "", "sec-fetch-site": "cross-site" });
+    assert.deepEqual([...s.cookies.keys()], ["cb_device"], "cookie effacé par le serveur");
+    assert.deepEqual(seen.map((r) => [r.method, r.origin ?? null]), [["POST", base], ["GET", null], ["POST", null]]);
+    assert.equal(seen[1].cookie, "cb_session=abc; cb_device=dev");
+    assert.equal(seen[2].site, "cross-site");
+  } finally {
+    server.close();
+  }
+  const summary = testsSummary([
+    { section: "Campagnes", status: "ok", label: "Campagne créée" },
+    { section: "Inscription et connexion", status: "echec", label: "Inscription : réponse 503" },
+    { section: "Clips", status: "non-teste", label: "Vrai clip : non testé" },
+  ]);
+  assert.match(summary, /^### Tests du staging : 1 réussis, 1 en échec, 0 à regarder, 1 non testés\n/);
+  assert.ok(summary.indexOf("**Inscription et connexion**") < summary.indexOf("**Campagnes**"), "sections dans l'ordre de la mission");
+  assert.match(summary, /- ❌ Inscription : réponse 503/);
 });

@@ -1,0 +1,518 @@
+// Tests automatiques du staging (action « tester » de .github/workflows/staging.yml, commande « tester » de
+// scripts/staging.mts) : vrais parcours sur l'adresse publique du staging, avec sa base (Neon), ses emails (Resend, vers la
+// boîte unique du staging) et Chargily en mode test seulement. Aucun argent réel : la recharge est un virement annoncé
+// puis confirmé par le compte d'équipe de test, et le paiement en ligne s'arrête à la page de paiement de test de Chargily.
+//
+// Dans la base du staging, le testeur ne fait que deux choses en direct :
+// - il lit l'empreinte d'un code envoyé par email (table email_codes) et retrouve le code avec la clé des codes du
+//   staging, dérivée de son CRON_SECRET comme sur le site (lib/server/codes.ts) : c'est le code arrivé dans la boîte ;
+// - il crée ou remet à jour son propre compte d'équipe (TEST_TEAM_EMAIL, mot de passe dérivé du jeton Vercel) et lit sa
+//   clé de double authentification (table two_factor). Le compte administrateur de STAGING_ENV n'est jamais touché.
+// Tout le reste passe par l'API du site, comme dans un navigateur. Les comptes, campagnes et opérations de test restent
+// dans la base du staging (rien n'est supprimé).
+//
+// Le dépôt est public, ses journaux aussi : aucun résultat ne cite un mot de passe, un code, une clé ou une adresse
+// autre que les adresses de test (@example.com).
+import { createHmac, randomBytes } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import * as schema from "../lib/server/db/schema";
+import { codeKey, hashCode } from "../lib/server/codes";
+import { newId } from "../lib/server/ids";
+import { hashPassword } from "../lib/server/password";
+import { fundingCost } from "../lib/server/rules";
+import { totpCode, totpStep, TOTP_PERIOD } from "../lib/server/totp";
+import type { openDb } from "./db";
+import { stagingCronSecret, stagingEmailBox, type StagingEnv } from "./staging";
+
+/** Compte d'équipe propre aux tests automatiques (rôle admin, double authentification gérée par le testeur). */
+export const TEST_TEAM_EMAIL = "loop-test-equipe@example.com";
+
+export type TesterDb = Awaited<ReturnType<typeof openDb>>["db"];
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Mot de passe stable d'un compte de test, dérivé d'un secret du staging : jamais écrit nulle part. */
+export function testerPassword(env: StagingEnv, label: string): string {
+  const secret = env.VERCEL_TOKEN || stagingCronSecret(env);
+  return `Test-${createHmac("sha256", secret).update(`loop-staging:tester:${label}`).digest("hex").slice(0, 24)}-9`;
+}
+
+/** Code à 6 chiffres dont l'empreinte est en base, retrouvé avec la clé des codes (un million d'essais au plus). */
+export function codeFromHash(email: string, purpose: string, hash: string, key: Buffer): string | null {
+  for (let n = 0; n < 1_000_000; n++) {
+    const code = String(n).padStart(6, "0");
+    if (hashCode(email, purpose, code, key) === hash) return code;
+  }
+  return null;
+}
+
+/** Réponse d'un appel de l'API : statut, corps JSON (null s'il n'en est pas), type et début du corps, cookies posés. */
+export type ApiReply = { status: number; data: Record<string, unknown> | null; type: string; head: string; cookies: string[] };
+
+/**
+ * Session d'un navigateur : ses cookies, et l'en-tête Origin du site sur chaque requête qui modifie des données (comme un
+ * navigateur sur le site ; la protection CSRF de lib/server/http.ts l'exige).
+ */
+export class ApiSession {
+  readonly cookies = new Map<string, string>();
+  constructor(private readonly base: string, private readonly fetchImpl: FetchLike = fetch) {}
+
+  async call(method: string, path: string, payload?: unknown, extra: Record<string, string> = {}, timeoutMs = 60_000): Promise<ApiReply> {
+    const origin = new URL(this.base).origin;
+    const headers: Record<string, string> = { accept: "application/json", "user-agent": "loop-staging-tester" };
+    if (method !== "GET" && method !== "HEAD") headers.origin = origin;
+    if (payload !== undefined) headers["content-type"] = "application/json";
+    Object.assign(headers, extra);
+    for (const [name, value] of Object.entries(headers)) if (value === "") delete headers[name];
+    if (this.cookies.size) headers.cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+    const res = await this.fetchImpl(`${origin}${path}`, {
+      method, headers, redirect: "manual", body: payload === undefined ? undefined : JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs),
+    });
+    const cookies = res.headers.getSetCookie();
+    for (const line of cookies) {
+      const [pair] = line.split(";");
+      const at = pair.indexOf("=");
+      const name = pair.slice(0, at).trim(), value = pair.slice(at + 1).trim();
+      // Cookie effacé par le serveur (valeur vide, Max-Age=0 ou date passée).
+      if (!value || /;\s*max-age=0/i.test(line) || /;\s*expires=Thu, 01 Jan 1970/i.test(line)) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    const text = await res.text();
+    let data: Record<string, unknown> | null = null;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      data = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      data = null;
+    }
+    return { status: res.status, data, type: res.headers.get("content-type") ?? "", head: text.slice(0, 5), cookies };
+  }
+}
+
+export type TestStatus = "ok" | "echec" | "attention" | "non-teste";
+export type TestResult = { section: string; status: TestStatus; label: string };
+
+/** Échec d'un contrôle : ce qui était attendu et ce qui est arrivé (jamais une valeur secrète). */
+class Failure extends Error {}
+const expect = (condition: unknown, detail: string): void => {
+  if (!condition) throw new Failure(detail);
+};
+/** Statut attendu, sinon échec avec le statut et le message d'erreur de l'API. */
+const expectStatus = (reply: ApiReply, status: number | number[], what: string) => {
+  const wanted = [status].flat();
+  if (!wanted.includes(reply.status)) {
+    const error = typeof reply.data?.error === "string" ? ` (« ${reply.data.error.slice(0, 160)} »)` : "";
+    throw new Failure(`${what} : réponse ${reply.status}${error} au lieu de ${wanted.join(" ou ")}`);
+  }
+};
+const errorText = (reply: ApiReply) => (typeof reply.data?.error === "string" ? reply.data.error : "");
+
+type Me = { id?: string; role?: string; credit?: number };
+type CampaignView = { id: string; status: string; budget: number; commissionRate: number; reserved: number };
+type TransactionView = { id: string; ref: string; status: string; amount: number };
+const meOf = (reply: ApiReply): Me | null => (reply.data?.me as Me | undefined) ?? null;
+const listOf = <T>(reply: ApiReply, key: string): T[] => (Array.isArray(reply.data?.[key]) ? (reply.data![key] as T[]) : []);
+
+export type TesterContext = {
+  /** Adresse du staging (https://…, ou un serveur local pour l'essai). */
+  base: string;
+  env: StagingEnv;
+  db: TesterDb;
+  fetchImpl?: FetchLike;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Ligne de progression (journal du workflow). */
+  log?: (line: string) => void;
+};
+
+export const SECTIONS = [
+  "Inscription et connexion", "Rôles (Clipper, Annonceur, Admin)", "Campagnes", "Clips", "Suivi des vues",
+  "Gains et argent", "Paiement en ligne (Chargily, test)", "E-mails", "Permissions et sécurité",
+] as const;
+type Section = (typeof SECTIONS)[number];
+
+/**
+ * Parcours du staging, dans l'ordre : inscriptions (clipper et annonceur, code reçu par email), connexions, compte
+ * d'équipe avec double authentification, droits de chaque rôle, protection CSRF, recharge par virement confirmée,
+ * campagne approuvée puis terminée (budget rendu), clip refusé sans compte vérifié, relevé des vues, cohérence de
+ * l'argent (anomalies du tableau financier), paiement en ligne de test, mot de passe oublié, et en dernier le blocage
+ * des essais de mot de passe (qui bloque le compte clipper de test 15 minutes).
+ */
+export async function runStagingTests(ctx: TesterContext): Promise<TestResult[]> {
+  const { env, db } = ctx;
+  const fetchImpl = ctx.fetchImpl ?? fetch;
+  const now = ctx.now ?? Date.now;
+  const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const log = ctx.log ?? (() => {});
+  const results: TestResult[] = [];
+  const add = (section: Section, status: TestStatus, label: string) => {
+    results.push({ section, status, label });
+    log(`${{ ok: "✅", echec: "❌", attention: "⚠️", "non-teste": "⏭️" }[status]} [${section}] ${label}`);
+  };
+  const skip = (section: Section, label: string, why = "étape précédente en échec") => add(section, "non-teste", `${label} : non testé (${why})`);
+  /** Un contrôle : réussi, ou en échec avec la raison ; une erreur inattendue (réseau…) compte comme un échec. */
+  const check = async <T>(section: Section, label: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      const value = await fn();
+      add(section, "ok", label);
+      return value;
+    } catch (err) {
+      add(section, "echec", `${label} : ${err instanceof Failure ? err.message : `erreur ${(err as Error).name} ${(err as Error).message}`.slice(0, 200)}`);
+      return null;
+    }
+  };
+
+  const session = () => new ApiSession(ctx.base, fetchImpl);
+  const run = now().toString(36);
+  const key = codeKey({ CRON_SECRET: stagingCronSecret(env), CODE_SECRET: env.CODE_SECRET });
+  const box = stagingEmailBox(env);
+  log(`Essai ${run} sur ${new URL(ctx.base).origin}`);
+
+  /** Code du dernier email envoyé à cette adresse (inscription ou mot de passe oublié). */
+  const codeOf = async (email: string, purpose: "signup" | "reset") => {
+    const E = schema.emailCodes;
+    const [row] = await db.select({ codeHash: E.codeHash }).from(E).where(and(eq(E.email, email), eq(E.purpose, purpose)));
+    expect(row, `aucun code « ${purpose} » en base pour cette adresse`);
+    const code = codeFromHash(email, purpose, row!.codeHash, key);
+    expect(code, "code introuvable avec la clé du staging (CRON_SECRET ou CODE_SECRET différents de ceux du site ?)");
+    return code!;
+  };
+
+  let emailsSent = 0;
+  const signup = async (role: "clipper" | "agence", email: string, password: string, name: string) => {
+    const s = session();
+    const reply = await s.call("POST", "/api/auth/signup", { role, name, contact: role === "agence" ? "Tests automatiques" : undefined, email, country: "Algérie", password, terms: true, adult: true, locale: "fr" });
+    expectStatus(reply, 200, "inscription");
+    emailsSent++;
+    // Fin de la minute pendant laquelle cette boîte ne reçoit pas d'autre code (limite codeResend).
+    const sentAt = now();
+    const verified = await s.call("POST", "/api/auth/verify", { email, code: await codeOf(email, "signup") });
+    expectStatus(verified, 200, "code de l'email");
+    return { s, cookies: verified.cookies, sentAt };
+  };
+
+  // ---------- Inscription et connexion ----------
+  const clipperEmail = `loop-test-clipper-${run}@example.com`, agencyEmail = `loop-test-annonceur-${run}@example.com`;
+  const clipperPassword = `Clip-${randomBytes(12).toString("hex")}-1`, agencyPassword = `Annonce-${randomBytes(12).toString("hex")}-2`;
+  let clipper: ApiSession | null = null, agency: ApiSession | null = null, sessionCookie: string | undefined;
+  let clipperCodeAt = now();
+  if (!box) {
+    add("Inscription et connexion", "echec", "Inscription : pas de boîte unique du staging (EMAIL_REDIRECT_TO). Les codes partiraient vers les adresses de test, qui n'existent pas : ajoutez EMAIL_REDIRECT_TO=<votre adresse> à STAGING_ENV, ou utilisez l'expéditeur de test de Resend.");
+  } else {
+    const c = await check("Inscription et connexion", "Inscription d'un clipper avec le code reçu par email", () => signup("clipper", clipperEmail, clipperPassword, `Clipper de test ${run}`));
+    clipper = c?.s ?? null;
+    clipperCodeAt = c?.sentAt ?? now();
+    sessionCookie = c?.cookies.find((line) => line.startsWith("cb_session="));
+    agency = (await check("Inscription et connexion", "Inscription d'un annonceur avec le code reçu par email", () => signup("agence", agencyEmail, agencyPassword, `Annonceur de test ${run}`)))?.s ?? null;
+  }
+  if (clipper) {
+    await check("Inscription et connexion", "Déconnexion, puis l'ancienne session ne vaut plus rien", async () => {
+      const old = new Map(clipper!.cookies);
+      expectStatus(await clipper!.call("POST", "/api/auth/logout"), 200, "déconnexion");
+      const replay = session();
+      for (const [name, value] of old) replay.cookies.set(name, value);
+      const state = await replay.call("GET", "/api/state");
+      expect(state.status === 200 && state.data?.user === null, "l'ancienne session ouvre encore le compte");
+    });
+    await check("Inscription et connexion", "Mauvais mot de passe refusé", async () => {
+      const reply = await session().call("POST", "/api/auth/login", { email: clipperEmail, password: `${clipperPassword}x` });
+      expectStatus(reply, 400, "connexion avec un mauvais mot de passe");
+    });
+    await check("Inscription et connexion", "Connexion par mot de passe", async () => {
+      expectStatus(await clipper!.call("POST", "/api/auth/login", { email: clipperEmail, password: clipperPassword }), 200, "connexion");
+      const me = meOf(await clipper!.call("GET", "/api/state"));
+      expect(me?.role === "clipper", `rôle « ${me?.role} » au lieu de clipper`);
+    });
+  } else skip("Inscription et connexion", "Déconnexion et connexion");
+
+  // ---------- Compte d'équipe (Admin) ----------
+  let team: ApiSession | null = null;
+  const teamPassword = testerPassword(env, "equipe");
+  const teamId = await check("Rôles (Clipper, Annonceur, Admin)", "Compte d'équipe de test prêt dans la base du staging", async () => {
+    const U = schema.users;
+    const [row] = await db.select({ id: U.id }).from(U).where(eq(U.email, TEST_TEAM_EMAIL));
+    const passwordHash = await hashPassword(teamPassword);
+    if (row) {
+      await db.update(U).set({ passwordHash, status: "Actif", role: "admin" }).where(eq(U.id, row.id));
+      return row.id;
+    }
+    const id = newId();
+    await db.insert(U).values({ id, role: "admin", email: TEST_TEAM_EMAIL, name: "Équipe de test automatique", passwordHash });
+    return id;
+  });
+  if (teamId) {
+    team = await check("Rôles (Clipper, Annonceur, Admin)", "Connexion de l'équipe avec la double authentification", async () => {
+      const s = session();
+      const login = await s.call("POST", "/api/auth/login", { email: TEST_TEAM_EMAIL, password: teamPassword });
+      expectStatus(login, 200, "mot de passe de l'équipe");
+      const step = login.data?.twoFactor;
+      expect(step === "setup" || step === "code", "la connexion de l'équipe ne demande pas de double authentification");
+      // Session en attente du code : rien de l'équipe n'est encore permis.
+      expectStatus(await s.call("GET", "/api/admin/users"), 401, "API de l'équipe avant le code");
+      let secret: string, lastStep = 0;
+      if (step === "setup") secret = String(login.data?.secret ?? "");
+      else {
+        const [row] = await db.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, teamId));
+        expect(row, "clé de double authentification absente de la base");
+        secret = row!.secret;
+        lastStep = row!.lastStep;
+      }
+      // Mauvais code refusé.
+      const valid = new Set([-1, 0, 1].map((d) => totpCode(secret, totpStep(now()) + d)));
+      const wrong = ["123456", "654321", "111111", "222222"].find((c) => !valid.has(c))!;
+      expectStatus(await s.call("POST", "/api/auth/2fa", { code: wrong, ...(step === "setup" ? { secret } : {}) }), 400, "mauvais code de double authentification");
+      // Un code ne sert qu'une fois : après un essai récent, attendre le pas suivant.
+      let target = Math.max(totpStep(now()), lastStep + 1);
+      if (target > totpStep(now()) + 1) {
+        await sleep((target - 1) * TOTP_PERIOD * 1000 - now() + 1_000);
+        target = Math.max(totpStep(now()), lastStep + 1);
+      }
+      expectStatus(await s.call("POST", "/api/auth/2fa", { code: totpCode(secret, target), ...(step === "setup" ? { secret } : {}) }), 200, "code de double authentification");
+      expectStatus(await s.call("GET", "/api/admin/users"), 200, "API de l'équipe après le code");
+      return s;
+    });
+  } else skip("Rôles (Clipper, Annonceur, Admin)", "Connexion de l'équipe");
+
+  // ---------- Droits de chaque rôle ----------
+  await check("Rôles (Clipper, Annonceur, Admin)", "Sans session : API privées refusées (401)", async () => {
+    const s = session();
+    for (const [method, path] of [["GET", "/api/admin/users"], ["POST", "/api/campaigns"], ["POST", "/api/credit"], ["POST", "/api/clips"]] as const) {
+      expectStatus(await s.call(method, path, method === "POST" ? {} : undefined), 401, `${method} ${path}`);
+    }
+  });
+  if (clipper) {
+    await check("Rôles (Clipper, Annonceur, Admin)", "Clipper : API de l'équipe et des annonceurs refusées (403)", async () => {
+      for (const [method, path] of [["GET", "/api/admin/users"], ["GET", "/api/admin/finance"], ["POST", "/api/campaigns"], ["POST", "/api/credit"]] as const) {
+        expectStatus(await clipper!.call(method, path, method === "POST" ? {} : undefined), 403, `${method} ${path}`);
+      }
+    });
+  } else skip("Rôles (Clipper, Annonceur, Admin)", "Droits du clipper");
+  if (agency) {
+    await check("Rôles (Clipper, Annonceur, Admin)", "Annonceur : API de l'équipe et des clippers refusées (403)", async () => {
+      const me = meOf(await agency!.call("GET", "/api/state"));
+      expect(me?.role === "agence", `rôle « ${me?.role} » au lieu de agence`);
+      for (const [method, path] of [["GET", "/api/admin/users"], ["POST", "/api/clips"], ["POST", "/api/social"], ["POST", "/api/withdrawals"]] as const) {
+        expectStatus(await agency!.call(method, path, method === "POST" ? {} : undefined), 403, `${method} ${path}`);
+      }
+    });
+  } else skip("Rôles (Clipper, Annonceur, Admin)", "Droits de l'annonceur");
+
+  // ---------- Recharge, campagne et argent ----------
+  let campaign: CampaignView | null = null, topUp = 0, rechargeId = "";
+  if (agency && team) {
+    const credited = await check("Gains et argent", "Recharge par virement annoncée puis confirmée par l'équipe (montant contrôlé)", async () => {
+      const settings = ((await agency!.call("GET", "/api/state")).data?.settings ?? {}) as { minBudget?: number; commissionRate?: number };
+      const budget = Math.max(50_000, settings.minBudget ?? 0);
+      topUp = fundingCost(budget, settings.commissionRate ?? 15) + 2_500;
+      const announced = await agency!.call("POST", "/api/credit", { amount: topUp, method: "virement bancaire" });
+      expectStatus(announced, 201, "recharge annoncée");
+      const tx = listOf<TransactionView>(await agency!.call("GET", "/api/state"), "transactions").find((t) => t.ref === announced.data?.ref);
+      expect(tx && tx.status === "En cours", "recharge introuvable ou déjà traitée");
+      // Montant différent de celui annoncé : refusé (l'équipe confirme ce qu'elle voit).
+      expectStatus(await team!.call("POST", `/api/transactions/${tx!.id}/review`, { approve: true, expectedAmount: topUp - 1 }), 409, "confirmation avec un autre montant");
+      expectStatus(await team!.call("POST", `/api/transactions/${tx!.id}/review`, { approve: true, expectedAmount: topUp }), 200, "confirmation de la recharge");
+      const me = meOf(await agency!.call("GET", "/api/state"));
+      expect(me?.credit === topUp, `crédit ${me?.credit} au lieu de ${topUp}`);
+      rechargeId = tx!.id;
+      return budget;
+    });
+    if (rechargeId) {
+      await check("Permissions et sécurité", "Facture de la recharge : PDF pour l'annonceur, refusée à un autre compte", async () => {
+        const own = await agency!.call("GET", `/api/transactions/${rechargeId}/document`);
+        expectStatus(own, 200, "facture de l'annonceur");
+        expect(own.type.startsWith("application/pdf") && own.head === "%PDF-", `type « ${own.type} » au lieu d'un PDF`);
+        if (clipper) expectStatus(await clipper.call("GET", `/api/transactions/${rechargeId}/document`), [403, 404], "facture demandée par un clipper");
+      });
+    }
+    if (credited) {
+      campaign = await check("Campagnes", "Campagne créée par l'annonceur, en attente de l'équipe", async () => {
+        const created = await agency!.call("POST", "/api/campaigns", {
+          title: `Campagne de test ${run}`, category: "Test", rate: 100, budget: credited, minPayout: 0, maxPayout: 10_000,
+          platforms: ["YouTube"], rules: ["Campagne créée par les tests automatiques du staging"],
+        });
+        expectStatus(created, 201, "création");
+        const c = listOf<CampaignView>(await agency!.call("GET", "/api/state"), "campaigns").find((x) => x.id === created.data?.id);
+        expect(c?.status === "En attente", `statut « ${c?.status} » au lieu de En attente`);
+        return c!;
+      });
+    }
+    if (campaign) {
+      const cost = fundingCost(campaign.budget, campaign.commissionRate);
+      const approved = await check("Campagnes", "Approbation par l'équipe : budget et commission prélevés une fois, montant contrôlé", async () => {
+        expectStatus(await agency!.call("PATCH", `/api/campaigns/${campaign!.id}`, { status: "Active" }), 400, "approbation par l'annonceur lui-même");
+        expectStatus(await team!.call("PATCH", `/api/campaigns/${campaign!.id}`, { status: "Active", expectedCost: cost - 1 }), 409, "approbation avec un autre montant");
+        expectStatus(await team!.call("PATCH", `/api/campaigns/${campaign!.id}`, { status: "Active", expectedCost: cost }), 200, "approbation");
+        const state = await agency!.call("GET", "/api/state");
+        const c = listOf<CampaignView>(state, "campaigns").find((x) => x.id === campaign!.id);
+        expect(c?.status === "Active" && c.reserved === cost, `campagne « ${c?.status} », réserve ${c?.reserved} au lieu de ${cost}`);
+        expect(meOf(state)?.credit === topUp - cost, `crédit ${meOf(state)?.credit} au lieu de ${topUp - cost}`);
+        return true;
+      });
+      if (approved && clipper) {
+        await check("Campagnes", "Campagne visible par les clippers", async () => {
+          const c = listOf<CampaignView>(await clipper!.call("GET", "/api/state"), "campaigns").find((x) => x.id === campaign!.id);
+          expect(c?.status === "Active", "campagne absente de la liste du clipper");
+        });
+      }
+    } else skip("Campagnes", "Approbation de la campagne");
+  } else {
+    skip("Gains et argent", "Recharge par virement");
+    skip("Campagnes", "Création et approbation d'une campagne");
+  }
+
+  // ---------- Clips ----------
+  if (clipper && campaign) {
+    const clip = { campaignId: campaign.id, title: `Clip de test ${run}`, links: [{ platform: "YouTube", url: "https://www.youtube.com/watch?v=aaaaaaaaaaa" }] };
+    await check("Clips", "Clip refusé avant d'avoir rejoint la campagne", async () => {
+      const reply = await clipper!.call("POST", "/api/clips", clip);
+      expectStatus(reply, 400, "clip sans adhésion");
+      expect(errorText(reply).startsWith("Rejoignez la campagne"), `message « ${errorText(reply)} »`);
+    });
+    await check("Clips", "Adhésion à la campagne", async () => {
+      expectStatus(await clipper!.call("POST", `/api/campaigns/${campaign!.id}/membership`, { joined: true }), 200, "adhésion");
+    });
+    await check("Clips", env.YOUTUBE_API_KEY ? "Compte YouTube : vérification par l'API de YouTube (compte de test introuvable, refus attendu)" : "Compte YouTube : vérification refusée proprement sans clé YouTube (attendu)", async () => {
+      const added = await clipper!.call("POST", "/api/social", { platform: "YouTube", handle: `loop-test-${run}` });
+      expectStatus(added, 201, "ajout du compte");
+      const verify = await clipper!.call("POST", `/api/social/${String(added.data?.id)}/verify`);
+      if (env.YOUTUBE_API_KEY) {
+        expect(verify.status !== 502, "l'API de YouTube a refusé la demande : clé YOUTUBE_API_KEY invalide ou API « YouTube Data API v3 » non activée");
+        expectStatus(verify, 400, "vérification d'un compte inexistant");
+      } else expectStatus(verify, 503, "vérification sans clé");
+    });
+    await check("Clips", "Clip refusé sans compte YouTube vérifié", async () => {
+      const reply = await clipper!.call("POST", "/api/clips", clip);
+      expectStatus(reply, 400, "clip sans compte vérifié");
+      expect(errorText(reply).startsWith("Vérifiez d'abord votre compte YouTube"), `message « ${errorText(reply)} »`);
+    });
+    add("Clips", "non-teste", "Publication d'un vrai clip : non testé ici (il faut une vraie chaîne YouTube vérifiée : test à faire depuis le téléphone)");
+  } else skip("Clips", "Envoi d'un clip");
+
+  // ---------- Suivi des vues ----------
+  const cronSecret = stagingCronSecret(env);
+  await check("Suivi des vues", "Relevé des vues : refusé sans le secret (401)", async () => {
+    expectStatus(await session().call("GET", "/api/cron/views"), 401, "relevé sans secret");
+  });
+  await check("Suivi des vues", "Relevé des vues : accepté avec le secret de la tâche planifiée", async () => {
+    const reply = await session().call("GET", "/api/cron/views", undefined, { authorization: `Bearer ${cronSecret}` }, 330_000);
+    expectStatus(reply, 200, "relevé");
+    expect(reply.data?.ok === true, "réponse sans ok: true");
+  });
+  const health = await session().call("GET", "/api/health");
+  const views = String(health.data?.views ?? `réponse ${health.status}`);
+  add("Suivi des vues", views === "ok" || views === "never" ? "ok" : "attention", `État du relevé des vues : ${views}`);
+
+  // ---------- Fin de la campagne, cohérence de l'argent ----------
+  if (campaign && team && agency) {
+    await check("Gains et argent", "Campagne terminée par l'équipe : budget non dépensé rendu à l'annonceur", async () => {
+      expectStatus(await team!.call("PATCH", `/api/campaigns/${campaign!.id}`, { status: "Terminée" }), 200, "fin de la campagne");
+      const state = await agency!.call("GET", "/api/state");
+      const c = listOf<CampaignView>(state, "campaigns").find((x) => x.id === campaign!.id);
+      expect(c?.status === "Terminée", `statut « ${c?.status} »`);
+      expect(meOf(state)?.credit === topUp, `crédit ${meOf(state)?.credit} au lieu de ${topUp} (budget et commission rendus, rien n'a été dépensé)`);
+    });
+  } else skip("Gains et argent", "Fin de campagne et remboursement");
+  if (team) {
+    await check("Gains et argent", "Registre de l'argent cohérent (crédits, réserves des campagnes, gains des clippers)", async () => {
+      const reply = await team!.call("GET", "/api/admin/finance");
+      expectStatus(reply, 200, "tableau financier");
+      const anomalies = (Array.isArray(reply.data?.anomalies) ? reply.data!.anomalies : []) as { code: string; severity: string }[];
+      const critical = anomalies.filter((a) => a.severity === "critique");
+      // Codes seulement : les détails nomment des comptes du staging, et les journaux du dépôt sont publics.
+      expect(!critical.length, `${critical.length} anomalie(s) critique(s) : ${[...new Set(critical.map((a) => a.code))].join(", ")} (détail : espace Admin, Finances)`);
+      const attention = anomalies.filter((a) => a.severity === "attention");
+      if (attention.length) add("Gains et argent", "attention", `Tableau financier : ${attention.length} point(s) à regarder (${[...new Set(attention.map((a) => a.code))].join(", ")})`);
+    });
+  } else skip("Gains et argent", "Cohérence du registre");
+  add("Gains et argent", "non-teste", "Gains d'un vrai clip (vues × tarif) : non testé ici (il faut un clip validé avec de vraies vues ; règles couvertes par les tests de la CI)");
+
+  // ---------- Paiement en ligne (Chargily, mode test) ----------
+  if (!env.CHARGILY_SECRET_KEY) skip("Paiement en ligne (Chargily, test)", "Page de paiement de test", "pas de clé Chargily de test dans STAGING_ENV");
+  else if (agency) {
+    await check("Paiement en ligne (Chargily, test)", "Page de paiement de test créée chez Chargily (aucune carte débitée)", async () => {
+      const reply = await agency!.call("POST", "/api/credit/checkout", { amount: 10_000, method: "carte CIB" });
+      expectStatus(reply, 201, "paiement en ligne");
+      expect(reply.data?.simulated === false, "paiement simulé au lieu de Chargily");
+      let host = "";
+      try {
+        host = new URL(String(reply.data?.checkoutUrl)).hostname;
+      } catch {
+        // Adresse illisible : refusée ci-dessous.
+      }
+      expect(/(^|\.)chargily\.(?:net|dz|com)$/.test(host), "la page de paiement n'est pas chez Chargily");
+    });
+  } else skip("Paiement en ligne (Chargily, test)", "Page de paiement de test");
+
+  // ---------- Mot de passe oublié (un code par minute et par boîte : après celui de l'inscription) ----------
+  let clipperCurrent = clipperPassword;
+  if (clipper) {
+    const wait = clipperCodeAt + 61_000 - now();
+    if (wait > 0) {
+      log(`Attente de ${Math.ceil(wait / 1000)} s : un code par minute et par boîte mail.`);
+      await sleep(wait);
+    }
+    await check("Inscription et connexion", "Mot de passe oublié : code reçu par email, nouveau mot de passe, l'ancien ne marche plus", async () => {
+      const s = session();
+      expectStatus(await s.call("POST", "/api/auth/forgot", { email: clipperEmail, locale: "fr" }), 200, "demande du code");
+      emailsSent++;
+      const newPassword = `Nouveau-${randomBytes(12).toString("hex")}-3`;
+      expectStatus(await s.call("POST", "/api/auth/reset", { email: clipperEmail, code: await codeOf(clipperEmail, "reset"), password: newPassword }), 200, "nouveau mot de passe");
+      clipperCurrent = newPassword;
+      expectStatus(await session().call("POST", "/api/auth/login", { email: clipperEmail, password: clipperPassword }), 400, "connexion avec l'ancien mot de passe");
+      expectStatus(await session().call("POST", "/api/auth/login", { email: clipperEmail, password: newPassword }), 200, "connexion avec le nouveau mot de passe");
+    });
+    await check("Permissions et sécurité", "Mot de passe oublié d'une adresse inconnue : même réponse (aucun compte révélé)", async () => {
+      const unknown = await session().call("POST", "/api/auth/forgot", { email: `loop-test-inconnu-${run}@example.com` });
+      expectStatus(unknown, 200, "adresse inconnue");
+      expect(JSON.stringify(unknown.data) === JSON.stringify({ ok: true }), "réponse différente de celle d'un compte inscrit");
+    });
+  } else skip("Inscription et connexion", "Mot de passe oublié");
+
+  // ---------- E-mails ----------
+  if (box) {
+    add("E-mails", emailsSent ? "ok" : "echec", `${emailsSent} email(s) accepté(s) par Resend et envoyé(s) à la boîte unique du staging (codes d'inscription et de mot de passe oublié) : à retrouver dans la boîte, objet « [Staging, pour loop-test-… ] »`);
+  } else skip("E-mails", "Envoi des codes", "pas de boîte unique du staging");
+  const healthEnd = await session().call("GET", "/api/health");
+  add("E-mails", healthEnd.data?.email === "ok" ? "ok" : "echec", `État de l'envoi des emails : ${String(healthEnd.data?.email ?? `réponse ${healthEnd.status}`)}`);
+
+  // ---------- Permissions et sécurité ----------
+  if (sessionCookie) {
+    await check("Permissions et sécurité", "Cookie de session : HttpOnly, Secure, SameSite=Lax", async () => {
+      for (const flag of [/;\s*httponly/i, /;\s*secure/i, /;\s*samesite=lax/i]) expect(flag.test(sessionCookie!), `attribut absent : ${flag.source.replace(/^;\\s\*/, "")}`);
+    });
+  } else skip("Permissions et sécurité", "Cookie de session");
+  if (clipper) {
+    await check("Permissions et sécurité", "Requête venue d'un autre site refusée (CSRF), même avec une session", async () => {
+      const s = session();
+      expectStatus(await s.call("POST", "/api/auth/login", { email: clipperEmail, password: clipperCurrent }), 200, "connexion");
+      expectStatus(await s.call("PATCH", "/api/me", { bio: "Compte de test automatique" }, { origin: "https://site-malveillant.example" }), 403, "origine d'un autre site");
+      expectStatus(await s.call("PATCH", "/api/me", { bio: "Compte de test automatique" }, { origin: "", "sec-fetch-site": "cross-site" }), 403, "requête cross-site sans origine");
+      expectStatus(await s.call("PATCH", "/api/me", { bio: "Compte de test automatique" }), 200, "même requête depuis le site");
+    });
+    // En dernier : bloque le compte clipper de test 15 minutes depuis cette adresse IP.
+    await check("Permissions et sécurité", "Essais de mot de passe bloqués (429) après 10 échecs, même avec le bon mot de passe ensuite", async () => {
+      const s = session();
+      let blockedAt = 0;
+      for (let attempt = 1; attempt <= 12 && !blockedAt; attempt++) {
+        const reply = await s.call("POST", "/api/auth/login", { email: clipperEmail, password: `${clipperCurrent}-faux-${attempt}` });
+        if (reply.status === 429) blockedAt = attempt;
+        else expectStatus(reply, 400, `essai ${attempt}`);
+      }
+      expect(blockedAt, "toujours pas bloqué après 12 essais");
+      expectStatus(await s.call("POST", "/api/auth/login", { email: clipperEmail, password: clipperCurrent }), 429, "bon mot de passe pendant le blocage");
+    });
+  } else skip("Permissions et sécurité", "CSRF et blocage des essais de mot de passe");
+  return results;
+}
+
+/** Résumé Markdown (page de l'exécution du workflow) : un tableau par section, puis le total. */
+export function testsSummary(results: TestResult[]): string {
+  const mark = { ok: "✅", echec: "❌", attention: "⚠️", "non-teste": "⏭️" } as const;
+  const count = (status: TestStatus) => results.filter((r) => r.status === status).length;
+  const lines = [`### Tests du staging : ${count("ok")} réussis, ${count("echec")} en échec, ${count("attention")} à regarder, ${count("non-teste")} non testés`, ""];
+  for (const section of SECTIONS) {
+    const rows = results.filter((r) => r.section === section);
+    if (!rows.length) continue;
+    lines.push(`**${section}**`, "", ...rows.map((r) => `- ${mark[r.status]} ${r.label}`), "");
+  }
+  return lines.join("\n");
+}

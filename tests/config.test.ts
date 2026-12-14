@@ -1,9 +1,10 @@
 // Configuration de production (lib/server/config.ts) : variables obligatoires (base, Resend, expéditeur, secret de la
 // tâche planifiée), valeurs mal écrites, clé de test de Chargily refusée en production (sur Vercel comme ailleurs), clé des codes email,
-// adresses des alertes (ALERT_EMAIL : facultative, avertissement si absente, refusée si mal écrite).
+// adresses des alertes (ALERT_EMAIL : facultative, avertissement si absente, refusée si mal écrite), boîte unique du
+// staging (EMAIL_REDIRECT_TO : déploiement de test seulement, refusée en production).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertProductionConfig, productionConfigErrors, productionConfigWarnings } from "../lib/server/config";
+import { assertProductionConfig, emailRedirect, productionConfigErrors, productionConfigWarnings } from "../lib/server/config";
 
 const VALID = {
   DATABASE_URL: "postgres://clipboost:secret@db.example.dz:5432/clipboost",
@@ -72,4 +73,34 @@ test("adresses des alertes : facultatives (avertissement), une ou plusieurs, ref
   for (const value of ["equipe", "equipe@clipboost", "a@loop.demo,,b@loop.demo", "a@loop.demo; b@loop.demo", "Équipe <a@loop.demo>"]) {
     assert.match(errorsWith({ ALERT_EMAIL: value }).join(), /^ALERT_EMAIL invalide/, value);
   }
+});
+
+test("boîte unique du staging : déploiement de test ou développement seulement, refusée en production", () => {
+  const TO = "moi@exemple.dz";
+  // Staging (déploiement de test de Vercel) : acceptée, avec un avertissement ; mal écrite : refusée.
+  for (const VERCEL_ENV of ["preview", "development"]) {
+    assert.deepEqual(errorsWith({ VERCEL_ENV, EMAIL_REDIRECT_TO: TO }), [], VERCEL_ENV);
+    assert.match(productionConfigWarnings({ ...VALID, VERCEL_ENV, EMAIL_REDIRECT_TO: TO }).join(), /EMAIL_REDIRECT_TO : tous les emails partent vers une seule boîte/);
+    for (const bad of ["moi", "a@exemple.dz, b@exemple.dz", "Moi <moi@exemple.dz>"]) {
+      assert.match(errorsWith({ VERCEL_ENV, EMAIL_REDIRECT_TO: bad }).join(), /^EMAIL_REDIRECT_TO invalide/, bad);
+    }
+  }
+  // Production, sur Vercel comme ailleurs : le serveur refuse de démarrer (et la construction de production échoue).
+  for (const VERCEL_ENV of ["production", undefined, ""]) {
+    assert.match(errorsWith({ VERCEL_ENV, EMAIL_REDIRECT_TO: TO }).join(), /^EMAIL_REDIRECT_TO est réservée au staging/, String(VERCEL_ENV));
+    assert.throws(() => assertProductionConfig({ ...VALID, VERCEL_ENV, EMAIL_REDIRECT_TO: TO }), /EMAIL_REDIRECT_TO est réservée au staging/);
+  }
+  assert.deepEqual(errorsWith({ EMAIL_REDIRECT_TO: " " }), []);
+  assert.deepEqual(productionConfigWarnings({ ...VALID, EMAIL_REDIRECT_TO: TO }), []);
+
+  // Adresse utilisée par l'envoi : jamais en production, même si le serveur démarrait quand même.
+  assert.equal(emailRedirect({ VERCEL_ENV: "preview", NODE_ENV: "production", EMAIL_REDIRECT_TO: ` ${TO} ` }), TO);
+  assert.equal(emailRedirect({ VERCEL_ENV: "development", NODE_ENV: "production", EMAIL_REDIRECT_TO: TO }), TO);
+  assert.equal(emailRedirect({ NODE_ENV: "development", EMAIL_REDIRECT_TO: TO }), TO);
+  assert.equal(emailRedirect({ NODE_ENV: "test", EMAIL_REDIRECT_TO: TO }), TO);
+  assert.equal(emailRedirect({ VERCEL_ENV: "production", NODE_ENV: "production", EMAIL_REDIRECT_TO: TO }), null);
+  assert.equal(emailRedirect({ VERCEL_ENV: "production", NODE_ENV: "development", EMAIL_REDIRECT_TO: TO }), null);
+  assert.equal(emailRedirect({ NODE_ENV: "production", EMAIL_REDIRECT_TO: TO }), null);
+  assert.equal(emailRedirect({ VERCEL_ENV: "preview", NODE_ENV: "production", EMAIL_REDIRECT_TO: "a@exemple.dz, b@exemple.dz" }), null);
+  assert.equal(emailRedirect({ VERCEL_ENV: "preview", NODE_ENV: "production" }), null);
 });

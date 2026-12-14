@@ -4,7 +4,8 @@
 // faux succès à l'inscription (503, code jamais reçu effacé), mot de passe oublié : même réponse qu'une adresse inconnue
 // même si l'email ne part pas (échec suivi, code effacé), production sans clé refusée, un seul code par minute et par
 // boîte mail, email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié), inscription d'une
-// adresse déjà inscrite : même réponse qu'une nouvelle adresse, et un email sans code à son titulaire.
+// adresse déjà inscrite : même réponse qu'une nouvelle adresse, et un email sans code à son titulaire. Staging : boîte
+// unique (EMAIL_REDIRECT_TO), jamais en production.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -256,4 +257,28 @@ test("email du code dans la langue de l'interface (fr, en, ar) ; mot de passe ou
   assert.match(sent[1].body.subject, /^Reset your .+ password$/);
   const code = /^Your code: (\d{6})\n/.exec(sent[1].body.text)?.[1] ?? "";
   ok(await client({ ip: ip() })("POST", "/api/auth/reset", { email, code, password: `${PASSWORD}-nouveau` }), "code de réinitialisation reçu");
+});
+
+test("staging, boîte unique (EMAIL_REDIRECT_TO) : chaque email part vers elle, destinataire rappelé dans l'objet ; jamais en production", async () => {
+  const BOX = "boite-du-staging@exemple.dz";
+  setEnv({ EMAIL_REDIRECT_TO: BOX, VERCEL_ENV: "preview" });
+  try {
+    // Inscription de deux comptes : les deux codes arrivent dans la même boîte, chacun dit pour quelle adresse.
+    const emails = [newEmail(), newEmail()];
+    for (const email of emails) {
+      replies = [delivered];
+      ok(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(email)), "inscription");
+    }
+    assert.deepEqual(sent.map((s) => s.body.to), [BOX, BOX]);
+    emails.forEach((email, i) => assert.equal(sent[i].body.subject.startsWith(`[Staging, pour ${email}] Votre code de vérification `), true, sent[i].body.subject));
+    ok(await client({ ip: ip() })("POST", "/api/auth/verify", { email: emails[1], code: codeIn(sent[1]) }), "code reçu dans la boîte unique");
+    // Production : la variable est ignorée, l'email part à son destinataire (le serveur refuse d'ailleurs de démarrer).
+    setEnv({ VERCEL_ENV: "production" });
+    const email = newEmail();
+    replies = [delivered];
+    ok(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(email)), "inscription en production");
+    assert.deepEqual([sent[2].body.to, sent[2].body.subject.startsWith("Votre code de vérification ")], [email, true]);
+  } finally {
+    setEnv({ EMAIL_REDIRECT_TO: undefined, VERCEL_ENV: undefined });
+  }
 });

@@ -1,0 +1,38 @@
+# Relevé des vues du staging (README, section « Staging »). Vercel ne lance pas de tâche planifiée sur un déploiement de
+# test, et son offre gratuite refuse une tâche toutes les heures : GitHub Actions appelle donc l'adresse du relevé du
+# staging avec son secret, toutes les heures comme Vercel Cron en production. La route ne relève que toutes les 6 heures
+# (les autres appels ne font rien) et clôture les semaines terminées du classement.
+# Gratuit sur un dépôt public. Sans secret STAGING_ENV, ne fait rien. Une tâche planifiée ne tourne que depuis la branche
+# par défaut (main) ; « Run workflow » la lance à la main. GitHub suspend les tâches planifiées d'un dépôt public sans
+# activité depuis 60 jours : « Enable workflow » dans l'onglet Actions les relance.
+name: Relevé des vues du staging
+
+on:
+  schedule:
+    # Minute 23 : les heures pile sont les plus chargées chez GitHub, qui y retarde les tâches planifiées.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-releve
+  cancel-in-progress: false
+
+jobs:
+  releve:
+    name: Relevé des vues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Appel du relevé des vues du staging
+        env:
+          STAGING_ENV: ${{ secrets.STAGING_ENV }}
+        run: npx tsx scripts/staging.mts releve
