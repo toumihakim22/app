@@ -23,7 +23,7 @@ const stepIcons: ReactNode[] = [
 export default function HowItWorks({ t }: { t: LandingText }) {
   const { how } = t;
   return (
-    <section id="comment-ca-marche" className="scroll-mt-20 bg-surface py-20 lg:py-28">
+    <section id="produit" className="scroll-mt-20 bg-surface py-20 lg:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionTitle eyebrow={how.eyebrow} title={how.title} text={how.text} />
         <ol className="mt-12 grid gap-4 lg:mt-14 lg:grid-cols-3">

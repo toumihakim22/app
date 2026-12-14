@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LANDING, LANG_META, LANGS, formatDA, isLang, type LandingText } from "../data/landing";
+import { LANDING, LANG_META, LANGS, PRICING, formatDA, isLang, type LandingText } from "../data/landing";
+import { DEFAULT_SETTINGS } from "../lib/server/settings";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -34,7 +35,7 @@ test("chaque langue a son adresse, son sens d'écriture et des textes traduits",
   assert.deepEqual(LANGS.map((l) => LANG_META[l].dir), ["ltr", "ltr", "rtl"]);
   assert.ok(isLang("ar") && !isLang("espace") && !isLang(undefined));
   // Aucun texte vide, ni texte français resté tel quel dans une autre langue (hors noms propres, sigles et nombres).
-  const same = new Set([".", "FAQ", "Yacine B.", "Amira K.", "Studio Nova", "YB", "AK", "SN", "4", "180+", "12 400+", "+248 300", "+12,4 %"]);
+  const same = new Set([".", "FAQ", "Yacine B.", "Amira K.", "Studio Nova", "YB", "AK", "SN", "3", "4", "0 DA", "15 %", "+248 300", "+12,4 %", "TikTok", "Instagram", "YouTube Shorts", "Facebook"]);
   const fr = leaves(LANDING.fr);
   for (const lang of ["en", "ar"] as const) {
     leaves(LANDING[lang]).forEach((s, i) => {
@@ -56,4 +57,25 @@ test("accueil neutre : aucun pays, aucune ville, aucun moyen de paiement local, 
   assert.equal(formatDA(-1500), "−1 500 DA");
   // Le montant minimum de retrait est inséré par la page dans chaque langue (« {amount} »).
   for (const lang of LANGS) assert.match(LANDING[lang].hero.withdraw, /\{amount\}/, lang);
+});
+
+test("tarifs de l'accueil : ceux de la plateforme (DEFAULT_SETTINGS), dans chaque langue", () => {
+  for (const [key, value] of Object.entries(PRICING)) assert.equal(value, DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS], key);
+  for (const lang of LANGS) {
+    const text = leaves(LANDING[lang].pricing).join("\n");
+    for (const amount of [PRICING.minWithdraw, PRICING.instantMinFee, PRICING.minBudget]) assert.ok(text.includes(formatDA(amount)), `${lang} : ${formatDA(amount)}`);
+    assert.match(text, new RegExp(`${PRICING.commissionRate}\\s?%`), lang);
+    assert.match(text, new RegExp(`${PRICING.instantFeePercent}\\s?%`), lang);
+  }
+});
+
+test("accueil honnête : plateformes relevées à la main signalées, aucun chiffre d'audience inventé", () => {
+  for (const lang of LANGS) {
+    const t = LANDING[lang];
+    assert.deepEqual(t.platforms.items.map((p) => [p.name, p.auto]), [["TikTok", false], ["Instagram", true], ["YouTube Shorts", true], ["Facebook", false]], lang);
+    assert.ok(!t.stats.items.some((s) => /\+$|M$|مليون/.test(s.value.trim())), `${lang} : chiffre d'audience dans la bande`);
+  }
+  // Menu : Produit, Créateurs, Annonceurs, Tarifs, Ressources (et les sections portent ces ancres).
+  const page = ["Header.tsx", "HowItWorks.tsx", "Audiences.tsx", "Platforms.tsx", "Pricing.tsx", "Faq.tsx"].map((f) => readFileSync(join(ROOT, "components", "landing", f), "utf8")).join("\n");
+  for (const id of ["produit", "createurs", "annonceurs", "plateformes", "tarifs", "ressources"]) assert.match(page, new RegExp(`id="${id}"`), id);
 });

@@ -3,6 +3,8 @@ import Hero from "@/components/landing/Hero";
 import StatsStrip from "@/components/landing/StatsStrip";
 import HowItWorks from "@/components/landing/HowItWorks";
 import Audiences from "@/components/landing/Audiences";
+import Platforms from "@/components/landing/Platforms";
+import Pricing from "@/components/landing/Pricing";
 import Testimonials from "@/components/landing/Testimonials";
 import Faq from "@/components/landing/Faq";
 import FinalCta from "@/components/landing/FinalCta";
@@ -38,6 +40,8 @@ export default async function Home({ params }: { params: Promise<{ lang: string 
         <StatsStrip t={t} />
         <HowItWorks t={t} />
         <Audiences t={t} />
+        <Platforms t={t} />
+        <Pricing t={t} />
         <Testimonials t={t} />
         <Faq t={t} />
         <FinalCta t={t} />

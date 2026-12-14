@@ -48,12 +48,20 @@ type LinkItem = { label: string; href: string };
 export type LandingText = {
   meta: { title: string; description: string };
   skip: string;
-  nav: { how: string; who: string; faq: string; main: string; mobile: string; open: string; close: string; login: string; lang: string };
+  nav: {
+    product: string; creators: string; advertisers: string; pricing: string; resources: string;
+    main: string; mobile: string; open: string; close: string; login: string; start: string; lang: string;
+  };
   theme: { label: string; title: string };
   logo: string;
   hero: {
     h1: [string, string, string];
+    /** Sous-titre de l'accroche (« L'économie des créateurs, accessible à tous. »). */
+    tagline: string;
     lead: string;
+    /** Bouton principal (inscription) et bouton « Voir la démo » (descend à la section Produit, aucune vidéo). */
+    start: string;
+    demo: string;
     clipper: string;
     brand: string;
     free: string;
@@ -68,16 +76,16 @@ export type LandingText = {
   tx: { label: string; status: Record<TxStatus, string>; dates: string[] };
   stats: { aria: string; items: { value: string; label: string }[]; asOf: string };
   how: { eyebrow: string; title: string; text: string; step: string; steps: Item[] };
-  who: {
+  creators: { eyebrow: string; title: string; text: string; items: string[] };
+  advertisers: { eyebrow: string; title: string; text: string; items: string[] };
+  /** Plateformes : `auto` vrai = vues lues par l'API officielle, faux = relevées à la main par l'équipe. */
+  platforms: { eyebrow: string; title: string; text: string; autoLabel: string; manualLabel: string; items: { name: string; auto: boolean; text: string }[]; note: string };
+  pricing: {
     eyebrow: string;
     title: string;
     text: string;
-    clipperTitle: string;
-    clipperText: string;
-    clipperItems: string[];
-    brandTitle: string;
-    brandText: string;
-    brandItems: string[];
+    plans: { title: string; price: string; priceNote: string; items: string[] }[];
+    asOf: string;
   };
   testimonials: { eyebrow: string; title: string; items: Testimonial[]; note: string };
   faq: { eyebrow: string; title: string; items: Faq[] };
@@ -92,21 +100,32 @@ export type LandingText = {
 
 const B = BRAND_NAME;
 
+/**
+ * Tarifs affichés sur l'accueil : mêmes valeurs que DEFAULT_SETTINGS (lib/server/settings.ts), vérifié par
+ * tests/landing.test.ts. L'accueil est statique : si l'équipe change un réglage, il faut aussi changer ces valeurs.
+ */
+export const PRICING = { minWithdraw: 2000, commissionRate: 15, minBudget: 50000, holdDays: 3, instantFeePercent: 2, instantMinFee: 100 };
+const P = PRICING;
+
 const fr: LandingText = {
   meta: {
-    title: `${B} — Transformez vos clips en revenus`,
-    description: `${B} connecte les créateurs de clips et les marques. Choisissez une campagne, publiez vos clips et suivez vos gains.`,
+    title: `${B} — Créez. Connectez. Grandissez.`,
+    description: `${B} connecte les créateurs de vidéos courtes et les marques. Choisissez une campagne, publiez vos clips et suivez vos gains.`,
   },
   skip: "Aller au contenu",
   nav: {
-    how: "Comment ça marche", who: "Pour qui", faq: "FAQ", main: "Navigation principale", mobile: "Navigation mobile",
-    open: "Ouvrir le menu", close: "Fermer le menu", login: "Se connecter", lang: "Langue",
+    product: "Produit", creators: "Créateurs", advertisers: "Annonceurs", pricing: "Tarifs", resources: "Ressources",
+    main: "Navigation principale", mobile: "Navigation mobile", open: "Ouvrir le menu", close: "Fermer le menu",
+    login: "Se connecter", start: "Commencer", lang: "Langue",
   },
   theme: { label: "Changer de thème (clair ou sombre)", title: "Mode clair / sombre" },
   logo: `${B}, accueil`,
   hero: {
-    h1: ["Transformez vos clips en ", "revenus", "."],
+    h1: ["Créez. Connectez. ", "Grandissez", "."],
+    tagline: "L'économie des créateurs, accessible à tous.",
     lead: `${B} met en relation les marques et les créateurs de vidéos courtes. Choisissez une campagne, publiez vos clips et suivez vos gains depuis un seul tableau de bord.`,
+    start: "Commencer gratuitement",
+    demo: "Voir la démo",
     clipper: "Devenir clipper",
     brand: "Lancer une campagne",
     free: "Inscription gratuite",
@@ -128,18 +147,18 @@ const fr: LandingText = {
     dates: [`09${NB}oct.${NB}2026`, `07${NB}oct.${NB}2026`, `05${NB}oct.${NB}2026`],
   },
   stats: {
-    aria: `${B} en chiffres`,
+    aria: `${B} en bref`,
     items: [
-      { value: `12${NB}400+`, label: "clippers inscrits" },
-      { value: `3,2${NB}M`, label: "vues générées par mois" },
-      { value: "4", label: "plateformes prises en charge" },
-      { value: "180+", label: "campagnes lancées" },
+      { value: "4", label: "plateformes : TikTok, Instagram, YouTube, Facebook" },
+      { value: "3", label: "langues : français, anglais, arabe" },
+      { value: formatDA(0), label: "pour s'inscrire comme créateur" },
+      { value: `${P.holdDays}${NB}jours`, label: "de contrôle avant qu'un gain soit retirable" },
     ],
-    asOf: `Chiffres au 1er${NB}octobre 2026`,
+    asOf: `Règles de la plateforme au 14${NB}décembre 2026`,
   },
   how: {
-    eyebrow: "Comment ça marche",
-    title: "Trois étapes pour être payé à la vue",
+    eyebrow: "Produit",
+    title: "Une plateforme, trois étapes",
     text: `Pas de négociation, pas d'attente${NB}: les règles de chaque campagne sont visibles dès le départ.`,
     step: "Étape",
     steps: [
@@ -157,30 +176,74 @@ const fr: LandingText = {
       },
     ],
   },
-  who: {
-    eyebrow: "Pour qui",
-    title: "Clippers et marques, gagnant-gagnant",
-    text: "Les créateurs sont payés à la vue, les marques ne paient que les vues obtenues.",
-    clipperTitle: "Vous êtes clipper",
-    clipperText: "Monétisez votre talent de montage avec des campagnes prêtes à l'emploi.",
-    clipperItems: [
+  creators: {
+    eyebrow: "Créateurs",
+    title: "Transformez votre contenu en vraies opportunités.",
+    text: "Des campagnes de marques prêtes à l'emploi, payées à la vue, avec des règles visibles dès le départ.",
+    items: [
       "Inscription gratuite, sans minimum d'abonnés",
       "Campagnes dans le sport, la food, la tech, la mode et la musique",
-      "Liens de suivi uniques pour chaque clip",
+      "Un clip publié sur plusieurs plateformes, envoyé en une fois",
       "Tableau de bord de vos vues et de vos gains",
+      "Académie, classement de la semaine et parrainage",
     ],
-    brandTitle: "Vous êtes une marque",
-    brandText: "Faites parler de vous partout grâce à des créateurs authentiques.",
-    brandItems: [
-      `Budget maîtrisé${NB}: vous payez uniquement les vues obtenues`,
-      "Des centaines de créateurs prêts à relayer votre marque",
-      "Consignes et validation des clips avant diffusion",
+  },
+  advertisers: {
+    eyebrow: "Annonceurs",
+    title: "Faites parler de votre marque, vue après vue.",
+    text: `Fixez un budget et un tarif pour 1${NB}000${NB}vues${NB}: des créateurs diffusent votre message, et seules les vues validées sont décomptées.`,
+    items: [
+      `Budget maîtrisé${NB}: vous ne payez que les vues validées`,
+      "Vos consignes dans chaque campagne, chaque clip vérifié avant d'être payé",
+      "Seuil de vues et plafond par clip réglables",
       "Statistiques détaillées par clip et par créateur",
     ],
   },
+  platforms: {
+    eyebrow: "Plateformes",
+    title: "Quatre plateformes, un suivi honnête",
+    text: "Voici comment les vues de chaque plateforme sont relevées. Aucune vue n'est inventée.",
+    autoLabel: "Relevé automatique",
+    manualLabel: "Relevé par l'équipe",
+    items: [
+      { name: "TikTok", auto: false, text: "Pas d'accès officiel aux statistiques pour l'instant : l'équipe relève les vues de chaque clip et les vérifie." },
+      { name: "Instagram", auto: true, text: "Reels des comptes professionnels, lus par l'API officielle de Meta." },
+      { name: "YouTube Shorts", auto: true, text: "Vues lues par l'API officielle de YouTube." },
+      { name: "Facebook", auto: false, text: "L'API ne donne pas les vues des vidéos d'un autre compte : l'équipe les relève et les vérifie." },
+    ],
+    note: "Le relevé automatique demande les accès officiels de chaque plateforme ; tant qu'ils ne sont pas actifs, l'équipe relève les vues à la main.",
+  },
+  pricing: {
+    eyebrow: "Tarifs",
+    title: "Des tarifs simples, affichés d'avance",
+    text: "Pas d'abonnement. Voici les montants appliqués aujourd'hui par la plateforme.",
+    plans: [
+      {
+        title: "Créateurs",
+        price: "Gratuit",
+        priceNote: "aucun abonnement",
+        items: [
+          `Retrait standard gratuit, dès ${formatDA(P.minWithdraw)}`,
+          `Retrait instantané${NB}: ${P.instantFeePercent}${NB}% du montant, minimum ${formatDA(P.instantMinFee)}`,
+          `Gains retirables après ${P.holdDays}${NB}jours de contrôle`,
+        ],
+      },
+      {
+        title: "Annonceurs",
+        price: `${P.commissionRate}${NB}%`,
+        priceNote: "de commission, ajoutée au budget de la campagne",
+        items: [
+          `Budget minimum${NB}: ${formatDA(P.minBudget)} par campagne`,
+          `Vous fixez le tarif pour 1${NB}000${NB}vues`,
+          "Le budget n'est consommé que par les vues validées",
+        ],
+      },
+    ],
+    asOf: `Tarifs en vigueur au 14${NB}décembre 2026`,
+  },
   testimonials: {
     eyebrow: "Témoignages",
-    title: `Ils utilisent déjà ${B}`,
+    title: `Ce que ${B} peut vous apporter`,
     items: [
       {
         name: "Yacine B.",
@@ -204,7 +267,7 @@ const fr: LandingText = {
     note: "Témoignages illustratifs",
   },
   faq: {
-    eyebrow: "FAQ",
+    eyebrow: "Ressources",
     title: "Questions fréquentes",
     items: [
       {
@@ -221,7 +284,7 @@ const fr: LandingText = {
       },
       {
         q: `Je suis une marque, comment lancer une campagne${NB}?`,
-        a: `Vous définissez votre budget, le tarif pour 1${NB}000${NB}vues et vos consignes. Les clippers s'inscrivent et vous suivez les résultats en temps réel.`,
+        a: `Vous définissez votre budget, le tarif pour 1${NB}000${NB}vues et vos consignes. Les clippers s'inscrivent et vous suivez les résultats à chaque relevé des vues.`,
       },
     ],
   },
@@ -230,22 +293,24 @@ const fr: LandingText = {
     text: "Inscription gratuite, premiers gains dès le premier clip validé.",
   },
   footer: {
-    tagline: "La plateforme de clipping qui connecte les créateurs et les marques.",
+    tagline: "La plateforme qui connecte les créateurs et les marques.",
     cols: [
       {
         title: "Plateforme",
         links: [
           { label: "Devenir clipper", href: "/espace#/inscription" },
           { label: "Se connecter", href: "/espace#/connexion" },
-          { label: "Pour les marques", href: "#marques" },
+          { label: "Pour les annonceurs", href: "#annonceurs" },
           { label: "Créer un compte agence", href: "/espace#/inscription-agence" },
         ],
       },
       {
         title: "Ressources",
         links: [
-          { label: "Comment ça marche", href: "#comment-ca-marche" },
-          { label: "FAQ", href: "#faq" },
+          { label: "Produit", href: "#produit" },
+          { label: "Plateformes", href: "#plateformes" },
+          { label: "Tarifs", href: "#tarifs" },
+          { label: "FAQ", href: "#ressources" },
         ],
       },
       {
@@ -280,19 +345,23 @@ const fr: LandingText = {
 
 const en: LandingText = {
   meta: {
-    title: `${B} — Turn your clips into income`,
-    description: `${B} connects clip creators and brands. Pick a campaign, post your clips and track your earnings.`,
+    title: `${B} — Create. Connect. Grow.`,
+    description: `${B} connects short-form video creators and brands. Pick a campaign, post your clips and track your earnings.`,
   },
   skip: "Skip to content",
   nav: {
-    how: "How it works", who: "Who it's for", faq: "FAQ", main: "Main navigation", mobile: "Mobile navigation",
-    open: "Open menu", close: "Close menu", login: "Log in", lang: "Language",
+    product: "Product", creators: "Creators", advertisers: "Advertisers", pricing: "Pricing", resources: "Resources",
+    main: "Main navigation", mobile: "Mobile navigation", open: "Open menu", close: "Close menu",
+    login: "Log in", start: "Get started", lang: "Language",
   },
   theme: { label: "Switch theme (light or dark)", title: "Light / dark mode" },
   logo: `${B}, home`,
   hero: {
-    h1: ["Turn your clips into ", "income", "."],
+    h1: ["Create. Connect. ", "Grow", "."],
+    tagline: "The creator economy, made for everyone.",
     lead: `${B} connects brands with short-form video creators. Pick a campaign, post your clips and track your earnings from a single dashboard.`,
+    start: "Start for free",
+    demo: "Watch demo",
     clipper: "Become a clipper",
     brand: "Launch a campaign",
     free: "Free sign-up",
@@ -314,18 +383,18 @@ const en: LandingText = {
     dates: [`9${NB}Oct${NB}2026`, `7${NB}Oct${NB}2026`, `5${NB}Oct${NB}2026`],
   },
   stats: {
-    aria: `${B} in numbers`,
+    aria: `${B} at a glance`,
     items: [
-      { value: `12${NB}400+`, label: "registered clippers" },
-      { value: "3.2M", label: "views generated per month" },
-      { value: "4", label: "supported platforms" },
-      { value: "180+", label: "campaigns launched" },
+      { value: "4", label: "platforms: TikTok, Instagram, YouTube, Facebook" },
+      { value: "3", label: "languages: French, English, Arabic" },
+      { value: formatDA(0), label: "to sign up as a creator" },
+      { value: `${P.holdDays}${NB}days`, label: "of checks before earnings can be withdrawn" },
     ],
-    asOf: `Figures as of 1${NB}October 2026`,
+    asOf: `Platform rules as of 14${NB}December 2026`,
   },
   how: {
-    eyebrow: "How it works",
-    title: "Three steps to get paid per view",
+    eyebrow: "Product",
+    title: "One platform, three steps",
     text: "No negotiating, no waiting: every campaign's rules are visible from the start.",
     step: "Step",
     steps: [
@@ -343,30 +412,74 @@ const en: LandingText = {
       },
     ],
   },
-  who: {
-    eyebrow: "Who it's for",
-    title: "Clippers and brands, a win-win",
-    text: "Creators are paid per view, and brands only pay for the views they get.",
-    clipperTitle: "You're a clipper",
-    clipperText: "Turn your editing skills into income with ready-to-go campaigns.",
-    clipperItems: [
+  creators: {
+    eyebrow: "Creators",
+    title: "Turn your content into real opportunities.",
+    text: "Ready-to-go brand campaigns, paid per view, with rules you can see from the start.",
+    items: [
       "Free sign-up, no minimum follower count",
       "Campaigns in sports, food, tech, fashion and music",
-      "A unique tracking link for every clip",
+      "One clip posted on several platforms, submitted in one go",
       "A dashboard for your views and earnings",
+      "Academy, weekly leaderboard and referrals",
     ],
-    brandTitle: "You're a brand",
-    brandText: "Get people talking about you everywhere, through authentic creators.",
-    brandItems: [
-      "A budget under control: you only pay for the views you get",
-      "Hundreds of creators ready to spread the word about your brand",
-      "Guidelines, and clips approved before release",
+  },
+  advertisers: {
+    eyebrow: "Advertisers",
+    title: "Get your brand talked about, view after view.",
+    text: `Set a budget and a rate per 1${NB}000${NB}views: creators spread your message, and only approved views are counted.`,
+    items: [
+      "A budget under control: you only pay for approved views",
+      "Your guidelines in every campaign, every clip checked before it's paid",
+      "Adjustable view threshold and cap per clip",
       "Detailed stats per clip and per creator",
     ],
   },
+  platforms: {
+    eyebrow: "Platforms",
+    title: "Four platforms, honest tracking",
+    text: "Here is how views are collected on each platform. No view is ever made up.",
+    autoLabel: "Automatic tracking",
+    manualLabel: "Checked by the team",
+    items: [
+      { name: "TikTok", auto: false, text: "No official access to the stats yet: the team reads and checks the views of every clip." },
+      { name: "Instagram", auto: true, text: "Reels from professional accounts, read through Meta's official API." },
+      { name: "YouTube Shorts", auto: true, text: "Views read through YouTube's official API." },
+      { name: "Facebook", auto: false, text: "The API doesn't give the views of another account's videos: the team reads and checks them." },
+    ],
+    note: "Automatic tracking needs each platform's official access; until it is active, the team collects the views by hand.",
+  },
+  pricing: {
+    eyebrow: "Pricing",
+    title: "Simple pricing, shown up front",
+    text: "No subscription. These are the amounts the platform applies today.",
+    plans: [
+      {
+        title: "Creators",
+        price: "Free",
+        priceNote: "no subscription",
+        items: [
+          `Free standard withdrawal, from ${formatDA(P.minWithdraw)}`,
+          `Instant withdrawal: ${P.instantFeePercent}% of the amount, minimum ${formatDA(P.instantMinFee)}`,
+          `Earnings can be withdrawn after a ${P.holdDays}-day check`,
+        ],
+      },
+      {
+        title: "Advertisers",
+        price: `${P.commissionRate}%`,
+        priceNote: "commission, added to the campaign budget",
+        items: [
+          `Minimum budget: ${formatDA(P.minBudget)} per campaign`,
+          `You set the rate per 1${NB}000${NB}views`,
+          "The budget is only used by approved views",
+        ],
+      },
+    ],
+    asOf: `Pricing as of 14${NB}December 2026`,
+  },
   testimonials: {
     eyebrow: "Testimonials",
-    title: `They already use ${B}`,
+    title: `What ${B} can do for you`,
     items: [
       {
         name: "Yacine B.",
@@ -390,7 +503,7 @@ const en: LandingText = {
     note: "Illustrative testimonials",
   },
   faq: {
-    eyebrow: "FAQ",
+    eyebrow: "Resources",
     title: "Frequently asked questions",
     items: [
       {
@@ -407,7 +520,7 @@ const en: LandingText = {
       },
       {
         q: "I'm a brand. How do I launch a campaign?",
-        a: `You set your budget, the rate per 1${NB}000${NB}views and your guidelines. Clippers sign up and you follow the results in real time.`,
+        a: `You set your budget, the rate per 1${NB}000${NB}views and your guidelines. Clippers sign up and you follow the results every time views are collected.`,
       },
     ],
   },
@@ -416,22 +529,24 @@ const en: LandingText = {
     text: "Free sign-up, and your first earnings as soon as your first clip is approved.",
   },
   footer: {
-    tagline: "The clipping platform that connects creators and brands.",
+    tagline: "The platform that connects creators and brands.",
     cols: [
       {
         title: "Platform",
         links: [
           { label: "Become a clipper", href: "/espace#/inscription" },
           { label: "Log in", href: "/espace#/connexion" },
-          { label: "For brands", href: "#marques" },
+          { label: "For advertisers", href: "#annonceurs" },
           { label: "Create an agency account", href: "/espace#/inscription-agence" },
         ],
       },
       {
         title: "Resources",
         links: [
-          { label: "How it works", href: "#comment-ca-marche" },
-          { label: "FAQ", href: "#faq" },
+          { label: "Product", href: "#produit" },
+          { label: "Platforms", href: "#plateformes" },
+          { label: "Pricing", href: "#tarifs" },
+          { label: "FAQ", href: "#ressources" },
         ],
       },
       {
@@ -466,19 +581,23 @@ const en: LandingText = {
 
 const ar: LandingText = {
   meta: {
-    title: `${B} — حوّل مقاطعك إلى دخل`,
-    description: `يربط ${B} صنّاع المقاطع بالعلامات التجارية. اختر حملة، وانشر مقاطعك، وتابع أرباحك.`,
+    title: `${B} — اصنع. تواصل. انمُ.`,
+    description: `يربط ${B} صنّاع الفيديوهات القصيرة بالعلامات التجارية. اختر حملة، وانشر مقاطعك، وتابع أرباحك.`,
   },
   skip: "الانتقال إلى المحتوى",
   nav: {
-    how: "كيف يعمل", who: "لمن", faq: "الأسئلة الشائعة", main: "التنقل الرئيسي", mobile: "قائمة التنقل",
-    open: "فتح القائمة", close: "إغلاق القائمة", login: "تسجيل الدخول", lang: "اللغة",
+    product: "المنتج", creators: "صنّاع المحتوى", advertisers: "المعلنون", pricing: "الأسعار", resources: "الموارد",
+    main: "التنقل الرئيسي", mobile: "قائمة التنقل", open: "فتح القائمة", close: "إغلاق القائمة",
+    login: "تسجيل الدخول", start: "ابدأ الآن", lang: "اللغة",
   },
   theme: { label: "تغيير المظهر (فاتح أو داكن)", title: "الوضع الفاتح / الداكن" },
   logo: `${B}، الصفحة الرئيسية`,
   hero: {
-    h1: ["حوّل مقاطعك إلى ", "دخل", "."],
+    h1: ["اصنع. تواصل. ", "انمُ", "."],
+    tagline: "اقتصاد صنّاع المحتوى، في متناول الجميع.",
     lead: `يجمع ${B} بين العلامات التجارية وصنّاع الفيديوهات القصيرة. اختر حملة، وانشر مقاطعك، وتابع أرباحك من لوحة تحكم واحدة.`,
+    start: "ابدأ مجانًا",
+    demo: "شاهد العرض",
     clipper: "كن صانع مقاطع",
     brand: "أطلق حملة",
     free: "تسجيل مجاني",
@@ -500,18 +619,18 @@ const ar: LandingText = {
     dates: [`9${NB}أكتوبر${NB}2026`, `7${NB}أكتوبر${NB}2026`, `5${NB}أكتوبر${NB}2026`],
   },
   stats: {
-    aria: `${B} بالأرقام`,
+    aria: `${B} باختصار`,
     items: [
-      { value: `12${NB}400+`, label: "صانع مقاطع مسجَّل" },
-      { value: `3,2${NB}مليون`, label: "مشاهدة كل شهر" },
-      { value: "4", label: "منصات مدعومة" },
-      { value: "180+", label: "حملة أُطلقت" },
+      { value: "4", label: "منصات: TikTok وInstagram وYouTube وFacebook" },
+      { value: "3", label: "لغات: الفرنسية والإنجليزية والعربية" },
+      { value: formatDA(0), label: "للتسجيل كصانع محتوى" },
+      { value: `${P.holdDays}${NB}أيام`, label: "من المراجعة قبل أن يصبح الربح قابلًا للسحب" },
     ],
-    asOf: `أرقام بتاريخ 1${NB}أكتوبر 2026`,
+    asOf: `قواعد المنصة بتاريخ 14${NB}ديسمبر 2026`,
   },
   how: {
-    eyebrow: "كيف يعمل",
-    title: "ثلاث خطوات لتربح حسب المشاهدات",
+    eyebrow: "المنتج",
+    title: "منصة واحدة، ثلاث خطوات",
     text: "لا تفاوض ولا انتظار: قواعد كل حملة واضحة منذ البداية.",
     step: "الخطوة",
     steps: [
@@ -529,30 +648,74 @@ const ar: LandingText = {
       },
     ],
   },
-  who: {
-    eyebrow: "لمن",
-    title: "صنّاع المقاطع والعلامات التجارية: الكل رابح",
-    text: "يُدفع للصنّاع حسب المشاهدات، ولا تدفع العلامات التجارية إلا مقابل المشاهدات المحققة.",
-    clipperTitle: "أنت صانع مقاطع",
-    clipperText: "حوّل موهبتك في المونتاج إلى دخل مع حملات جاهزة.",
-    clipperItems: [
+  creators: {
+    eyebrow: "صنّاع المحتوى",
+    title: "حوّل محتواك إلى فرص حقيقية.",
+    text: "حملات جاهزة من العلامات التجارية، مدفوعة حسب المشاهدات، بقواعد واضحة منذ البداية.",
+    items: [
       "تسجيل مجاني، دون حد أدنى من المتابعين",
       "حملات في الرياضة والطعام والتقنية والموضة والموسيقى",
-      "رابط تتبع فريد لكل مقطع",
+      "مقطع واحد منشور على عدة منصات، يُرسل دفعة واحدة",
       "لوحة تحكم لمشاهداتك وأرباحك",
+      "الأكاديمية وترتيب الأسبوع والإحالة",
     ],
-    brandTitle: "أنت علامة تجارية",
-    brandText: "اجعل الناس يتحدثون عنك في كل مكان بفضل صنّاع محتوى أصيلين.",
-    brandItems: [
-      "ميزانية تحت السيطرة: تدفع فقط مقابل المشاهدات المحققة",
-      "مئات الصنّاع مستعدون للترويج لعلامتك التجارية",
-      "توجيهات واضحة، واعتماد المقاطع قبل نشرها",
+  },
+  advertisers: {
+    eyebrow: "المعلنون",
+    title: "اجعل الناس يتحدثون عن علامتك، مشاهدةً بعد مشاهدة.",
+    text: `حدّد ميزانية وسعرًا مقابل كل 1${NB}000 مشاهدة: ينشر صنّاع المحتوى رسالتك، ولا تُحتسب إلا المشاهدات المعتمدة.`,
+    items: [
+      "ميزانية تحت السيطرة: تدفع فقط مقابل المشاهدات المعتمدة",
+      "توجيهاتك في كل حملة، وكل مقطع يُراجَع قبل الدفع",
+      "حدّ أدنى للمشاهدات وسقف لكل مقطع قابلان للتعديل",
       "إحصاءات مفصّلة لكل مقطع ولكل صانع",
     ],
   },
+  platforms: {
+    eyebrow: "المنصات",
+    title: "أربع منصات، ومتابعة صادقة",
+    text: "هكذا تُجمع مشاهدات كل منصة. لا نخترع أي مشاهدة.",
+    autoLabel: "متابعة تلقائية",
+    manualLabel: "يتحقق منها الفريق",
+    items: [
+      { name: "TikTok", auto: false, text: "لا يوجد وصول رسمي إلى الإحصاءات حاليًا: يقرأ الفريق مشاهدات كل مقطع ويتحقق منها." },
+      { name: "Instagram", auto: true, text: "مقاطع Reels للحسابات الاحترافية، تُقرأ عبر واجهة Meta الرسمية." },
+      { name: "YouTube Shorts", auto: true, text: "تُقرأ المشاهدات عبر واجهة YouTube الرسمية." },
+      { name: "Facebook", auto: false, text: "لا تعطي الواجهة مشاهدات فيديوهات حساب آخر: يقرأها الفريق ويتحقق منها." },
+    ],
+    note: "تحتاج المتابعة التلقائية إلى الوصول الرسمي لكل منصة؛ وإلى أن يُفعَّل، يجمع الفريق المشاهدات يدويًا.",
+  },
+  pricing: {
+    eyebrow: "الأسعار",
+    title: "أسعار بسيطة، معروضة مسبقًا",
+    text: "بلا اشتراك. هذه هي المبالغ التي تطبّقها المنصة اليوم.",
+    plans: [
+      {
+        title: "صنّاع المحتوى",
+        price: "مجاني",
+        priceNote: "بلا اشتراك",
+        items: [
+          `سحب عادي مجاني، ابتداءً من ${formatDA(P.minWithdraw)}`,
+          `سحب فوري: ${P.instantFeePercent}${NB}% من المبلغ، بحد أدنى ${formatDA(P.instantMinFee)}`,
+          `الأرباح قابلة للسحب بعد ${P.holdDays}${NB}أيام من المراجعة`,
+        ],
+      },
+      {
+        title: "المعلنون",
+        price: `${P.commissionRate}${NB}%`,
+        priceNote: "عمولة تُضاف إلى ميزانية الحملة",
+        items: [
+          `الحد الأدنى للميزانية: ${formatDA(P.minBudget)} لكل حملة`,
+          `أنت تحدّد السعر مقابل كل 1${NB}000 مشاهدة`,
+          "لا تُستهلك الميزانية إلا بالمشاهدات المعتمدة",
+        ],
+      },
+    ],
+    asOf: `الأسعار المعمول بها بتاريخ 14${NB}ديسمبر 2026`,
+  },
   testimonials: {
     eyebrow: "شهادات",
-    title: `يستخدمون ${B} بالفعل`,
+    title: `ما يمكن أن يقدّمه لك ${B}`,
     items: [
       {
         name: "Yacine B.",
@@ -576,7 +739,7 @@ const ar: LandingText = {
     note: "شهادات توضيحية",
   },
   faq: {
-    eyebrow: "أسئلة وأجوبة",
+    eyebrow: "الموارد",
     title: "الأسئلة الشائعة",
     items: [
       {
@@ -593,7 +756,7 @@ const ar: LandingText = {
       },
       {
         q: "أنا علامة تجارية، كيف أطلق حملة؟",
-        a: `تحدّد ميزانيتك والسعر مقابل كل 1${NB}000 مشاهدة وتوجيهاتك. ينضم صنّاع المقاطع وتتابع النتائج أولًا بأول.`,
+        a: `تحدّد ميزانيتك والسعر مقابل كل 1${NB}000 مشاهدة وتوجيهاتك. ينضم صنّاع المقاطع وتتابع النتائج مع كل قراءة للمشاهدات.`,
       },
     ],
   },
@@ -602,22 +765,24 @@ const ar: LandingText = {
     text: "تسجيل مجاني، وأولى أرباحك بمجرد اعتماد أول مقطع لك.",
   },
   footer: {
-    tagline: "منصة المقاطع التي تربط الصنّاع بالعلامات التجارية.",
+    tagline: "المنصة التي تربط صنّاع المحتوى بالعلامات التجارية.",
     cols: [
       {
         title: "المنصة",
         links: [
           { label: "كن صانع مقاطع", href: "/espace#/inscription" },
           { label: "تسجيل الدخول", href: "/espace#/connexion" },
-          { label: "للعلامات التجارية", href: "#marques" },
+          { label: "للمعلنين", href: "#annonceurs" },
           { label: "إنشاء حساب وكالة", href: "/espace#/inscription-agence" },
         ],
       },
       {
         title: "موارد",
         links: [
-          { label: "كيف يعمل", href: "#comment-ca-marche" },
-          { label: "الأسئلة الشائعة", href: "#faq" },
+          { label: "المنتج", href: "#produit" },
+          { label: "المنصات", href: "#plateformes" },
+          { label: "الأسعار", href: "#tarifs" },
+          { label: "الأسئلة الشائعة", href: "#ressources" },
         ],
       },
       {
