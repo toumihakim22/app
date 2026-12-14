@@ -16,33 +16,41 @@ import { issueDocument } from "./documents";
 import { recordMoves } from "./ledger";
 import { balances } from "./money";
 import { rewardReferral } from "./referrals";
+import { CLOSING_LAST_STEP, closingWithdrawalLabel, closingWithdrawalText } from "../deletion";
+import { deletionBlockers } from "./deletion";
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR").replace(/ | /g, " ")} DA`;
 
 /**
  * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
  * moyen et le compte sont enregistrés avec la demande (method, payoutAccount) : l'équipe vire sur ce compte, même si le
- * clipper change de compte dans son profil ensuite.
+ * clipper change de compte dans son profil ensuite. Sous le retrait minimum : seulement le retrait de clôture, de tout le
+ * solde retirable, une fois la suppression du compte demandée et tout le reste terminé (deletionBlockers ne cite plus que
+ * le solde) ; il rend la demande définitive (lib/server/deletion.ts ; vérifié sous le verrou).
  */
 export async function requestWithdrawal(user: User, amount: number, instant: boolean) {
   const settings = await getSettings();
   if (!user.payoutMethod || !user.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
-  if (amount < settings.minWithdraw) throw badRequest(`Le retrait minimum est de ${fmt(settings.minWithdraw)}`);
+  const belowMin = amount < settings.minWithdraw, minText = `Le retrait minimum est de ${fmt(settings.minWithdraw)}`;
+  if (belowMin && !user.deletionRequestedAt) throw badRequest(minText);
   const fee = instant ? instantFee(amount, settings.instantFeePercent, settings.instantMinFee) : 0;
   if (feeExceedsAmount(amount, fee)) throw badRequest(instantFeeTooHighText(amount, fee));
   const db = await getDb();
   await db.transaction(async (tx) => {
     // Verrou sur l'utilisateur pour éviter deux retraits simultanés du même solde ; moyen et compte relus sous ce verrou
-    // (un changement de profil en même temps passe avant ou après, jamais à moitié).
+    // (un changement de profil en même temps passe avant ou après, jamais à moitié), comme la demande de suppression.
     const U = schema.users;
-    const [me] = await tx.select({ payoutMethod: U.payoutMethod, payoutAccount: U.payoutAccount }).from(U).where(eq(U.id, user.id)).for("update");
+    const [me] = await tx.select({ payoutMethod: U.payoutMethod, payoutAccount: U.payoutAccount, deletionRequestedAt: U.deletionRequestedAt }).from(U).where(eq(U.id, user.id)).for("update");
     if (!me?.payoutMethod || !me.payoutAccount) throw badRequest("Ajoutez d'abord un moyen de retrait (BaridiMob, CCP ou RIB) dans votre profil");
     const { available } = await balances(tx, user.id);
     if (amount > available) throw badRequest(`Solde disponible insuffisant (${fmt(available)})`);
+    if (belowMin && !me.deletionRequestedAt) throw badRequest(minText);
+    if (belowMin && (await deletionBlockers(tx, user, settings)).some((b) => b.code !== "solde")) throw badRequest(CLOSING_LAST_STEP);
+    if (belowMin && amount !== available) throw badRequest(closingWithdrawalText(fmt(available)));
     const id = newId();
     await tx.insert(schema.transactions).values({
       id, ref: newRef(), userId: user.id, type: "retrait", amount: -amount, fee, status: "En cours",
-      method: me.payoutMethod, payoutAccount: me.payoutAccount, label: `Retrait ${instant ? "instantané " : ""}vers ${me.payoutMethod}`,
+      method: me.payoutMethod, payoutAccount: me.payoutAccount, label: belowMin ? closingWithdrawalLabel(me.payoutMethod, instant) : `Retrait ${instant ? "instantané " : ""}vers ${me.payoutMethod}`,
     });
     await notifyRole(tx, "admin", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
     await logActivity(tx, "💸", `${user.name} a demandé un retrait de ${fmt(amount)}.`);

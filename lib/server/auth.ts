@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { getDb, schema } from "./db";
 import type { Role } from "./db/schema";
 import { ApiError, forbidden } from "./http";
+import { CONSENT_HEADER, CONSENT_REQUIRED, CONSENT_VERSION } from "./legal";
+import { consentMissing } from "./services/consent";
 
 const COOKIE = "cb_session";
 const SESSION_MS = 30 * 86_400_000;
@@ -140,11 +142,24 @@ export async function completeSecondFactor(userId: string) {
   await createSession(userId, { secondFactor: true });
 }
 
-/** Utilisateur connecté et actif, avec l'un des rôles demandés. */
-export async function requireUser(...roles: Role[]): Promise<User> {
+/**
+ * Utilisateur connecté et actif, avec l'un des rôles demandés, sans contrôle des conditions : seulement pour les accepter
+ * (POST /api/me/consent).
+ */
+export async function requireUserBeforeConsent(...roles: Role[]): Promise<User> {
   const user = await currentUser();
   if (!user) throw new ApiError(401, "Veuillez vous connecter");
   if (user.status !== "Actif" && user.role !== "admin") throw forbidden("Votre compte est suspendu");
   if (roles.length && !roles.includes(user.role)) throw forbidden();
+  return user;
+}
+
+/**
+ * Utilisateur connecté et actif, avec l'un des rôles demandés. Un clipper ou une agence doit aussi avoir accepté la
+ * version en vigueur des conditions avec l'âge minimum actuel (lib/server/legal.ts) : sinon, rien ne lui est permis.
+ */
+export async function requireUser(...roles: Role[]): Promise<User> {
+  const user = await requireUserBeforeConsent(...roles);
+  if (await consentMissing(user)) throw new ApiError(403, CONSENT_REQUIRED, { [CONSENT_HEADER]: CONSENT_VERSION });
   return user;
 }

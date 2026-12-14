@@ -44,6 +44,8 @@ function handleAdminAction(action, el) {
       if (u.status === "Actif") return admOpen({ type: "suspend", id });
       return act("PATCH", `/api/admin/users/${id}`, { status: "Actif" }, t("{name} : compte réactivé", { name: u.name }));
     }
+    // Suppression d'un compte (anonymisation) : confirmation avec motif (modale, formulaire adm-delete).
+    case "adm-user-delete": return userById(id) ? admOpen({ type: "adm-delete", id }) : undefined;
     // Fiches d'examen, ouvertes sur place.
     case "adm-camp": return admOpenSheet("adm-camp", id);
     case "adm-clip": return admOpenSheet("adm-clip", id);
@@ -203,6 +205,13 @@ function handleAdminSubmit(form, data) {
     if (!u) return;
     if (reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif de la suspension (3 caractères minimum)."));
     return act("PATCH", `/api/admin/users/${m.id}`, { status: "Suspendu", reason }, t("{name} : compte suspendu", { name: u.name }), () => admPop(["suspend"], m.id));
+  }
+  // Suppression d'un compte : motif obligatoire (3 à 300 caractères) si le titulaire ne l'a pas demandée dans l'application.
+  if (form === "adm-delete") {
+    const u = userById(m.id), reason = String(data.reason || "").trim();
+    if (!u) return;
+    if (!u.deletionRequestedAt && reason.length < 3) return admInvalid(form, "reason", t("Indiquez le motif de la suppression (3 caractères minimum)."));
+    return act("POST", `/api/admin/users/${m.id}/delete`, reason ? { reason } : {}, t("Compte supprimé : ses données personnelles sont effacées"), () => admPop(["adm-delete"], m.id));
   }
   // Approbation d'une campagne (confirmation) : montant débité à l'agence envoyé au serveur, qui refuse s'il a changé.
   if (form === "adm-camp-approve") {
