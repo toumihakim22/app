@@ -3,7 +3,8 @@
 // réessayée une fois sans doublon (même clé d'idempotence), refus de Resend et quota atteints sans second essai, aucun
 // faux succès à l'inscription (503, code jamais reçu effacé), mot de passe oublié : même réponse qu'une adresse inconnue
 // même si l'email ne part pas (échec suivi, code effacé), production sans clé refusée, un seul code par minute et par
-// boîte mail, email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié).
+// boîte mail, email du code dans la langue de l'interface (ou du compte pour le mot de passe oublié), inscription d'une
+// adresse déjà inscrite : même réponse qu'une nouvelle adresse, et un email sans code à son titulaire.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -165,6 +166,56 @@ test("un code par minute et par boîte mail : double clic, « Renvoyer le code �
     fails(await client({ ip: ip() })("POST", "/api/auth/forgot", { email: address }), 429, CODE_JUST_SENT);
   }
   assert.equal(sent.filter((s) => s.body.to === unknown).length, 0);
+});
+
+test("inscription d'une adresse déjà inscrite (constat M6) : même réponse qu'une nouvelle adresse ; son titulaire reçoit, sans code, un email pour se connecter", async () => {
+  // Même réponse (statut et corps, l'adresse mise à part) ; un email part pour chacune avant la réponse. Autre mot de passe
+  // pour l'adresse inscrite : son compte ne doit pas changer.
+  const taken = await account(), fresh = newEmail();
+  replies = [delivered, delivered];
+  const a = ok(await client({ ip: ip() })("POST", "/api/auth/signup", { ...signupBody(taken), password: `${PASSWORD}-autre` }), "adresse déjà inscrite");
+  const b = ok(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(fresh)), "nouvelle adresse");
+  assert.deepEqual([a.status, { ...a.data, email: "" }], [b.status, { ...b.data, email: "" }]);
+  assert.deepEqual(a.data, { ok: true, email: taken });
+  assert.deepEqual(sent.map((s) => s.body.to), [taken, fresh]);
+  const notice = sent[0].body;
+  assert.match(notice.subject, /^Vous avez déjà un compte /);
+  assert.match(notice.text, /« Mot de passe oublié »/);
+  assert.doesNotMatch(notice.text, /\d{6}/);
+  // Un code est enregistré pour les deux adresses : un code faux reçoit la même erreur ; le compte inscrit garde son mot de passe.
+  assert.ok(await codeRow(taken, "signup"));
+  const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
+  fails(await client({ ip: ip() })("POST", "/api/auth/verify", { email: taken, code: "000000" }), 400, "Code incorrect");
+  fails(await client({ ip: ip() })("POST", "/api/auth/verify", { email: fresh, code: wrong(codeIn(sent[1])) }), 400, "Code incorrect");
+  ok(await client({ ip: ip() })("POST", "/api/auth/login", { email: taken, password: PASSWORD }), "mot de passe du compte inchangé");
+  fails(await client({ ip: ip() })("POST", "/api/auth/login", { email: taken, password: `${PASSWORD}-autre` }), 400, "Email ou mot de passe incorrect");
+  // Un code par minute et par boîte mail, dans les deux cas.
+  for (const address of [taken, fresh]) fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(address)), 429, CODE_JUST_SENT);
+  // Email non parti : même 503 qu'une nouvelle adresse, code effacé.
+  const taken2 = await account(), fresh2 = newEmail();
+  sent.length = 0;
+  replies = [resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." }), resend(403, { name: "validation_error", message: "The exemple.dz domain is not verified." })];
+  for (const address of [taken2, fresh2]) fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(address)), 503, EMAIL_FAILED);
+  assert.equal(sent.length, 2);
+  assert.equal(await codeRow(taken2, "signup"), undefined);
+  // Langue de l'interface, sinon celle du compte.
+  const arabic = await account(), english = await account();
+  await (await getDb()).update(schema.users).set({ locale: "ar" }).where(eq(schema.users.email, arabic));
+  sent.length = 0;
+  replies = [delivered, delivered];
+  ok(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(arabic)), "sans langue : celle du compte");
+  ok(await client({ ip: ip() })("POST", "/api/auth/signup", { ...signupBody(english), locale: "en" }), "langue de l'interface");
+  assert.match(sent[0].body.subject, /^لديك حساب بالفعل على /);
+  assert.match(sent[1].body.subject, /^You already have a .+ account$/);
+  assert.match(sent[1].body.text, /“Forgot password”/);
+  // Développement (code affiché à l'écran, aucun email) : le message reste explicite, rien n'est envoyé.
+  setEnv({ RESEND_API_KEY: undefined });
+  try {
+    fails(await client({ ip: ip() })("POST", "/api/auth/signup", signupBody(await account())), 400, "Un compte existe déjà avec cet email");
+  } finally {
+    setEnv({ RESEND_API_KEY: KEY });
+  }
+  assert.equal(sent.length, 2);
 });
 
 test("email du code dans la langue de l'interface (fr, en, ar) ; mot de passe oublié : à défaut, la langue du compte", async () => {
