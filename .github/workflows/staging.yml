@@ -1,0 +1,96 @@
+# Staging : copie de test publique du site, séparée de la production (README, section « Staging »). Lancé à la main
+# (Actions → Staging → Run workflow), jamais par un envoi sur main.
+# - deployer : lit les clés du secret STAGING_ENV, met à jour la base du staging (migrations, compte de l'équipe),
+#   prépare le projet Vercel « clipboost-staging », construit le site, vérifie qu'aucune valeur secrète n'est dans les
+#   fichiers construits, le met en ligne en test (« preview », jamais en production) sur son adresse fixe, puis la contrôle ;
+# - verifier : contrôle seulement l'adresse publique (pages, en-têtes de sécurité, état du service, secrets).
+# Aucune clé Chargily réelle n'est acceptée : le staging ne voit jamais d'argent réel. Aucune valeur de clé n'apparaît
+# dans les journaux : chacune est masquée dès sa lecture.
+name: Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deployer : construit, met en ligne et contrôle le staging ; verifier : contrôle seulement son adresse"
+        type: choice
+        options: [deployer, verifier]
+        default: deployer
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  VERCEL_TELEMETRY_DISABLED: "1"
+  # Version fixe de la ligne de commande de Vercel (elle lit VERCEL_TOKEN, VERCEL_ORG_ID et VERCEL_PROJECT_ID).
+  VERCEL_CLI: vercel@68.0.0
+  ACTION: ${{ inputs.action }}
+
+jobs:
+  staging:
+    name: Staging (${{ inputs.action }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Clés du secret STAGING_ENV
+        env:
+          STAGING_ENV: ${{ secrets.STAGING_ENV }}
+        run: npx tsx scripts/staging.mts lire-env "$ACTION"
+
+      - name: Base du staging (migrations, compte de l'équipe)
+        if: inputs.action == 'deployer'
+        run: |
+          npm run db:migrate
+          npm run db:seed
+
+      - name: Projet Vercel et variables du site
+        if: inputs.action == 'deployer'
+        run: npx tsx scripts/staging.mts projet-vercel
+
+      # Le tout premier déploiement d'un projet est toujours en production chez Vercel : c'est une page statique qui
+      # renvoie vers le staging, sans fonction ni variable. Le site n'est ensuite déployé qu'en test.
+      - name: Première mise en ligne du projet (page de garde)
+        if: inputs.action == 'deployer' && env.STAGING_PREMIER == '1'
+        run: |
+          dir="$RUNNER_TEMP/page-de-garde"
+          npx tsx scripts/staging.mts page-de-garde "$dir"
+          cd "$dir"
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --yes
+
+      - name: Construction du site avec les variables du staging
+        if: inputs.action == 'deployer'
+        run: |
+          npx --yes "$VERCEL_CLI" pull --yes --environment=preview
+          npx --yes "$VERCEL_CLI" build --yes --environment=preview
+
+      # .vercel/output : fichiers servis tels quels au navigateur (scripts, styles, pages construites à l'avance) ;
+      # .next/server : code du serveur envoyé à Vercel, où aucune clé ne doit être figée au moment de la construction.
+      - name: Aucune valeur secrète dans les fichiers construits
+        if: inputs.action == 'deployer'
+        run: npx tsx scripts/staging.mts chercher-secrets .vercel/output .next/server
+
+      - name: Mise en ligne en test et adresse fixe
+        if: inputs.action == 'deployer'
+        run: |
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --environment=preview --yes --json > "$RUNNER_TEMP/deploiement.json"
+          url=$(npx tsx scripts/staging.mts url-deploiement < "$RUNNER_TEMP/deploiement.json")
+          echo "Déploiement : $url"
+          # « alias » ne lit pas le projet lié : sans --scope, la ligne de commande prendrait l'équipe par défaut du jeton.
+          scope=()
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then scope=(--scope "$VERCEL_ORG_ID"); fi
+          npx --yes "$VERCEL_CLI" alias set "$url" "$STAGING_DOMAIN" "${scope[@]}"
+
+      - name: Contrôle de l'adresse publique
+        run: npx tsx scripts/staging.mts verifier
