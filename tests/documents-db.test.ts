@@ -1,6 +1,7 @@
 // Factures et reçus côté serveur, sur une base PGlite neuve dans un dossier temporaire : rattrapage de la migration 0007
-// (documents des recharges et retraits déjà validés), numéros suivants à la validation (reviewTransaction,
-// settleOnlinePayment), PDF du titulaire ou de l'équipe, export CSV filtré.
+// (documents des recharges et retraits déjà validés) et de la migration 0027 (client figé sur ces documents), numéros
+// suivants à la validation (reviewTransaction, settleOnlinePayment), client figé à l'émission, PDF du titulaire ou de
+// l'équipe, export CSV filtré.
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,9 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 const T = schema.transactions, D = schema.documents;
 const user = (id: string, role: "clipper" | "agence" | "admin", locale: "fr" | "en" | "ar" = "fr") =>
-  ({ id, role, email: `${id}@test.dz`, passwordHash: "", name: id === "admin" ? "Équipe" : `Compte ${id}`, locale });
+  ({ id, role, email: `${id}@test.dz`, passwordHash: "", name: id === "admin" ? "Équipe" : `Compte ${id}`, locale, contact: role === "admin" ? null : `Contact ${id}` });
+// Texte d'un PDF tel qu'il y est écrit (chaînes en hexadécimal, lib/server/pdf.ts).
+const hex = (s: string) => Buffer.from(s, "latin1").toString("hex");
 const tx = (id: string, userId: string, type: "recharge" | "retrait" | "gain", amount: number, status: "Validé" | "En cours" | "Refusé", createdAt: string, extra: Partial<typeof T.$inferInsert> = {}) =>
   ({ id, ref: `T-${id.toUpperCase().padEnd(6, "0").slice(0, 6)}`, userId, type, amount, fee: 0, status, label: type === "retrait" ? "Retrait vers CCP" : "Recharge par virement bancaire", method: type === "retrait" ? "CCP" : "virement bancaire", createdAt: new Date(createdAt), ...extra });
 
@@ -37,7 +40,7 @@ test("migration 0007 : documents des recharges et retraits déjà validés, par 
   await migrate(db, { migrationsFolder: old });
   // Comptes écrits en SQL : la table users du schéma actuel a des colonnes plus récentes que la migration 0006 (parrainage).
   for (const u of [user("ag", "agence", "en"), user("cl", "clipper"), user("admin", "admin")]) {
-    await client.query(`insert into users (id, role, email, password_hash, name, locale) values ($1, $2, $3, $4, $5, $6)`, [u.id, u.role, u.email, u.passwordHash, u.name, u.locale]);
+    await client.query(`insert into users (id, role, email, password_hash, name, locale, contact) values ($1, $2, $3, $4, $5, $6, $7)`, [u.id, u.role, u.email, u.passwordHash, u.name, u.locale, u.contact]);
   }
   // Transactions écrites en SQL aussi : la table du schéma actuel a une colonne plus récente (payout_account, 0015).
   for (const t of [
@@ -57,6 +60,9 @@ test("migration 0007 : documents des recharges et retraits déjà validés, par 
     ["r1", "FAC-2025-00001", "facture", 100000], ["r2", "FAC-2026-00001", "facture", 200000], ["r3", "FAC-2026-00002", "facture", 300000], ["w1", "REC-2026-00001", "recu", 3000],
   ]);
   assert.deepEqual(docs.map((d) => d.createdAt.toISOString().slice(0, 10)), ["2025-12-30", "2026-01-05", "2026-02-05", "2026-03-01"]);
+  // Migration 0027 : client des documents déjà émis, repris du compte tel qu'il est à la migration (contact d'une agence seulement).
+  const agencyCustomer = { name: "Compte ag", email: "ag@test.dz", contact: "Contact ag" };
+  assert.deepEqual(docs.map((d) => d.customer), [agencyCustomer, agencyCustomer, agencyCustomer, { name: "Compte cl", email: "cl@test.dz", contact: null }]);
   // Migration 0010 : code de parrainage des clippers déjà inscrits (empreinte md5 de l'identifiant), aucun pour les autres.
   const codes = Object.fromEntries((await db.select({ id: schema.users.id, code: schema.users.referralCode }).from(schema.users)).map((u) => [u.id, u.code]));
   assert.match(codes.cl ?? "", /^[0-9A-F]{8}$/);
@@ -96,7 +102,13 @@ test("validation : facture ou reçu au numéro suivant, PDF du titulaire ou de l
   const text = Buffer.from(pdf.bytes).toString("latin1");
   assert.ok(text.startsWith("%PDF-1.4") && text.endsWith("%%EOF\n"));
   assert.ok(text.includes(Buffer.from("INVOICE", "latin1").toString("hex")), "PDF en anglais (langue du compte)");
+  assert.ok(text.includes(hex("Compte ag")) && text.includes(hex("Contact ag")), "client de la facture");
   assert.equal((await transactionDocument(admin, "w2")).filename, `${await numberOf("w2")}.pdf`);
+  // Client figé à l'émission : l'agence change ensuite de nom, d'email et de contact, la facture garde ceux de l'émission.
+  assert.deepEqual((await db.select({ c: D.customer }).from(D).where(eq(D.transactionId, "r7")))[0].c, { name: "Compte ag", email: "ag@test.dz", contact: "Contact ag" });
+  await db.update(schema.users).set({ name: "Nouveau nom", email: "nouveau@test.dz", contact: "Autre contact" }).where(eq(schema.users.id, "ag"));
+  const kept = Buffer.from((await transactionDocument(agency, "r7")).bytes).toString("latin1");
+  assert.ok(kept.includes(hex("Compte ag")) && kept.includes(hex("ag@test.dz")) && !kept.includes(hex("Nouveau nom")) && !kept.includes(hex("Autre contact")));
   await assert.rejects(transactionDocument(clipper, "r7"), { message: "Transaction introuvable" });
   await assert.rejects(transactionDocument(clipper, "w3"), { message: "Aucun document pour cette transaction" });
 

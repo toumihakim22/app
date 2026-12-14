@@ -24,7 +24,7 @@ LIVE.admViews = (d) => {
 };
 
 // Motif d'un refus (campagne et décision sur un recours : 300 caractères, badge : 200) : compteur en direct (« 12 / 300 », de gauche à droite).
-LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${state.modal && ["adm-refuse", "adm-appeal-decide", "suspend", "adm-tx"].includes(state.modal.type) ? 300 : 200}` });
+LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${state.modal && ["adm-refuse", "adm-appeal-decide", "suspend", "adm-tx", "adm-delete"].includes(state.modal.type) ? 300 : 200}` });
 
 // Motifs fréquents de refus d'une campagne : [puce, texte inséré dans le motif], sources françaises. Le texte est
 // inséré dans la langue affichée : le motif est un message libre de l'admin, envoyé tel qu'il le lit.
@@ -130,15 +130,19 @@ function admTxModal(m, cancel) {
     const acc = admAccountValue(tx.payoutAccount), current = admAccountValue(u.payoutAccount), risk = admWithdrawalRisk(tx.userId);
     const changed = !!acc && (current !== acc || (u.payoutMethod || "") !== (tx.method || ""));
     const referrer = u.referredBy ? userById(u.referredBy) : null;
-    const first = !!tx.firstWithdrawal;
+    const first = !!tx.firstWithdrawal, closing = admClosing(tx);
     const clipLinks = risk.clips.slice(0, 3).map((p) => `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="${btn("link", "", "text-small")}">${bidi(p.title)}</button></li>`).join("");
     const alerts = [
       risk.suspended ? ["danger", t("Compte suspendu : vérifiez la raison de la suspension avant de payer ce retrait.")] : null,
       risk.clips.length ? ["danger", `<p>${t("{clips} à risque élevé, dont les gains sont dans ce solde :", { clips: plural(risk.clips.length, "clip validé", "clips validés") })}</p><ul class="mt-1 grid gap-0.5">${clipLinks}</ul>`] : null,
       acc ? null : ["danger", t("Aucun compte de retrait enregistré avec cette demande : rejetez-la, le clipper en fera une nouvelle avec son compte.")],
       changed ? ["warning", t("Compte de retrait changé depuis cette demande (compte actuel du profil : {account}). Virez sur le compte de la demande, ci-dessus, ou rejetez ce retrait : le clipper en demandera un nouveau.", { account: current ? `<span class="font-mono" dir="ltr">${admAccount(current)}</span>` : t("Aucun compte enregistré") })] : null,
+      // Retrait de clôture : sous le minimum, tout le solde ; jamais de prime de parrainage (referralDecision, « closing »).
+      closing ? ["info", t("Retrait de clôture : {name} a demandé la suppression de son compte et retire tout son solde, même sous le minimum de retrait.", { name: bidi(u.name) })] : null,
       approve && referrer && first && db.settings.referralBonus > 0
-        ? ["info", t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
+        ? ["info", closing
+          ? t("Premier retrait d'un filleul, mais de clôture sous le minimum : son parrain, {name}, ne recevra pas de prime de parrainage.", { name: bidi(referrer.name) })
+          : t("Premier retrait d'un filleul : son parrain, {name}, recevra la prime de parrainage de {amount}, sauf si l'un des deux est suspendu, s'ils ont le même compte de retrait ou la même boîte mail, ou si ce filleul a des clips validés à risque élevé.", { name: bidi(referrer.name), amount: da(db.settings.referralBonus) })] : null,
     ];
     return modalShell({
       title: approve ? t("Confirmer le virement") : t("Rejeter le retrait"), description: `${t("Retrait de {amount}", { amount: da(-tx.amount) })} · ${bidi(u.name)}`, form: "adm-tx", live: approve ? "" : "admReason",
@@ -329,6 +333,30 @@ function adminModal() {
       body: `<p class="text-sm text-fg-muted">${t("{name} sera déconnecté immédiatement et ne pourra plus se connecter. Vous pourrez réactiver le compte à tout moment depuis sa fiche ou la liste des utilisateurs.", { name: bidi(u.name) })}</p>
         <div class="mt-5">${admReasonField("adm-suspend-reason", t("Motif de la suspension"), 300, true, t("Ex. Vues achetées sur plusieurs clips (voir leurs fiches)."), t("Entre 3 et 300 caractères. Gardé au journal d'audit pour l'équipe ; il n'est pas envoyé au titulaire du compte."))}</div>`,
       footer: `${cancel()}<button type="submit" class="${btn("danger")}">${t("Suspendre le compte")}</button>`,
+    });
+  }
+  // Suppression d'un compte (anonymisation) : ce qui est effacé et gardé, ce qui l'empêche encore (le bouton reste
+  // inactif), motif obligatoire si le titulaire ne l'a pas demandée dans l'application, facultatif sinon. Le serveur
+  // revérifie tout sous verrou (services/deletion.ts) et répond 409 si l'état a changé.
+  if (m.type === "adm-delete") {
+    const u = userById(m.id);
+    if (!u) return "";
+    if (u.anonymizedAt) return admGone(t("Compte déjà supprimé"), t("Ce compte a déjà été supprimé."));
+    const requested = !!u.deletionRequestedAt, blockers = admDeletionBlockersOf(u) || [];
+    return modalShell({
+      title: t("Supprimer ce compte ?"), description: `${bidi(u.name)} · <span dir="ltr">${esc(u.email)}</span>`, form: "adm-delete", live: "admReason",
+      body: `${requested
+          ? `<p class="text-sm text-fg-muted">${t("{name} a demandé la suppression de son compte le {date}.", { name: bidi(u.name), date: date(u.deletionRequestedAt) })}</p>`
+          : alertBox("warning", t("Le titulaire n'a pas demandé la suppression dans l'application : indiquez d'où vient sa demande (email, courrier) et comment son identité a été vérifiée."))}
+        <dl class="mt-4 grid gap-3 rounded-tile bg-subtle p-4 text-small">
+          <div><dt class="font-medium text-fg">${t("Effacé")}</dt><dd class="mt-0.5 text-fg-muted">${t("Nom, email, mot de passe, photos, présentation, contact, moyen de retrait, comptes sociaux et connexions : la connexion devient impossible.")}</dd></div>
+          <div><dt class="font-medium text-fg">${t("Gardé")}</dt><dd class="mt-0.5 text-fg-muted">${t("Opérations et registre, sous le nom « Compte supprimé » ; factures et reçus avec le nom à leur émission ; clips, contestations, conversations et journal d'audit.")}</dd></div>
+        </dl>
+        ${blockers.length ? `<div class="mt-4">${alertBox("danger", `<p class="font-medium">${t("Ce compte ne peut pas encore être supprimé :")}</p><div class="mt-2">${deletionBlockerList(blockers, "text-small")}</div>`)}</div>` : ""}
+        <div class="mt-5">${admReasonField("adm-delete-reason", requested ? `${t("Motif")} ${OPTIONAL}` : t("Motif de la suppression"), 300, !requested,
+          requested ? t("Ex. Demande confirmée par email le 2 décembre.") : t("Ex. Demande reçue par email le 2 décembre, identité vérifiée par téléphone."),
+          t("Gardé au journal d'audit. La suppression est définitive : le compte ne pourra pas être récupéré."))}</div>`,
+      footer: `${cancel()}<button type="submit" class="${btn("danger")}"${blockers.length ? " disabled" : ""}>${icon("trash")}${t("Supprimer définitivement")}</button>`,
     });
   }
   // Refus d'un clip : récapitulatif (gain non crédité), alertes de risque, motif (un des motifs proposés, lu par le clipper).

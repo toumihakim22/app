@@ -18,6 +18,7 @@ import { bonusMove } from "../ledger";
 import { acceptedReferrer, normalizeReferralCode, referralCode, referralDecision, referralFirstName, referralLabel, referralNotice, referralPaidText, referralRefusedText, withdrawalRisks } from "../rules";
 import type { Settings } from "../settings";
 import { recordMoves } from "./ledger";
+import { isClosingWithdrawal } from "../deletion";
 
 const U = schema.users, T = schema.transactions, R = schema.referralRewards, P = schema.publications;
 
@@ -83,7 +84,7 @@ export async function rewardReferral(tx: Tx, t: Transaction, settings: Settings)
     [u.payoutAccount, ...(await tx.select({ a: T.payoutAccount }).from(T).where(and(eq(T.userId, u.id), eq(T.type, "retrait")))).map((r) => r.a)];
   const decision = referralDecision(
     { ...referrer, payoutAccounts: await accounts(referrer) },
-    { ...referee, payoutAccounts: await accounts(referee), riskyClips: withdrawalRisks(referee, clips).riskyClips },
+    { ...referee, payoutAccounts: await accounts(referee), riskyClips: withdrawalRisks(referee, clips).riskyClips, closing: isClosingWithdrawal(t.label) },
   );
   if (decision !== "pay") return logActivity(tx, "🎁", referralRefusedText(referrer.name, referee.name, decision));
   const amount = settings.referralBonus, now = Date.now();

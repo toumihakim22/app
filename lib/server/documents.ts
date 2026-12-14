@@ -9,6 +9,12 @@ import { BRAND_NAME, BRAND_SLUG } from "../brand";
 
 export type DocumentKind = "facture" | "recu";
 export type DocumentLocale = "fr" | "en";
+/** Client d'un document, figé à son émission (colonne documents.customer) ; contact : celui d'une agence, null sinon. */
+export type DocumentCustomer = { name: string; email: string; contact: string | null };
+
+/** Client d'un document qui vient d'être émis : nom et email du compte, et contact s'il s'agit d'une agence. */
+export const documentCustomer = (u: { name: string; email: string; role: string; contact: string | null }): DocumentCustomer =>
+  ({ name: u.name, email: u.email, contact: u.role === "agence" ? u.contact : null });
 
 /** Émetteur des documents : ClipBoost, et les mentions légales facultatives (COMPANY_NAME, COMPANY_ADDRESS, COMPANY_TAX_ID). */
 export type Company = { name: string; address: string; taxId: string };
