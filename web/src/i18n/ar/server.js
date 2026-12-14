@@ -569,3 +569,12 @@ I18N_RX.ar.push(
   [/^Votre retrait de ([+-]?[\d\s]+ DA) a été refusé : ([\s\S]+)$/, "رُفض سحبك بقيمة $1: $2"],
   [/^Votre recharge de ([+-]?[\d\s]+ DA) a été refusée? : ([\s\S]+)$/, "رُفض شحن رصيدك بقيمة $1: $2"],
 );
+
+// Conditions d'utilisation et âge minimum (lib/server/legal.ts, lib/server/validation.ts : signupSchema, consentSchema,
+// settingsSchema). « Vous devez accepter les conditions d'utilisation » est déjà plus haut.
+Object.assign(I18N.ar, {
+  "Acceptez les conditions d'utilisation pour continuer": "وافق على شروط الاستخدام للمتابعة",
+  "Confirmez avoir l'âge minimum requis": "أكّد أنك بلغت السن الأدنى المطلوب",
+  "Âge minimum invalide": "السن الأدنى غير صالح",
+  "Âge minimum : de 16 à 21 ans": "السن الأدنى: من 16 إلى 21 سنة",
+});

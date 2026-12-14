@@ -53,7 +53,7 @@ beforeEach(() => {
 let n = 0;
 const ip = () => `198.18.0.${++n}`;
 const newEmail = () => `envoi-${++n}-${Date.now()}@test.dz`;
-const signupBody = (email: string) => ({ role: "clipper", name: "Envoi", email, country: "Algérie", password: PASSWORD, terms: true });
+const signupBody = (email: string) => ({ role: "clipper", name: "Envoi", email, country: "Algérie", password: PASSWORD, terms: true, adult: true });
 const codeIn = (s: Sent) => /Votre code : (\d{6})/.exec(s.body.text)?.[1] ?? "";
 const codeRow = async (email: string, purpose: "signup" | "reset") => (await (await getDb()).select().from(schema.emailCodes).where(and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose))))[0];
 /** Compte inscrit directement en base (aucun code envoyé à sa création). */

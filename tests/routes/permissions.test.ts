@@ -75,6 +75,7 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/lessons/[id]": { PUT: ADMIN, DELETE: ADMIN },
   "/api/lessons/[id]/move": { POST: ADMIN },
   "/api/me": { PATCH: "user" },
+  "/api/me/consent": { POST: ["clipper", "agence"] },
   "/api/media/[id]": { GET: "public" },
   "/api/messages/read": { POST: ["clipper", "agence", "admin"] },
   "/api/notifications/read": { POST: "user" },

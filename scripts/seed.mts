@@ -14,6 +14,7 @@ import { newId, newRef } from "../lib/server/ids";
 import { link } from "../lib/server/links";
 import { hashPassword } from "../lib/server/password";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralCode, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, socialCode, videoKeyOf, weekClosedText, type WeekReading } from "../lib/server/rules";
+import { CONSENT_VERSION } from "../lib/server/legal";
 import { DEFAULT_SETTINGS } from "../lib/server/settings";
 import { openLedger } from "../lib/server/services/ledger";
 import { openDb } from "./db";
@@ -81,6 +82,9 @@ if (process.argv.includes("--demo")) {
     const karim = contenders.find((x) => x.u.email === DEMO_REFEREE_PAYOUT.email)!.u;
     Object.assign(karim, { payoutMethod: DEMO_REFEREE_PAYOUT.method, payoutAccount: DEMO_REFEREE_PAYOUT.account });
     await db.insert(schema.users).values([yacine, amira, lina, tassili, hoggar, djurdjura, ...contenders.map((x) => x.u)]);
+    // Conditions acceptées à l'inscription, avec l'âge minimum par défaut : les comptes d'exemple entrent sans l'écran des conditions.
+    await db.insert(schema.consents).values([yacine, amira, lina, tassili, hoggar, djurdjura, ...contenders.map((x) => x.u)].map((u) => (
+      { id: newId(), userId: u.id, version: CONSENT_VERSION, minAge: DEFAULT_SETTINGS.minAge, method: "inscription" as const, locale: "fr" as const, acceptedAt: u.createdAt ?? new Date() })));
 
     // Comptes sociaux vérifiés (code dans la bio) sur les plateformes de leurs clips ; Amira a aussi un compte TikTok
     // en attente de vérification (code à coller dans sa bio). Les « @compte » des profils (handles) sont ceux-là.

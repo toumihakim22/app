@@ -555,3 +555,12 @@ I18N_RX.en.push(
   [/^Votre retrait de ([+-]?[\d\s]+ DA) a été refusé : ([\s\S]+)$/, "Your withdrawal of $1 has been declined: $2"],
   [/^Votre recharge de ([+-]?[\d\s]+ DA) a été refusée? : ([\s\S]+)$/, "Your top-up of $1 has been declined: $2"],
 );
+
+// Conditions d'utilisation et âge minimum (lib/server/legal.ts, lib/server/validation.ts : signupSchema, consentSchema,
+// settingsSchema). « Vous devez accepter les conditions d'utilisation » est déjà plus haut.
+Object.assign(I18N.en, {
+  "Acceptez les conditions d'utilisation pour continuer": "Accept the terms of use to continue",
+  "Confirmez avoir l'âge minimum requis": "Confirm that you meet the minimum age",
+  "Âge minimum invalide": "Invalid minimum age",
+  "Âge minimum : de 16 à 21 ans": "Minimum age: 16 to 21 years",
+});

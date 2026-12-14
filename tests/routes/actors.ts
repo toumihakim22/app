@@ -31,7 +31,7 @@ export async function signup(role: "clipper" | "agence", { ref, email }: { ref?:
   const i = n;
   const name = `${role === "agence" ? "Agence" : "Clipper"} ${i}`;
   email ??= `${role}${i}-${newId().slice(0, 6)}@test.dz`;
-  const r = ok(await c("POST", "/api/auth/signup", { role, name, contact: role === "agence" ? "Contact" : undefined, email, country: "Algérie", password: PASSWORD, terms: true, ref }), "inscription");
+  const r = ok(await c("POST", "/api/auth/signup", { role, name, contact: role === "agence" ? "Contact" : undefined, email, country: "Algérie", password: PASSWORD, terms: true, adult: true, ref }), "inscription");
   ok(await c("POST", "/api/auth/verify", { email, code: r.data.devCode }), "code email");
   const me = (await c("GET", "/api/state")).data.me;
   return Object.assign(c, { id: me.id as string, email, displayName: name });

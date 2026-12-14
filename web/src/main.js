@@ -596,7 +596,11 @@ function render() {
   if (area === "home") { if (offlineLanding) offlineLanding.show(LANG); return; }
   if (offlineLanding) offlineLanding.hide();
   applyLangAttrs();
-  if (area === "auth") { state.drawer = false; state.notifOpen = false; state.menuOpen = false; }
+  // Clipper ou agence qui doit d'abord accepter les conditions (me.consent.required) : écran des conditions à la place de
+  // son espace, quelle que soit la page demandée (web/src/auth.js, viewConsent).
+  const consent = area !== "auth" && !!state.session && !!(db.me && db.me.consent && db.me.consent.required);
+  if (area === "auth" || consent) { state.drawer = false; state.notifOpen = false; state.menuOpen = false; }
+  if (consent) state.modal = null;
 
   const active = document.activeElement;
   const focusKey = active && active.dataset ? active.dataset.input : null;
@@ -615,12 +619,14 @@ function render() {
 
   let html;
   if (area === "auth") html = { connexion: viewConnexion, inscription: viewInscription, "mot-de-passe": viewMotDePasse }[state.route.view]();
+  else if (consent) html = viewConsent();
   else html = shell(area);
   // Les messages affichés juste avant un changement de page (connexion, clip envoyé…) restent visibles.
   const toasts = document.getElementById("toasts");
   root.innerHTML = `${html}<div id="toasts" aria-live="polite" class="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6"></div>`;
   if (toasts) root.querySelector("#toasts").replaceWith(toasts);
-  document.title = area === "auth" ? `${{ connexion: t("Connexion"), inscription: t("Inscription"), "mot-de-passe": t("Mot de passe oublié") }[state.route.view]} — ${BRAND}` : pageTitle(area);
+  document.title = area === "auth" ? `${{ connexion: t("Connexion"), inscription: t("Inscription"), "mot-de-passe": t("Mot de passe oublié") }[state.route.view]} — ${BRAND}`
+    : consent ? `${t("Conditions d'utilisation")} — ${BRAND}` : pageTitle(area);
   // Saisie en cours (modale, formulaires de la page) remise en place avant tout placement du focus (le bouton qui avait
   // ouvert une modale empilée peut vivre dans un récapitulatif en direct).
   restoreDraft();
@@ -894,7 +900,7 @@ root.addEventListener("submit", (e) => {
   const form = e.target.dataset.form || "", data = Object.fromEntries(new FormData(e.target));
   // Formulaire de page envoyé : son brouillon tombe au prochain rechargement des données (enregistrement réussi).
   if (pageDrafts[form] && pageFormOf(e.target)) pageDrafts[form].sentWith = db;
-  if (state.route.area === "auth" || ["login", "signup", "verify", "forgot", "reset"].includes(form)) return handleAuthSubmit(form, data);
+  if (state.route.area === "auth" || ["login", "signup", "verify", "forgot", "reset", "consent"].includes(form)) return handleAuthSubmit(form, data);
   if (form === "password") return handlePasswordSubmit(data);
   if (form.startsWith("adm-")) return handleAdminSubmit(form, data);
   if (form.startsWith("ag-")) return handleAgencySubmit(form, data);

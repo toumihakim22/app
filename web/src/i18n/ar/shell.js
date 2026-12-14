@@ -421,3 +421,17 @@ Object.assign(I18N.ar, {
 Object.assign(I18N.ar, {
   "Langue indisponible pour le moment. Vérifiez votre connexion puis réessayez.": "اللغة غير متاحة حاليًا. تحقّق من اتصالك ثم أعد المحاولة.",
 });
+
+// Conditions d'utilisation et âge minimum (web/src/auth.js : inscription et écran des conditions ; main.js : titre).
+Object.assign(I18N.ar, {
+  "J'ai au moins {age} ans.": "عمري {age} سنة على الأقل.",
+  "Vous devez avoir au moins {age} ans pour utiliser {brand}.": "يجب أن يكون عمرك {age} سنة على الأقل لاستخدام {brand}.",
+  "Avant de continuer": "قبل المتابعة",
+  "Conditions mises à jour": "تم تحديث الشروط",
+  "Une dernière étape avant d'utiliser votre compte {brand}.": "خطوة أخيرة قبل استخدام حسابك على {brand}.",
+  "Nos conditions ou l'âge minimum ont changé depuis votre dernière acceptation. Relisez-les et acceptez-les pour continuer.": "تغيّرت شروطنا أو السن الأدنى منذ آخر موافقة لك. اقرأها ووافق عليها للمتابعة.",
+  "Accepter et continuer": "الموافقة والمتابعة",
+  "Vous ne souhaitez pas les accepter ?": "لا تريد الموافقة عليها؟",
+  "Conditions acceptées": "تمت الموافقة على الشروط",
+  "Conditions d'utilisation": "شروط الاستخدام",
+});

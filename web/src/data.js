@@ -46,9 +46,18 @@ async function apiFetch(method, path, body) {
     // Message du serveur gardé en français (comparaisons, motifs de tServer) : traduit là où il s'affiche.
     const err = new Error(data.error || t("Une erreur est survenue, réessayez."));
     err.status = res.status;
+    if (res.status === 403 && res.headers.get("X-Consent-Required")) consentLost();
     throw err;
   }
   return res;
+}
+
+// Action refusée tant que les conditions ne sont pas acceptées (textes changés ou âge minimum relevé pendant la visite ;
+// en-tête X-Consent-Required, lib/server/legal.ts) : l'état rechargé affiche l'écran des conditions (render, main.js).
+let consentReload = null;
+function consentLost() {
+  if (consentReload) return;
+  consentReload = refresh().then(() => render()).catch(() => {}).then(() => { consentReload = null; });
 }
 
 async function api(method, path, body) {

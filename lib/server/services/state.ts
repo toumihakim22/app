@@ -18,6 +18,7 @@ import { dailyGains, isTeamCampaign, messageThreads, platformAccounting, RISK_WI
 import { simulatedPlatforms, TRACK_EVERY_HOURS, unavailablePlatforms, unconfiguredPlatforms, VIEWS_JOB } from "./tracking";
 import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
+import { consentState } from "./consent";
 import { academyState } from "./academy";
 import { alertRecipients, recentServerErrors } from "../monitoring";
 
@@ -166,6 +167,7 @@ export async function stateFor(user: User) {
   // Soldes : pour soi-même (clipper) ; ceux des clippers vus par l'équipe avec leur compte (adminUserViews).
   const balanceTargets = user.role === "clipper" ? [user] : [];
   const balanceOf = await balancesOf(db, balanceTargets.map((u) => u.id));
+  const consent = await consentState(db, user, settings.minAge);
 
   // Notifications antérieures aux liens : lien déduit du texte (voir inferLink). Équipe : les opérations que leur texte
   // cite par leur référence (« réf. … »), lues en base, l'état ne lui envoyant que celles en cours.
@@ -177,8 +179,10 @@ export async function stateFor(user: User) {
       ...fullUser(user), favorites: mine.filter((m) => m.favorite).map((m) => m.campaignId), joinedCampaigns: mine.filter((m) => m.joined).map((m) => m.campaignId),
       ...(balanceOf.get(user.id) ?? {}), hasPassword: user.passwordHash !== "", providers: OAUTH_PROVIDERS.filter((p) => providers.includes(p)),
       ...(isClipper ? { socialAccounts: socialOf(user.id) } : {}),
+      // Conditions d'utilisation (clipper, agence) : à accepter avant tout (écran des conditions), ou date de l'acceptation.
+      ...(consent ? { consent } : {}),
     },
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
     users: isAdmin ? adminUsers : userRows.map((u) => ({
       ...(u.id === user.id ? fullUser(u) : publicUser(u)), ...(balanceOf.get(u.id) ?? {}),
       ...(u.role === "clipper" && u.id === user.id ? { socialAccounts: socialOf(u.id) } : {}),
@@ -276,7 +280,7 @@ export async function publicState() {
   const campaigns = await db.select({ id: C.id, title: C.title, brand: C.brand, category: C.category, rate: C.rate, budget: C.budget, spent: C.spent, minPayout: C.minPayout, maxPayout: C.maxPayout, emoji: C.emoji, gradient: C.gradient, image: C.image, top: C.top, platforms: C.platforms, createdAt: C.createdAt })
     .from(C).where(eq(C.status, "Active")).orderBy(desc(C.top), desc(C.createdAt)).limit(12);
   return {
-    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement },
+    settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge },
     campaigns: campaigns.map((c) => ({ ...c, createdAt: day(c.createdAt) })),
     // Boutons « Continuer avec … » des écrans de connexion et d'inscription : fournisseurs configurés sur ce serveur.
     oauth: configuredProviders(),
