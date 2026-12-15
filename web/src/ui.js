@@ -223,14 +223,20 @@ const flagDz = (cls = "h-3 w-[18px]") =>
 
 // ---------- Logo ----------
 // logo() sur surface ; logo({ tone: "text-on-brand" }) sur bg-night ; logo({ wordmark: false }) : symbole seul.
-// Compatibilité : logo(true) = version claire sur fond sombre.
+// Symbole : deux boucles et « play » (BRAND_MARK, brand.json), dans sa couleur d'origine ; slogan (BRAND_SLOGAN) en petit
+// sous le mot LOOP, sauf avec { tagline: false }. Compatibilité : logo(true) = version claire sur fond sombre.
+const brandMark = (cls) =>
+  `<svg viewBox="${BRAND_MARK.viewBox}" class="${cls}" fill="${BRAND_MARK.color}" aria-hidden="true" focusable="false">${BRAND_MARK.paths.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
 function logo(opts = {}) {
   const o = typeof opts === "boolean" ? { tone: opts ? "text-on-brand" : "text-fg" } : opts;
-  const { wordmark = true, tone = "text-fg", size = "md", href = siteHref() } = o;
-  const S = { md: ["size-9 rounded-tile", "text-[1.375rem]"], sm: ["size-8 rounded-[10px]", "text-[1.125rem]"] }[size];
+  const { wordmark = true, tagline = true, tone = "text-fg", size = "md", href = siteHref() } = o;
+  const S = { md: ["h-7", "text-[1.375rem]", "text-[0.5625rem]"], sm: ["h-6", "text-[1.125rem]", "text-[0.5rem]"] }[size];
+  const slogan = tagline && BRAND_SLOGAN
+    ? `<span class="mt-1 whitespace-nowrap ${S[2]} font-semibold leading-none tracking-[0.16em] ${tone === "text-fg" ? "text-fg-muted" : `${tone} opacity-80`}">${esc(BRAND_SLOGAN)}</span>`
+    : "";
   return `<a href="${href}" class="inline-flex items-center gap-2.5 rounded-control" aria-label="${esc(t("{brand}, retour au site"))}">
-    <span class="grid ${S[0]} shrink-0 place-items-center bg-brand text-on-accent">${icon("play", "size-[18px] translate-x-px", true)}</span>
-    ${wordmark ? `<span class="inline-block -skew-x-6 font-display ${S[1]} font-extrabold leading-none tracking-[-0.03em] ${tone}" aria-hidden="true">${esc(BRAND)}</span>` : ""}</a>`;
+    ${brandMark(`${S[0]} w-auto shrink-0`)}
+    ${wordmark ? `<span dir="ltr" class="flex flex-col items-start" aria-hidden="true"><span class="inline-block -skew-x-6 font-display ${S[1]} font-extrabold leading-none tracking-[-0.03em] ${tone}">${esc(BRAND)}</span>${slogan}</span>` : ""}</a>`;
 }
 
 // ---------- Classes de base ----------

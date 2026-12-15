@@ -159,3 +159,10 @@ test("export CSV : catégorie d'une transaction, et origine d'un gain (prime, pa
     ["Gain de campagne d'agence", `Gain de campagne ${BRAND_NAME}`, "Prime du classement", "Prime de parrainage", "Gain", "Recharge", "Retrait"],
   );
 });
+
+test("PDF : tracé du symbole du logo (M, L, C, Z), axe des y retourné, mis à l'échelle", () => {
+  const ops = new PdfPage().path("M 0 8 L 10 8 C 10 13 5 18 0 18 Z", 100, 200, 2, { fill: [1, 0, 0], box: [0, 8] }).ops;
+  assert.equal(ops[0], "1 0 0 rg 100 200 m 120 200 l 120 190 110 180 100 180 c h f");
+  assert.throws(() => new PdfPage().path("M 0 0 Q 1 1 2 2", 0, 0, 1, { fill: [0, 0, 0] }), /non prise en charge/);
+  assert.throws(() => new PdfPage().path("M 0 0 L 1 1 Z 4 4", 0, 0, 1, { fill: [0, 0, 0] }), /sans commande/);
+});

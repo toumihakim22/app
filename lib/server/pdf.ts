@@ -143,6 +143,30 @@ export class PdfPage {
     return this;
   }
 
+  /**
+   * Tracé SVG plein (commandes absolues M, L, C, Z, comme le symbole du logo) : (`x`, `top`) est le coin haut gauche
+   * de la boîte `box` du tracé ([x0, y0] en unités SVG), mise à l'échelle `scale`. Remplissage non nul, comme en SVG.
+   */
+  path(d: string, x: number, top: number, scale: number, { fill, box = [0, 0] }: { fill: Rgb; box?: [number, number] }) {
+    const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+/g) ?? [];
+    const ops: string[] = [];
+    let cmd = "";
+    const pt = (i: number) => `${num(x + (Number(tokens[i]) - box[0]) * scale)} ${num(top - (Number(tokens[i + 1]) - box[1]) * scale)}`;
+    for (let i = 0; i < tokens.length; ) {
+      if (/^[A-Za-z]$/.test(tokens[i])) {
+        cmd = tokens[i++];
+        if (!/^[MLCZ]$/.test(cmd)) throw new Error(`Commande de tracé non prise en charge : ${cmd}`);
+      }
+      if (cmd === "Z") { ops.push("h"); cmd = ""; continue; }
+      if (cmd === "M") { ops.push(`${pt(i)} m`); i += 2; cmd = "L"; }
+      else if (cmd === "L") { ops.push(`${pt(i)} l`); i += 2; }
+      else if (cmd === "C") { ops.push(`${pt(i)} ${pt(i + 2)} ${pt(i + 4)} c`); i += 6; }
+      else throw new Error(`Tracé invalide : nombre sans commande (${tokens[i]})`);
+    }
+    this.ops.push(`${color(fill)} rg ${ops.join(" ")} f`);
+    return this;
+  }
+
   /** Rectangle de coin bas gauche (x, y) : plein (`fill`), contour (`stroke`) ou les deux. */
   rect(x: number, y: number, w: number, h: number, { fill, stroke, width = 0.75 }: { fill?: Rgb; stroke?: Rgb; width?: number } = {}) {
     const path = `${num(x)} ${num(y)} ${num(w)} ${num(h)} re`;

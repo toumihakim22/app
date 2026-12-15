@@ -10,7 +10,7 @@ Statuts utilisés :
 - **NON CORRIGÉ** : problème connu, encore présent.
 - **NON APPLICABLE** : sans objet dans ce projet.
 
-État au 14 décembre 2026 (soir) : phases 1, 3, 4, 5, 6, 7 et 9 faites ; la phase 8 est décrite honnêtement (aucune intégration n'est testée en réel). **Seul le logo (phase 2) attend votre fichier** : le symbole « play » sur carré orange est provisoire.
+État au 14 décembre 2026 (soir) : phases 1, 3, 4, 5, 6, 7 et 9 faites ; la phase 8 est décrite honnêtement (aucune intégration n'est testée en réel). Le logo (phase 2) est arrivé le 15 décembre : votre symbole (boucle infinie avec triangle « play ») et le slogan « CREATE. PUBLISH. EARN » sont en place partout (voir section D).
 
 ## A. Rapport de renommage (phase 1)
 
@@ -26,8 +26,8 @@ Statuts utilisés :
 | Version autonome | `clipboost-site.html` | `loop-site.html` | CORRIGÉ ET TESTÉ |
 | Nom des sauvegardes | `clipboost-AAAAMMJJ-….backup` | `loop-…` ; les anciennes restent reconnues et triées par date | CORRIGÉ ET TESTÉ |
 | README, `docs/`, commentaires | ClipBoost | LOOP | CORRIGÉ ET TESTÉ |
-| Logo, favicon, couleurs | Symbole « play » violet | En attente de l'image de référence (phase 2) | NON CORRIGÉ |
-| Manifeste PWA, icônes d'application, pages 404 et 500 | Absents | À créer avec le logo | NON CORRIGÉ |
+| Logo, favicon, couleurs | Symbole « play » violet | Votre symbole LOOP orange + slogan « CREATE. PUBLISH. EARN » | CORRIGÉ ET TESTÉ |
+| Manifeste PWA, icônes d'application, pages 404 et 500 | Absents | `app/manifest.ts`, icônes 192, 512, « maskable » et Apple 180 ; pages 404 et 500 trilingues | CORRIGÉ ET TESTÉ |
 
 ### Éléments laissés à l'ancien nom, et pourquoi
 
@@ -92,7 +92,7 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 
 ### Problèmes restants
 
-- Logo LOOP (deux boucles entrelacées) et ses variantes : en attente de votre logo (phase 2).
+- Logo : à valider à l'œil sur un vrai téléphone (icône ajoutée à l'écran d'accueil) une fois le staging redéployé.
 - Intégrations réelles (phase 8) : voir la section E.
 - Dépendances signalées par `npm audit` : voir le tableau ci-dessus.
 
@@ -101,7 +101,7 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 | Élément | Statut | Détail | Preuve |
 |---|---|---|---|
 | Palette LOOP (noir, gris, orange, crème, vert, rouge) | CORRIGÉ ET TESTÉ | Valeurs des tokens remplacées dans `app/theme.css` et `app/dark.css`, noms inchangés : tout le site, les trois espaces, le PDF des factures et reçus, la couleur de la barre du navigateur passent au noir et à l'orange, en clair et en sombre. Texte **noir** sur l'orange (6,9:1) ; orange foncé `#C2410C` pour le texte et le focus sur fond clair (5,2:1). | Contrastes calculés (tableau dans `docs/design-system.md`) ; axe-core : 0 violation WCAG 2.1 AA sur 11 pages |
-| Logo et ses variantes (horizontal, vertical, symbole, blanc, noir, favicon, icône d'app, `public/brand/`) | À VALIDER MANUELLEMENT | Attend votre logo. Le favicon et le symbole actuels sont provisoires (play noir sur orange). | |
+| Logo et ses variantes (horizontal, vertical, symbole, blanc, noir, favicon, icône d'app, `public/brand/`) | CORRIGÉ ET TESTÉ | Votre fichier (2 tracés, couleur `#FA4616`, sans script) est repris tel quel, recadré seulement. Slogan « CREATE. PUBLISH. EARN » en petit sous LOOP : site public, espaces clipper, agence et admin, pages 404 et 500, version autonome, en-tête des factures et reçus PDF. 17 fichiers dans `public/brand/` (13 SVG, 4 PNG), toutes régénérées par `scripts/brand/generate.py` depuis `brand.json` (texte vectorisé, aucune police à charger). Manifeste et icônes d'application. Le `#FA4616` de votre logo diffère un peu de l'orange de la palette (`#FF6B00`) : gardé tel quel, c'est votre fichier. Contraste du symbole : 3,5:1 sur blanc, 3,1:1 sur crème, 5,6:1 sur noir (au-dessus de 3:1). | Build de production : `/manifest.webmanifest` et les icônes répondent 200 ; test du dessin PDF (`tests/documents.test.ts`) ; captures 01 à 16 refaites |
 | Menu du site public | CORRIGÉ ET TESTÉ | Produit, Créateurs, Annonceurs, Tarifs, Ressources, Se connecter, Commencer (en, ar traduits) ; menu mobile avec les mêmes liens. | `tests/landing.test.ts` (ancres des sections) ; captures 01 à 04 |
 | Accroche | CORRIGÉ ET TESTÉ | « Créez. Connectez. Grandissez. » / « Create. Connect. Grow. » / « اصنع. تواصل. انمُ. », sous-titre « L'économie des créateurs, accessible à tous. », boutons « Commencer gratuitement » et « Voir la démo ». | Captures 01 à 04 |
 | « Voir la démo » | À VALIDER MANUELLEMENT | Descend à la section Produit (étapes et maquette marquée « Exemple »). Aucune vidéo LOOP n'existe : l'ancienne vidéo porte le nom ClipBoost. À vous de dire si une vidéo est voulue. | |
@@ -137,7 +137,6 @@ Aucune intégration n'a été appelée en réel depuis cette branche : le conten
 
 | Action | Pour quoi |
 |---|---|
-| Envoyer le logo LOOP | Logo et ses variantes, favicon, icône d'application |
 | Dire si le dépôt doit rester public | Visibilité du code ; la protection de `main` n'est gratuite qu'en public |
 | Choisir un domaine LOOP et le vérifier chez Resend | Envoi réel des e-mails |
 | Créer le secret `STAGING_ENV` (Vercel, Neon, Resend) | Staging réel, points 9 et intégrations |

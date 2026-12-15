@@ -5,7 +5,7 @@
 // comptable, et une mise en page de droite à gauche. Un nom, un contact ou une adresse en arabe s'affiche bien, lui
 // (police arabe embarquée par lib/server/pdf.ts).
 import { A4, hex, PdfPage, pdfDocument, textWidth, wrapText, type Rgb } from "./pdf";
-import { BRAND_NAME, BRAND_SLUG } from "../brand";
+import { BRAND_MARK, BRAND_NAME, BRAND_SLUG } from "../brand";
 
 export type DocumentKind = "facture" | "recu";
 export type DocumentLocale = "fr" | "en";
@@ -143,9 +143,13 @@ function renderDocument(d: DocumentData): Uint8Array<ArrayBuffer> {
   const t = d.transaction, gross = Math.abs(t.amount);
 
   // Bandeau de la marque : « LOOP » à gauche, type et numéro du document à droite.
+  // Symbole du logo (brand.json « mark », 30 pt de haut) devant le nom.
   p.rect(0, H - 118, W, 118, { fill: BRAND });
-  p.text(M, H - 62, BRAND_NAME, { size: 28, font: "bold", color: WHITE });
-  p.text(M, H - 82, L.tagline, { size: 10, color: BRAND_ON });
+  const [, markY0, markW, markH] = BRAND_MARK.viewBox.split(" ").map(Number), markScale = 30 / markH;
+  for (const d of BRAND_MARK.paths) p.path(d, M, H - 41, markScale, { fill: hex(BRAND_MARK.color), box: [0, markY0] });
+  const nameX = M + markW * markScale + 10;
+  p.text(nameX, H - 62, BRAND_NAME, { size: 28, font: "bold", color: WHITE });
+  p.text(M, H - 86, L.tagline, { size: 10, color: BRAND_ON });
   p.text(R, H - 58, L[d.kind], { size: 18, font: "bold", color: WHITE, align: "right" });
   p.text(R, H - 78, `${L.number} ${d.number}`, { size: 11, color: BRAND_ON, align: "right" });
 
