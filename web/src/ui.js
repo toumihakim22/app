@@ -339,7 +339,7 @@ const RADIO = "mt-0.5 size-4 shrink-0 cursor-pointer accent-brand focus-visible:
 const CHECKBOX = `size-4 shrink-0 cursor-pointer rounded-[4px] accent-brand ${FOCUS}`;
 
 const switchBtn = (on, action, key, label) =>
-  `<button type="button" role="switch" aria-checked="${on}" data-action="${action}" data-key="${key}" aria-label="${esc(label)}" class="group relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-line-control transition-colors duration-150 ease-standard after:absolute after:-inset-2 aria-checked:bg-brand ${FOCUS}"><span class="pointer-events-none ms-0.5 size-5 rounded-full bg-on-brand shadow-control transition-[margin-inline-start] duration-150 ease-standard group-aria-checked:ms-[1.125rem]"></span></button>`;
+  `<button type="button" role="switch" aria-checked="${on}" data-action="${action}" data-key="${key}" aria-label="${esc(label)}" class="group relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-line-control transition-colors duration-150 ease-standard after:absolute after:-inset-2 aria-checked:bg-brand-solid ${FOCUS}"><span class="pointer-events-none ms-0.5 size-5 rounded-full bg-on-brand shadow-control transition-[margin-inline-start] duration-150 ease-standard group-aria-checked:ms-[1.125rem]"></span></button>`;
 
 // ---------- Cartes ----------
 const CARD = "rounded-card border border-line bg-surface shadow-card";
@@ -368,7 +368,7 @@ const TONE = {
   danger: "border-danger-border bg-danger-bg text-danger-fg", info: "border-info-border bg-info-bg text-info-fg",
   idle: "border-idle-border bg-idle-bg text-idle-fg", brand: "border-brand-line bg-brand-soft text-brand-fg",
 };
-const DOT = { success: "bg-success-solid", warning: "bg-warning-solid", danger: "bg-danger-solid", info: "bg-info-solid", idle: "bg-idle-solid", brand: "bg-brand" };
+const DOT = { success: "bg-success-solid", warning: "bg-warning-solid", danger: "bg-danger-solid", info: "bg-info-solid", idle: "bg-idle-solid", brand: "bg-brand-solid" };
 const STATUS_TONE = {
   "Active": "success", "Actif": "success", "Validée": "success", "Validé": "success",
   "En attente": "warning", "En cours": "info", "En pause": "idle", "Terminée": "idle",
@@ -439,7 +439,7 @@ const emptyState = (ic, title, text = "", action = "", { inCard = false } = {}) 
 // progress(dépensé, budget, { label, aria }) : orange ; ≥ 85 % jaune ; 100 % gris. Jamais rouge.
 function progress(spent, budget, { label = true, aria = t("Budget utilisé") } = {}) {
   const p = budget ? (spent / budget) * 100 : 0;
-  const fill = p >= 100 ? "bg-idle-solid" : p >= 85 ? "bg-warning-solid" : "bg-brand";
+  const fill = p >= 100 ? "bg-idle-solid" : p >= 85 ? "bg-warning-solid" : "bg-brand-solid";
   return `<div>${label ? `<div class="mb-1.5 flex items-baseline justify-between gap-3 text-xs tabular-nums text-fg-subtle"><span><span class="font-medium text-fg">${fmt(spent)}</span> / ${da(budget)}</span><span>${pct(p)}</span></div>` : ""}
     <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(100, p))}" aria-label="${esc(aria)}">
       <div class="h-full rounded-full ${fill} transition-[width] duration-300 ease-standard" style="width:${p > 0 ? `max(3px, ${Math.min(100, p).toFixed(1)}%)` : "0"}"></div></div></div>`;

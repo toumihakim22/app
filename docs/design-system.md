@@ -35,7 +35,7 @@ Règles :
 - **Jamais de texte blanc sur l'orange** (2,9:1, illisible pour une partie des gens) : `bg-brand` va toujours avec `text-on-accent` (noir).
 - `on-brand` reste le blanc fixe des panneaux nuit, des couvertures, des avatars et des boutons rouges.
 - Le vert `#22C55E` et le rouge `#EF4444` de la palette n'atteignent pas 4,5:1 sur fond blanc : en clair, le texte prend une nuance plus foncée de la même teinte ; en sombre, la couleur de la palette (ou une nuance plus claire) est utilisée directement.
-- Limite connue : l'orange `#FF6B00` posé sur blanc fait 2,9:1, un peu sous les 3:1 demandés pour un élément graphique seul (piste d'un interrupteur activé, barre de progression). L'état y est aussi donné par la position du bouton ou par un texte ; à revoir avec le logo définitif si besoin.
+- Élément graphique seul (interrupteur activé, case cochée, barre de progression, pastille « non lu », repère d'onglet) : `bg-brand-solid`, jamais `bg-brand`. L'orange `#FF6B00` ne fait que 2,9:1 sur blanc ; `brand-solid` vaut `#D95400` en clair (4,0:1 sur blanc, 3,55:1 sur crème) et `#FF6B00` en sombre. `bg-brand` reste pour les grands aplats et les boutons (texte noir dessus).
 - Logo : le symbole fourni par le propriétaire (boucle infinie avec triangle « play », `#FA4616`) et le slogan « CREATE. PUBLISH. EARN » sont décrits dans `brand.json` (`mark`, `slogan`). `components/BrandMark.tsx` et `brandMark()` dans `web/src/ui.js` le dessinent ; `scripts/brand/generate.py` régénère les variantes de `public/brand/` (lire son en-tête pour les PNG). Ne pas recolorer le symbole avec `--brand` : sa couleur est celle du fichier d'origine.
 
 ---

@@ -483,7 +483,7 @@ const authRoleCard = (value, ic, title, text, on) =>
   `<button type="button" data-action="signup-role" data-value="${value}" aria-pressed="${on}" class="${CHOICE} w-full flex-col text-start aria-pressed:border-brand aria-pressed:bg-brand-soft ${FOCUS}">
     <span class="flex w-full items-center justify-between">
       <span class="grid size-9 place-items-center rounded-tile bg-subtle text-fg-muted transition-colors duration-150 group-aria-pressed:bg-surface group-aria-pressed:text-brand-fg" aria-hidden="true">${icon(ic, "size-[18px]")}</span>
-      <span class="grid size-4 place-items-center rounded-full border border-line-control bg-surface transition-colors duration-150 group-aria-pressed:border-brand group-aria-pressed:bg-brand" aria-hidden="true"><span class="size-1.5 rounded-full bg-on-brand opacity-0 group-aria-pressed:opacity-100"></span></span>
+      <span class="grid size-4 place-items-center rounded-full border border-line-control bg-surface transition-colors duration-150 group-aria-pressed:border-brand-solid group-aria-pressed:bg-brand-solid" aria-hidden="true"><span class="size-1.5 rounded-full bg-on-brand opacity-0 group-aria-pressed:opacity-100"></span></span>
     </span>
     <span><span class="block text-sm font-semibold text-fg">${title}</span><span class="mt-0.5 block text-xs text-fg-muted">${text}</span></span></button>`;
 

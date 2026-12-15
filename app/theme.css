@@ -136,6 +136,7 @@
   --color-brand-hover: #ff8a00;
   --color-brand-active: #e05e00;
   --color-brand-fg: #c2410c;          /* texte et icônes orange sur fond clair : 5,2:1 */
+  --color-brand-solid: #d95400;       /* état d'un élément graphique seul (interrupteur activé, case, barre de progression, pastille) : 4,0:1 sur blanc, 3,55:1 sur crème */
   --color-brand-soft: #fff6ee;
   --color-brand-soft-hover: #ffe8d4;
   --color-brand-line: #ffc79a;

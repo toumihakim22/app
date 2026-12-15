@@ -219,7 +219,7 @@ function shellTopbar(area) {
     <div class="flex items-center gap-2 lg:hidden">${logo({ size: "sm" })}${roleBadge(area)}</div>
     ${ctx}
     <div class="relative ms-auto flex items-center gap-1">
-      <button type="button" data-action="notif" aria-expanded="${state.notifOpen}" aria-haspopup="dialog" aria-controls="notif-panel" aria-label="${esc(unread ? t("Notifications ({count})", { count: plural(unread, "non lue", "non lues") }) : t("Notifications"))}" class="${iconBtn("md", false, "relative")}">${icon("bell")}${unread ? `<span class="absolute end-1.5 top-1.5 size-2 rounded-full bg-brand ring-2 ring-canvas" aria-hidden="true"></span>` : ""}</button>
+      <button type="button" data-action="notif" aria-expanded="${state.notifOpen}" aria-haspopup="dialog" aria-controls="notif-panel" aria-label="${esc(unread ? t("Notifications ({count})", { count: plural(unread, "non lue", "non lues") }) : t("Notifications"))}" class="${iconBtn("md", false, "relative")}">${icon("bell")}${unread ? `<span class="absolute end-1.5 top-1.5 size-2 rounded-full bg-brand-solid ring-2 ring-canvas" aria-hidden="true"></span>` : ""}</button>
       ${state.notifOpen ? notifPanel(notifs) : ""}
       <button type="button" data-action="account-menu" aria-expanded="${state.menuOpen}" aria-haspopup="dialog" aria-controls="account-menu" aria-label="${esc(t("Mon compte"))}" title="${esc(u.name)}" class="grid size-10 shrink-0 place-items-center rounded-full transition-colors duration-150 hover:bg-muted aria-expanded:bg-muted ${FOCUS}">${avatar(u, "sm")}</button>
       ${state.menuOpen ? accountMenu(area, u) : ""}
@@ -303,7 +303,7 @@ function notifPanel(list) {
     ${list.length ? `<div class="max-h-[min(24rem,calc(100dvh-12rem))] divide-y divide-line overflow-y-auto">${list.map((n) => `<button type="button" data-action="read-one" data-id="${n.id}" class="group relative flex w-full gap-3 px-4 py-3 pe-9 text-start transition-colors duration-150 hover:bg-subtle ${FOCUS_INSET} ${n.unread ? "bg-brand-soft/50" : ""}">
       ${eventIcon(n.icon)}<span class="min-w-0 flex-1"><span class="block text-small leading-5 ${n.unread ? "font-medium text-fg" : "text-fg-muted"}">${esc(tServer(n.text))}</span>
         <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle"><span>${ago(n.at)}</span>${n.link ? `<span aria-hidden="true">·</span><span class="inline-flex items-center gap-0.5 font-medium text-fg-muted transition-colors duration-150 group-hover:text-brand-fg">${notifDest(n.link)}${icon("chevronRight", "size-3.5 rtl:-scale-x-100")}</span>` : ""}</span></span>
-      ${n.unread ? '<span class="absolute end-4 top-4 size-2 rounded-full bg-brand"></span><span class="sr-only">${t("(non lue)")}</span>' : ""}</button>`).join("")}</div>`
+      ${n.unread ? '<span class="absolute end-4 top-4 size-2 rounded-full bg-brand-solid"></span><span class="sr-only">${t("(non lue)")}</span>' : ""}</button>`).join("")}</div>`
       : emptyState("bell", t("Aucune notification"), t(NOTIF_EMPTY[state.route.area] || NOTIF_EMPTY.clipper), "", { inCard: true })}
   </div>`;
 }
@@ -311,7 +311,7 @@ function notifPanel(list) {
 function shellMobileNav(area) {
   // « Plus » est l'onglet courant pour une page du tiroir ; aucun onglet pour une page du menu du compte (Profil…).
   const ids = AREAS[area].mobile, nav = AREAS[area].nav(), view = navView(area, state.route.view), inMore = !ids.includes(view) && nav.some((n) => n.id === view);
-  const TABI = "relative flex flex-col items-center justify-center gap-1 text-micro font-medium text-fg-subtle transition-colors [&_svg]:size-5 before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full aria-[current=page]:text-brand-fg aria-[current=page]:before:bg-brand";
+  const TABI = "relative flex flex-col items-center justify-center gap-1 text-micro font-medium text-fg-subtle transition-colors [&_svg]:size-5 before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full aria-[current=page]:text-brand-fg aria-[current=page]:before:bg-brand-solid";
   const tabs = ids.map((id) => nav.find((x) => x.id === id)).filter(Boolean);
   // Messages non lus dans une page du tiroir (« Plus ») : point sur l'onglet.
   const moreUnread = !ids.includes("messages") && nav.some((n) => n.id === "messages") && msgUnread() > 0;
@@ -320,9 +320,9 @@ function shellMobileNav(area) {
       ${tabs.map((n) => {
         // Messages dans la barre (clipper) : point sur l'onglet tant qu'un message n'est pas lu.
         const unread = n.id === "messages" && msgUnread() > 0;
-        return `<a href="#/${area}/${n.id}" ${view === n.id ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon(n.icon)}${unread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t(n.short || n.label)}${unread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</a>`;
+        return `<a href="#/${area}/${n.id}" ${view === n.id ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon(n.icon)}${unread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand-solid ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t(n.short || n.label)}${unread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</a>`;
       }).join("")}
-      <button type="button" data-action="drawer" aria-expanded="${state.drawer}" ${inMore ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon("more")}${moreUnread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t("Plus")}${moreUnread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</button>
+      <button type="button" data-action="drawer" aria-expanded="${state.drawer}" ${inMore ? 'aria-current="page"' : ""} class="${TABI} ${FOCUS}"><span class="relative">${icon("more")}${moreUnread ? `<span class="absolute -end-1 -top-0.5 size-2 rounded-full bg-brand-solid ring-2 ring-surface" aria-hidden="true"></span>` : ""}</span>${t("Plus")}${moreUnread ? `<span class="sr-only">${esc(t("Messages non lus"))}</span>` : ""}</button>
     </div></nav>`;
 }
 

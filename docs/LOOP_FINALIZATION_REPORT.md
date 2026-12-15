@@ -21,7 +21,7 @@ Statuts utilisés :
 | Leçons de l'Académie (fr, en, ar) | « équipe ClipBoost », « profil ClipBoost » | LOOP, dans `lib/server/academy-lessons.ts` et en base par la migration 0028 | CORRIGÉ ET TESTÉ |
 | Comptes de démo | `@clipboost.dz`, `Clipboost2026`, `AdminClip2026` | `@loop.demo`, `Loop2026`, `AdminLoop2026` | CORRIGÉ ET TESTÉ |
 | Code de vérification des comptes sociaux | `CB-XXXX` | `LOOP-XXXX` pour les nouveaux codes ; les codes `CB-XXXX` déjà donnés restent valables | CORRIGÉ ET TESTÉ |
-| Préférences du navigateur | `clipboost-theme`, `clipboost-lang`, `clipboost-ref` | `loop-…`, recopiées depuis les anciennes clés au premier affichage | MODIFIÉ MAIS NON TESTÉ EN RÉEL (essai dans un navigateur à faire avec les captures) |
+| Préférences du navigateur | `clipboost-theme`, `clipboost-lang`, `clipboost-ref` | `loop-…`, recopiées depuis les anciennes clés au premier affichage | CORRIGÉ ET TESTÉ (Chromium, 15 décembre : thème sombre, langue anglaise et code de parrainage repris sur le site et dans l'espace, anciennes clés effacées, une clé `loop-…` déjà présente n'est pas écrasée) |
 | Projet Vercel du staging | `clipboost-staging` | `loop-staging` (jamais créé, donc sans effet) | CORRIGÉ ET TESTÉ |
 | Version autonome | `clipboost-site.html` | `loop-site.html` | CORRIGÉ ET TESTÉ |
 | Nom des sauvegardes | `clipboost-AAAAMMJJ-….backup` | `loop-…` ; les anciennes restent reconnues et triées par date | CORRIGÉ ET TESTÉ |
@@ -57,7 +57,7 @@ Statuts utilisés :
 | 6. Proxys de confiance et adresse IP | CORRIGÉ ET TESTÉ | Sur Vercel, `X-Vercel-Forwarded-For` (Vercel réécrit ces en-têtes, d'après sa documentation) ; ailleurs, l'entrée du proxy de confiance (`TRUSTED_PROXY_HOPS`, 1 par défaut) ; valeur validée (`clientIp`). | `tests/routes/origine-ip.test.ts` : changer l'adresse inventée ne contourne plus la limite de connexion. |
 | 7. Protection de main | CORRIGÉ ET TESTÉ | Règle « Protection de main » créée par vous le 14 décembre, active, sans exception (bypass) : suppression interdite, force push interdit, pull request obligatoire (0 approbation), contrôle « CI » (GitHub Actions) obligatoire avant fusion. | Règle relue par l'API GitHub (`rulesets/29501847` et `rules/branches/main`) le 14 décembre. Pas de tentative de push direct sur `main`, volontairement. Si le dépôt redevient privé sans GitHub Pro, la règle cesse de s'appliquer. |
 | 8. Secrets dans l'historique Git | CORRIGÉ ET TESTÉ | gitleaks 8.30.0 sur toutes les branches : 10 alertes, toutes des valeurs factices des tests (`re_test_123456789`, `secret-de-la-ci-…`). Aucun secret réel. | Analyse du 14 décembre |
-| 9. Isolation du staging | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Projet Vercel séparé (`loop-staging`), base Neon séparée, clé Chargily réelle refusée, recherche des secrets dans le build. | En attente du secret `STAGING_ENV` |
+| 9. Isolation du staging | CORRIGÉ ET TESTÉ | Staging en ligne depuis le 14 décembre (https://loop-staging-loop-0990.vercel.app) : projet Vercel séparé (`loop-staging`, offre gratuite), base Neon séparée, clé Chargily réelle refusée, tous les e-mails vers une seule boîte, en-tête « noindex ». | Workflow « Staging » sur GitHub Actions, 14 décembre : vérification après déploiement au vert, puis « tester » : 31 réussis, 0 en échec, 3 non testés (vrai clip YouTube, ses gains, page de test Chargily) ; aucun des 6 secrets retrouvé dans les 4 pages et leurs 11 fichiers. |
 | 10. Sauvegarde R2 et restauration | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Script prouvé sur un simulateur S3 ; la sauvegarde de nuit est rouge tant que les 6 secrets R2 manquent. | En attente du compte Cloudflare R2 |
 
 ### Nouvelles variables d'environnement (facultatives)
@@ -94,6 +94,7 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 
 - Logo : à valider à l'œil sur un vrai téléphone (icône ajoutée à l'écran d'accueil) une fois le staging redéployé.
 - Intégrations réelles (phase 8) : voir la section E.
+- Relevé des vues du staging toutes les heures (GitHub Actions) : au 15 décembre 9 h UTC, GitHub ne l'avait encore lancé aucune fois depuis la fusion de la veille (seulement le lancement à la main). GitHub retarde déjà de 10 à 13 heures la sauvegarde de nuit de ce dépôt. Le bouton « Relever les vues maintenant » de l'admin reste la voie sûre sur le staging.
 - Dépendances signalées par `npm audit` : voir le tableau ci-dessus.
 
 ## D. Identité, site public, espaces, mobile (phases 2 à 6)
@@ -113,13 +114,13 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 | Pages 404 et 500 | CORRIGÉ ET TESTÉ | En français, anglais et arabe, avec liens vers l'accueil et l'espace ; « Réessayer » sur la 500 ; statut 404 et « noindex ». | Build de production local : `/xyz`, `/en/xyz`, `/a/b/c` → 404 ; page d'essai qui lève une erreur → 500 (page retirée) ; capture 16 |
 | Espaces clipper, agence, admin | CORRIGÉ ET TESTÉ | Aucune page réécrite : la palette s'applique par les tokens. Vérifiés en clair, en sombre, sur ordinateur et sur téléphone (barre de navigation du bas). | Captures 07 à 15 ; axe-core 0 violation ; aucune erreur dans la console |
 | Version autonome (fichier HTML) | CORRIGÉ ET TESTÉ | `npm run build:offline` → `web/dist/loop-site.html` (2,2 Mo), avec les nouvelles sections. | Ouverte dans Chromium, sans erreur |
-| Limite de contraste connue | NON CORRIGÉ | L'orange `#FF6B00` sur blanc fait 2,9:1, un peu sous 3:1 pour un élément graphique seul (interrupteur activé, barre de progression). L'état y est aussi donné par la position ou un texte. À revoir avec le logo définitif. | |
+| Contraste de l'orange pour un élément graphique seul | CORRIGÉ ET TESTÉ | L'orange `#FF6B00` sur blanc ne faisait que 2,9:1. Nouveau token `brand-solid` : `#D95400` en clair (4,0:1 sur blanc, 3,55:1 sur crème), `#FF6B00` en sombre (6,9:1), pour l'interrupteur activé, la case cochée, la barre de progression, les pastilles « non lu » et le repère d'onglet. Les boutons orange (texte noir dessus) ne changent pas. | Couleurs relues dans Chromium (clair `rgb(217, 84, 0)`, sombre `rgb(255, 107, 0)`) ; axe-core : 0 violation sur 11 pages |
 
 Captures (Chromium, 1440 × 900 et téléphone 390 × 844) : `docs/captures/`, 16 fichiers : accueil (clair, sombre, mobile, arabe), tarifs, plateformes, connexion, inscription (ordinateur et mobile), espaces clipper, agence et admin (ordinateur et mobile), page 404. Données de démonstration seulement.
 
 ## E. Intégrations (phase 8)
 
-Aucune intégration n'a été appelée en réel depuis cette branche : le conteneur de travail ne peut pas joindre ces services, et les clés n'existent pas encore.
+Le conteneur de travail ne peut pas joindre ces services. Depuis le 14 décembre, le staging gratuit (GitHub Actions) a appelé pour de vrai Neon et Resend ; les autres attendent leurs clés.
 
 | Intégration | Statut | Ce qui manque |
 |---|---|---|
@@ -130,7 +131,7 @@ Aucune intégration n'a été appelée en réel depuis cette branche : le conten
 | Connexion Google et Apple (signature vérifiée) | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
 | Discord | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
 | Paiements Chargily | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Clé de test Chargily ; aucun paiement réel déclenché |
-| E-mails Resend | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Domaine LOOP vérifié et clé |
+| E-mails Resend | CORRIGÉ ET TESTÉ sur le staging (3 e-mails acceptés par Resend avec son expéditeur de test, vers votre boîte) ; MODIFIÉ MAIS NON TESTÉ EN RÉEL avec une adresse LOOP | Un domaine LOOP vérifié chez Resend, pour écrire à d'autres adresses que la vôtre |
 | Sauvegarde R2 | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Compte Cloudflare R2 |
 
 ## C. Actions qui demandent vos accès
@@ -139,6 +140,5 @@ Aucune intégration n'a été appelée en réel depuis cette branche : le conten
 |---|---|
 | Dire si le dépôt doit rester public | Visibilité du code ; la protection de `main` n'est gratuite qu'en public |
 | Choisir un domaine LOOP et le vérifier chez Resend | Envoi réel des e-mails |
-| Créer le secret `STAGING_ENV` (Vercel, Neon, Resend) | Staging réel, points 9 et intégrations |
 | Compte Cloudflare R2 et ses 6 secrets | Point 10 |
 | Clé YouTube, clé de test Chargily, identifiants Google, Apple et Discord | Essais réels des intégrations |
