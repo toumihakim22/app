@@ -1,5 +1,5 @@
 import { route, json } from "@/lib/server/http";
-import { requireUser } from "@/lib/server/auth";
+import { requireTeam } from "@/lib/server/auth";
 import { clipHistory } from "@/lib/server/services/state";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
  * chargé à son ouverture → { history } ; 404 « Clip introuvable ».
  */
 export const GET = route<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
-  await requireUser("admin");
+  await requireTeam("clips", "campagnes", "comptes", "argent");
   return json({ history: await clipHistory((await params).id) });
 });

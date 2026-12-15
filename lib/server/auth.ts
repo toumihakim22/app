@@ -7,6 +7,7 @@ import type { Role } from "./db/schema";
 import { ApiError, forbidden } from "./http";
 import { CONSENT_HEADER, CONSENT_REQUIRED, CONSENT_VERSION } from "./legal";
 import { consentMissing } from "./services/consent";
+import { TEAM_FORBIDDEN, teamCan, type TeamAccess } from "./team";
 
 const COOKIE = "cb_session";
 const SESSION_MS = 30 * 86_400_000;
@@ -128,8 +129,10 @@ export async function currentUser(): Promise<User | null> {
     .limit(1);
   // Compte de l'équipe : rien sans le code de la double authentification (session qui attend le code, ou ouverte avant),
   // sauf sur le staging où elle est facultative, pour un compte qui ne l'a pas activée (secondFactorRequired). Relu à
-  // chaque requête : la variable retirée, ces sessions ne donnent plus accès.
-  if (!row || (row.user.role === "admin" && !row.secondFactor && (await secondFactorRequired(row.user)))) return null;
+  // chaque requête : la variable retirée, ces sessions ne donnent plus accès. Membre suspendu (écran « Équipe ») : plus
+  // rien non plus, même avec une session ouverte avant (un clipper ou une agence suspendu garde son état, sans action).
+  if (!row) return null;
+  if (row.user.role === "admin" && (row.user.status !== "Actif" || (!row.secondFactor && (await secondFactorRequired(row.user))))) return null;
   return row.user;
 }
 
@@ -147,7 +150,7 @@ export async function pendingSecondFactor(): Promise<User | null> {
     .from(S)
     .innerJoin(schema.users, eq(S.userId, schema.users.id))
     .where(and(
-      eq(S.id, hashToken(token)), eq(S.secondFactor, false), eq(schema.users.role, "admin"),
+      eq(S.id, hashToken(token)), eq(S.secondFactor, false), eq(schema.users.role, "admin"), eq(schema.users.status, "Actif"),
       gt(S.createdAt, new Date(Date.now() - PENDING_MS)), gt(S.expiresAt, new Date()),
     ))
     .limit(1);
@@ -179,5 +182,20 @@ export async function requireUserBeforeConsent(...roles: Role[]): Promise<User> 
 export async function requireUser(...roles: Role[]): Promise<User> {
   const user = await requireUserBeforeConsent(...roles);
   if (await consentMissing(user)) throw new ApiError(403, CONSENT_REQUIRED, { [CONSENT_HEADER]: CONSENT_VERSION });
+  return user;
+}
+
+/**
+ * Compte de l'équipe avec l'accès complet ou l'un de ces domaines (lib/server/team.ts) ; « complet » : l'accès complet
+ * seulement. Sinon 403 (TEAM_FORBIDDEN). Pour une route partagée avec d'autres rôles, après requireUser.
+ */
+export function assertTeam(user: Pick<User, "role" | "teamRights">, ...areas: TeamAccess[]) {
+  if (user.role !== "admin" || !teamCan(user.teamRights, ...areas)) throw forbidden(TEAM_FORBIDDEN);
+}
+
+/** Compte de l'équipe connecté (requireUser("admin"), double authentification comprise) qui a l'un de ces domaines. */
+export async function requireTeam(...areas: TeamAccess[]): Promise<User> {
+  const user = await requireUser("admin");
+  assertTeam(user, ...areas);
   return user;
 }

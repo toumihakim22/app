@@ -1,6 +1,6 @@
 import { route, json, body } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
-import { requireUser } from "@/lib/server/auth";
+import { assertTeam, requireUser } from "@/lib/server/auth";
 import { sendMessage } from "@/lib/server/services/messages";
 import { messageSchema } from "@/lib/server/validation";
 
@@ -11,6 +11,8 @@ import { messageSchema } from "@/lib/server/validation";
  */
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
   const user = await requireUser("clipper", "agence", "admin");
+  // Équipe : domaine Messages (lib/server/team.ts).
+  if (user.role === "admin") assertTeam(user, "messages");
   await rateLimit("message", user.id);
   const { id } = await sendMessage(user, (await params).id, await body(req, messageSchema));
   return json({ ok: true, id }, { status: 201 });

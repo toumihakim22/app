@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { Verification } from "../db/schema";
 import type { User } from "../auth";
-import { audit, logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyTeam } from "../events";
 import { badRequest, notFound } from "../http";
 import { link } from "../links";
 import { sentence } from "../rules";
@@ -18,7 +18,7 @@ export async function requestVerification(user: User, message?: string) {
     if (me.verification === "verified") throw badRequest("Votre agence est déjà vérifiée");
     await tx.update(schema.users).set({ verification: "pending", verificationNote: message?.trim() || null }).where(eq(schema.users.id, me.id));
     const text = `${me.name} demande le badge de vérification.`;
-    await notifyRole(tx, "admin", "🛡️", text, link.adminUser(me.id));
+    await notifyTeam(tx, "comptes", "🛡️", text, link.adminUser(me.id));
     await logActivity(tx, "🛡️", text);
   });
 }

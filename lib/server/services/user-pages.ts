@@ -9,6 +9,7 @@ import { getDb, schema, type Db } from "../db";
 import { PLATFORMS } from "../gradients";
 import { getSettings } from "../settings";
 import { USER_PAGE_SIZE } from "../validation";
+import { teamCan } from "../team";
 import { deletionBlockers } from "./deletion";
 import { balancesOf } from "./money";
 import { socialView } from "./social";
@@ -69,6 +70,21 @@ export async function adminUserViews(db: Db, rows: UserRow[]) {
   }));
 }
 
+type TeamUserView = Awaited<ReturnType<typeof adminUserViews>>[number];
+/** Ce qu'un membre limité de l'équipe garde d'un compte hors de ses domaines (teamUserView) : son profil, ses comptes sociaux. */
+const LIMITED_FIELDS = ["id", "role", "name", "country", "status", "level", "joined", "handle", "avatar", "verified", "anonymizedAt", "socialAccounts"] as const;
+
+/**
+ * Compte vu par un membre de l'équipe (droits : lib/server/team.ts). Profil complet (email, contact, moyen de retrait,
+ * soldes, crédit, parrainage, suppression demandée) pour l'accès complet et les domaines Utilisateurs ou Paiements et
+ * finances, et pour une agence avec le domaine Campagnes (sa fiche d'examen montre son contact et son crédit) ; sinon
+ * profil et comptes sociaux seulement (LIMITED_FIELDS, liste fermée : un nouveau champ n'est pas envoyé sans y être ajouté).
+ */
+export function teamUserView(view: TeamUserView, rights: readonly string[] | null | undefined): Partial<TeamUserView> & Pick<TeamUserView, "id" | "role" | "name"> {
+  if (teamCan(rights, "comptes", "argent") || (view.role === "agence" && teamCan(rights, "campagnes"))) return view;
+  return Object.fromEntries(LIMITED_FIELDS.flatMap((k) => (k in view ? [[k, view[k as keyof TeamUserView]]] : []))) as Partial<TeamUserView> & Pick<TeamUserView, "id" | "role" | "name">;
+}
+
 /**
  * Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées à traiter (vue d'ensemble, onglets de la
  * liste des utilisateurs).
@@ -98,14 +114,14 @@ async function referrersOf(db: Db, rows: UserRow[]) {
 
 /**
  * Comptes envoyés à l'équipe avec l'état : toutes les agences (campagnes, badges, Finances) et tous les admins, les
- * comptes dont la suppression est demandée (Utilisateurs), les comptes que ses autres données nomment (ids : opérations,
- * recours, clips, conversations, classement), et leurs parrains. Leur nombre suit celui des agences et des opérations en
- * cours, pas celui des inscrits.
+ * comptes dont la suppression est demandée (Utilisateurs ; deletions : faux pour un membre sans ce domaine), les comptes
+ * que ses autres données nomment (ids : opérations, recours, clips, conversations, classement), et leurs parrains. Leur
+ * nombre suit celui des agences et des opérations en cours, pas celui des inscrits.
  */
-export async function adminUserWorkingSet(db: Db, ids: string[]) {
+export async function adminUserWorkingSet(db: Db, ids: string[], { deletions = true } = {}) {
   const U = schema.users, wanted = [...new Set(ids.filter(Boolean))];
   const rows = await db.select().from(U)
-    .where(or(inArray(U.role, ["agence", "admin"]), and(isNotNull(U.deletionRequestedAt), isNull(U.anonymizedAt)), wanted.length ? inArray(U.id, wanted) : undefined))
+    .where(or(inArray(U.role, ["agence", "admin"]), deletions ? and(isNotNull(U.deletionRequestedAt), isNull(U.anonymizedAt)) : undefined, wanted.length ? inArray(U.id, wanted) : undefined))
     .orderBy(desc(U.createdAt), desc(U.id));
   return [...rows, ...(await referrersOf(db, rows))];
 }

@@ -2,7 +2,7 @@ import { count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { CampaignStatus, CapScope } from "../db/schema";
 import type { User } from "../auth";
-import { audit, logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyRole, notifyTeam } from "../events";
 import { badRequest, conflict, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
@@ -61,7 +61,7 @@ export async function createCampaign(user: User, input: CampaignInput) {
       await audit(tx, user, "campagne.publiee", { type: "campagne", id }, { details: { title, brand: input.brand!.trim(), budget: input.budget, rate: input.rate } });
     } else {
       await notify(tx, user.id, "⏳", `Votre campagne « ${title} » est en cours de vérification.`, link.agencyCampaign(id));
-      await notifyRole(tx, "admin", "🏢", `${user.name} a soumis la campagne « ${title} ».`, link.adminCampaign(id));
+      await notifyTeam(tx, "campagnes", "🏢", `${user.name} a soumis la campagne « ${title} ».`, link.adminCampaign(id));
       await logActivity(tx, "🏢", `${user.name} a soumis la campagne « ${title} ».`);
     }
   });
@@ -98,10 +98,10 @@ export async function updateCampaign(user: User, id: string, input: CampaignInpu
     if (input.budget !== c.budget) await audit(tx, user, "campagne.budget", { type: "campagne", id }, { details: { title, before: c.budget, after: input.budget, funded: false } });
     if (relaunch) {
       await notify(tx, user.id, "⏳", `Votre campagne « ${title} » a été relancée : elle est en cours de vérification.`, link.agencyCampaign(id));
-      await notifyRole(tx, "admin", "✏️", `${user.name} a modifié et relancé la campagne « ${title} ».`, link.adminCampaign(id));
+      await notifyTeam(tx, "campagnes", "✏️", `${user.name} a modifié et relancé la campagne « ${title} ».`, link.adminCampaign(id));
       await logActivity(tx, "✏️", `${user.name} a modifié et relancé la campagne « ${title} ».`);
     } else {
-      await notifyRole(tx, "admin", "✏️", `${user.name} a modifié la campagne « ${title} ».`, link.adminCampaign(id));
+      await notifyTeam(tx, "campagnes", "✏️", `${user.name} a modifié la campagne « ${title} ».`, link.adminCampaign(id));
       await logActivity(tx, "✏️", `${user.name} a modifié la campagne « ${title} ».`);
     }
   });
@@ -125,7 +125,7 @@ export async function deleteCampaign(user: User, id: string) {
     await tx.update(schema.notifications).set({ link: "#/admin/campagnes" }).where(eq(schema.notifications.link, link.adminCampaign(id)));
     if (c.status === "En attente") {
       const text = `${user.name} a annulé la campagne « ${c.title} » avant sa vérification.`;
-      await notifyRole(tx, "admin", "🗑️", text, "#/admin/campagnes");
+      await notifyTeam(tx, "campagnes", "🗑️", text, "#/admin/campagnes");
       await logActivity(tx, "🗑️", text);
     } else {
       await logActivity(tx, "🗑️", `${user.name} a supprimé la campagne refusée « ${c.title} ».`);

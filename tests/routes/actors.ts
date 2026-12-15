@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { getDb, schema } from "../../lib/server/db";
 import { newId } from "../../lib/server/ids";
 import { hashPassword } from "../../lib/server/password";
+import type { TeamArea } from "../../lib/server/team";
 import { totpCode, totpStep } from "../../lib/server/totp";
 import { client, statusOf, type ApiResult, type Client } from "./harness";
 
@@ -40,11 +41,12 @@ export async function signup(role: "clipper" | "agence", { ref, email }: { ref?:
 /**
  * Compte de l'équipe, inséré en base puis connecté par la route de connexion : première connexion, la double
  * authentification est activée avec la clé proposée et le code qu'en tirerait l'application (`totpSecret`).
+ * rights : droits du membre (lib/server/team.ts) ; par défaut, l'accès complet.
  */
-export async function admin(): Promise<Actor & { totpSecret: string }> {
+export async function admin({ rights = null }: { rights?: TeamArea[] | null } = {}): Promise<Actor & { totpSecret: string }> {
   const db = await getDb();
-  const id = newId(), email = `equipe${++n}@test.dz`, name = "Équipe";
-  await db.insert(schema.users).values({ id, role: "admin", email, name, passwordHash: await hashPassword(PASSWORD) });
+  const id = newId(), email = `equipe${++n}@test.dz`, name = rights ? `Équipe (${rights.join(", ")})` : "Équipe";
+  await db.insert(schema.users).values({ id, role: "admin", email, name, passwordHash: await hashPassword(PASSWORD), teamRights: rights });
   const c = client({ ip: nextIp() });
   const { secret } = ok(await c("POST", "/api/auth/login", { email, password: PASSWORD }), "connexion de l'équipe").data;
   ok(await c("POST", "/api/auth/2fa", { code: totpCode(secret, totpStep(Date.now())), secret }), "double authentification activée");

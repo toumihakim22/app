@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/server/auth";
+import { assertTeam, requireUser } from "@/lib/server/auth";
 import { route, json, body, forbidden } from "@/lib/server/http";
 import { deleteCampaign, setCampaignStatus, setTop, updateCampaign } from "@/lib/server/services/campaigns";
 import { campaignSchema, campaignStatusSchema } from "@/lib/server/validation";
@@ -11,6 +11,8 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export const PATCH = route<Ctx>(async (req, { params }) => {
   const user = await requireUser("agence", "admin");
+  // Équipe : domaine Campagnes (lib/server/team.ts).
+  if (user.role === "admin") assertTeam(user, "campagnes");
   const { id } = await params;
   const { status, top, reason, expectedCost } = await body(req, campaignStatusSchema);
   if (top !== undefined) {
