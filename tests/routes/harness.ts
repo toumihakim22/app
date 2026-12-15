@@ -109,11 +109,12 @@ export function withTestDb(prefix: string) {
 /**
  * Prépare la base du fichier de test avant le premier getDb() et renvoie de quoi la supprimer.
  * Les variables d'environnement qui changeraient le comportement du serveur sont effacées (clés d'API, Resend, Chargily,
- * CRON_SECRET, Vercel, adresses des alertes, boîte unique du staging) ; NODE_ENV vaut « test » : modes simulés permis, comme dans les autres tests.
+ * CRON_SECRET, Vercel, adresses des alertes, boîte unique et double authentification facultative du staging) ; NODE_ENV
+ * vaut « test » : modes simulés permis, comme dans les autres tests.
  */
 export async function testDb(prefix: string): Promise<() => Promise<void>> {
   for (const k of Object.keys(process.env)) {
-    if (/^(YOUTUBE|INSTAGRAM|FACEBOOK|TIKTOK|RESEND|CHARGILY|GOOGLE|APPLE|DISCORD)_|^(CRON_SECRET|CODE_SECRET|TRUSTED_PROXY_HOPS|VERCEL_ENV|VERCEL|APP_URL|EMAIL_FROM|EMAIL_REDIRECT_TO|ALERT_EMAIL|DATABASE_URL|PGLITE_DIR)$/.test(k)) setEnv({ [k]: undefined });
+    if (/^(YOUTUBE|INSTAGRAM|FACEBOOK|TIKTOK|RESEND|CHARGILY|GOOGLE|APPLE|DISCORD)_|^(CRON_SECRET|CODE_SECRET|TRUSTED_PROXY_HOPS|VERCEL_ENV|VERCEL|APP_URL|EMAIL_FROM|EMAIL_REDIRECT_TO|ADMIN_2FA_OPTIONAL|ALERT_EMAIL|DATABASE_URL|PGLITE_DIR)$/.test(k)) setEnv({ [k]: undefined });
   }
   setEnv({ NODE_ENV: "test" });
   const server = process.env.TEST_DATABASE_URL;

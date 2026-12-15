@@ -29,6 +29,18 @@ export function emailRedirect(env: Env = process.env): string | null {
   return to;
 }
 
+/**
+ * Double authentification de l'équipe facultative (ADMIN_2FA_OPTIONAL=1), pour le staging : un compte de l'équipe qui ne
+ * l'a pas activée se connecte avec son seul mot de passe, sans clé proposée ; un compte qui l'a activée donne toujours
+ * son code (lib/server/auth.ts, secondFactorRequired). Seulement sur un déploiement de test de Vercel (le staging) ou en
+ * développement et dans les tests ; en production, false : elle reste obligatoire (et le serveur refuse de démarrer,
+ * voir productionConfigErrors).
+ */
+export function adminTwoFactorOptional(env: Env = process.env): boolean {
+  if (env.ADMIN_2FA_OPTIONAL?.trim() !== "1" || env.VERCEL_ENV === "production") return false;
+  return onVercelPreview(env) || env.NODE_ENV === "development" || env.NODE_ENV === "test";
+}
+
 /** Problèmes qui empêchent la production de fonctionner (liste vide : configuration valide). */
 export function productionConfigErrors(env: Env = process.env): string[] {
   const errors: string[] = [];
@@ -41,6 +53,12 @@ export function productionConfigErrors(env: Env = process.env): string[] {
   if (env.EMAIL_REDIRECT_TO?.trim()) {
     if (!onVercelPreview(env)) errors.push("EMAIL_REDIRECT_TO est réservée au staging : en production, chaque email doit partir à son destinataire. Supprimez cette variable.");
     else if (!ADDRESS.test(env.EMAIL_REDIRECT_TO.trim())) errors.push("EMAIL_REDIRECT_TO invalide : une seule adresse email, la boîte qui reçoit tous les emails du staging.");
+  }
+  // Double authentification de l'équipe facultative : jamais en production, où elle reste obligatoire.
+  const optional2fa = env.ADMIN_2FA_OPTIONAL?.trim();
+  if (optional2fa) {
+    if (!onVercelPreview(env)) errors.push("ADMIN_2FA_OPTIONAL est réservée au staging : en production, la double authentification de l'équipe reste obligatoire. Supprimez cette variable.");
+    else if (optional2fa !== "1" && optional2fa !== "0") errors.push("ADMIN_2FA_OPTIONAL invalide : 1 (double authentification de l'équipe facultative sur le staging) ou 0 (obligatoire).");
   }
   if (!env.CRON_SECRET || env.CRON_SECRET.length < 16) errors.push("CRON_SECRET manquante ou trop courte (16 caractères au moins) : secret de la tâche planifiée qui relève les vues.");
   if (env.ALERT_EMAIL?.trim() && !env.ALERT_EMAIL.split(",").every((a) => ADDRESS.test(a.trim()))) {
@@ -83,6 +101,9 @@ export function productionConfigWarnings(env: Env = process.env): string[] {
     warnings.push("CHARGILY_SECRET_KEY est une clé de test : les recharges en ligne sont créditées sans paiement réel. À remplacer par « live_sk_… » sur le site public.");
   }
   if (onVercelPreview(env) && emailRedirect(env)) warnings.push("EMAIL_REDIRECT_TO : tous les emails partent vers une seule boîte (staging), pas à leurs destinataires.");
+  if (onVercelPreview(env) && adminTwoFactorOptional(env)) {
+    warnings.push("ADMIN_2FA_OPTIONAL : double authentification de l'équipe facultative (staging) ; un compte de l'équipe qui ne l'a pas activée n'est protégé que par son mot de passe.");
+  }
   return warnings;
 }
 
