@@ -97,7 +97,7 @@ const area = (name) => readdirSync(join(dir, "src", name)).filter((f) => f.endsW
 const i18nFiles = offline ? null : writeDictionaries(join(dirname(out), "i18n"));
 const files = ["i18n.js", ...(offline ? dictionaries : []), "data.js", "ui.js", "auth.js", ...area("clipper"), ...area("admin"), ...area("agency"), "main.js"];
 const parts = files.map((f) => `// ---- web/src/${f.replace(/\\/g, "/")} ----\n${readFileSync(join(dir, "src", f), "utf8")}`);
-const js = `${readFileSync(join(dir, "theme.js"), "utf8")}\n(function () {\n"use strict";\nconst BRAND = ${JSON.stringify(brand.name)};\nconst I18N_FILES = ${JSON.stringify(i18nFiles)};\n${parts.join("\n")}\n})();`;
+const js = `${readFileSync(join(dir, "theme.js"), "utf8")}\n(function () {\n"use strict";\nconst BRAND = ${JSON.stringify(brand.name)};\nconst BRAND_SLOGAN = ${JSON.stringify(brand.slogan ?? "")};\nconst BRAND_MARK = ${JSON.stringify(brand.mark ?? null)};\nconst I18N_FILES = ${JSON.stringify(i18nFiles)};\n${parts.join("\n")}\n})();`;
 
 // Politique de contenu de /espace, en plus de celle de l'en-tête (lib/security-headers.ts) : seuls les scripts en ligne de
 // la page, reconnus à leur empreinte sha256, s'exécutent ; un script injecté ou un attribut onclick est bloqué. Le

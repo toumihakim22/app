@@ -25,7 +25,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ...(process.env.APP_URL ? { metadataBase: new URL(process.env.APP_URL) } : {}),
     title: meta.title,
     description: meta.description,
-    icons: { icon: "/favicon.svg" },
+    icons: { icon: "/favicon.svg", apple: "/brand/apple-touch-icon.png" },
+    manifest: "/manifest.webmanifest",
     alternates: {
       canonical: LANG_META[lang].home,
       languages: { ...Object.fromEntries(LANGS.map((l) => [l, LANG_META[l].home])), "x-default": "/" },

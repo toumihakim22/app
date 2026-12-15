@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { BRAND_NAME } from "../../lib/brand";
+import { BRAND_NAME, BRAND_SLOGAN } from "../../lib/brand";
+import BrandMark from "../BrandMark";
 import ThemeSync from "./ThemeSync";
 
 // Écran d'erreur du site public (404 et 500) : une page sans la langue de l'adresse (Next.js ne passe pas les paramètres
@@ -36,13 +37,10 @@ export default function ErrorScreen({ texts, retry }: { texts: ErrorTexts; retry
       <ThemeSync />
       <div className="w-full max-w-xl rounded-panel border border-line bg-surface p-8 text-center shadow-card sm:p-10">
         <Link href="/" className={`inline-flex items-center gap-2.5 rounded-control ${FOCUS}`}>
-          <span className="grid size-9 place-items-center rounded-tile bg-brand text-on-accent" aria-hidden="true">
-            <svg viewBox="0 0 24 24" className="size-[18px] translate-x-px" fill="currentColor">
-              <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
-            </svg>
-          </span>
-          <span dir="ltr" className="inline-block -skew-x-6 font-display text-[1.375rem] font-extrabold leading-none tracking-[-0.03em] text-fg">
-            {BRAND_NAME}
+          <BrandMark className="h-8 w-auto" />
+          <span dir="ltr" className="flex flex-col items-start">
+            <span className="inline-block -skew-x-6 font-display text-[1.375rem] font-extrabold leading-none tracking-[-0.03em] text-fg">{BRAND_NAME}</span>
+            <span className="mt-1 whitespace-nowrap text-[0.5625rem] font-semibold leading-none tracking-[0.16em] text-fg-muted">{BRAND_SLOGAN}</span>
           </span>
         </Link>
         <p className="mt-8 font-display text-[4rem] font-extrabold leading-none tracking-[-0.04em] text-brand-fg">{texts.code}</p>

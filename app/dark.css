@@ -24,6 +24,7 @@ html.dark {
   --color-focus: #ff8a00;
 
   --color-brand-fg: #ff8a00;        /* 7,7:1 sur #151515 */
+  --color-brand-solid: #ff6b00;     /* 6,9:1 sur #0b0b0b */
   --color-brand-soft: #2a1608;
   --color-brand-soft-hover: #3a1e0a;
   --color-brand-line: #5c2e0a;

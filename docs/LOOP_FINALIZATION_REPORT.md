@@ -10,7 +10,7 @@ Statuts utilisés :
 - **NON CORRIGÉ** : problème connu, encore présent.
 - **NON APPLICABLE** : sans objet dans ce projet.
 
-État au 14 décembre 2026 (soir) : phases 1, 3, 4, 5, 6, 7 et 9 faites ; la phase 8 est décrite honnêtement (aucune intégration n'est testée en réel). **Seul le logo (phase 2) attend votre fichier** : le symbole « play » sur carré orange est provisoire.
+État au 14 décembre 2026 (soir) : phases 1, 3, 4, 5, 6, 7 et 9 faites ; la phase 8 est décrite honnêtement (aucune intégration n'est testée en réel). Le logo (phase 2) est arrivé le 15 décembre : votre symbole (boucle infinie avec triangle « play ») et le slogan « CREATE. PUBLISH. EARN » sont en place partout (voir section D).
 
 ## A. Rapport de renommage (phase 1)
 
@@ -21,13 +21,13 @@ Statuts utilisés :
 | Leçons de l'Académie (fr, en, ar) | « équipe ClipBoost », « profil ClipBoost » | LOOP, dans `lib/server/academy-lessons.ts` et en base par la migration 0028 | CORRIGÉ ET TESTÉ |
 | Comptes de démo | `@clipboost.dz`, `Clipboost2026`, `AdminClip2026` | `@loop.demo`, `Loop2026`, `AdminLoop2026` | CORRIGÉ ET TESTÉ |
 | Code de vérification des comptes sociaux | `CB-XXXX` | `LOOP-XXXX` pour les nouveaux codes ; les codes `CB-XXXX` déjà donnés restent valables | CORRIGÉ ET TESTÉ |
-| Préférences du navigateur | `clipboost-theme`, `clipboost-lang`, `clipboost-ref` | `loop-…`, recopiées depuis les anciennes clés au premier affichage | MODIFIÉ MAIS NON TESTÉ EN RÉEL (essai dans un navigateur à faire avec les captures) |
+| Préférences du navigateur | `clipboost-theme`, `clipboost-lang`, `clipboost-ref` | `loop-…`, recopiées depuis les anciennes clés au premier affichage | CORRIGÉ ET TESTÉ (Chromium, 15 décembre : thème sombre, langue anglaise et code de parrainage repris sur le site et dans l'espace, anciennes clés effacées, une clé `loop-…` déjà présente n'est pas écrasée) |
 | Projet Vercel du staging | `clipboost-staging` | `loop-staging` (jamais créé, donc sans effet) | CORRIGÉ ET TESTÉ |
 | Version autonome | `clipboost-site.html` | `loop-site.html` | CORRIGÉ ET TESTÉ |
 | Nom des sauvegardes | `clipboost-AAAAMMJJ-….backup` | `loop-…` ; les anciennes restent reconnues et triées par date | CORRIGÉ ET TESTÉ |
 | README, `docs/`, commentaires | ClipBoost | LOOP | CORRIGÉ ET TESTÉ |
-| Logo, favicon, couleurs | Symbole « play » violet | En attente de l'image de référence (phase 2) | NON CORRIGÉ |
-| Manifeste PWA, icônes d'application, pages 404 et 500 | Absents | À créer avec le logo | NON CORRIGÉ |
+| Logo, favicon, couleurs | Symbole « play » violet | Votre symbole LOOP orange + slogan « CREATE. PUBLISH. EARN » | CORRIGÉ ET TESTÉ |
+| Manifeste PWA, icônes d'application, pages 404 et 500 | Absents | `app/manifest.ts`, icônes 192, 512, « maskable » et Apple 180 ; pages 404 et 500 trilingues | CORRIGÉ ET TESTÉ |
 
 ### Éléments laissés à l'ancien nom, et pourquoi
 
@@ -57,7 +57,7 @@ Statuts utilisés :
 | 6. Proxys de confiance et adresse IP | CORRIGÉ ET TESTÉ | Sur Vercel, `X-Vercel-Forwarded-For` (Vercel réécrit ces en-têtes, d'après sa documentation) ; ailleurs, l'entrée du proxy de confiance (`TRUSTED_PROXY_HOPS`, 1 par défaut) ; valeur validée (`clientIp`). | `tests/routes/origine-ip.test.ts` : changer l'adresse inventée ne contourne plus la limite de connexion. |
 | 7. Protection de main | CORRIGÉ ET TESTÉ | Règle « Protection de main » créée par vous le 14 décembre, active, sans exception (bypass) : suppression interdite, force push interdit, pull request obligatoire (0 approbation), contrôle « CI » (GitHub Actions) obligatoire avant fusion. | Règle relue par l'API GitHub (`rulesets/29501847` et `rules/branches/main`) le 14 décembre. Pas de tentative de push direct sur `main`, volontairement. Si le dépôt redevient privé sans GitHub Pro, la règle cesse de s'appliquer. |
 | 8. Secrets dans l'historique Git | CORRIGÉ ET TESTÉ | gitleaks 8.30.0 sur toutes les branches : 10 alertes, toutes des valeurs factices des tests (`re_test_123456789`, `secret-de-la-ci-…`). Aucun secret réel. | Analyse du 14 décembre |
-| 9. Isolation du staging | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Projet Vercel séparé (`loop-staging`), base Neon séparée, clé Chargily réelle refusée, recherche des secrets dans le build. | En attente du secret `STAGING_ENV` |
+| 9. Isolation du staging | CORRIGÉ ET TESTÉ | Staging en ligne depuis le 14 décembre (https://loop-staging-loop-0990.vercel.app) : projet Vercel séparé (`loop-staging`, offre gratuite), base Neon séparée, clé Chargily réelle refusée, tous les e-mails vers une seule boîte, en-tête « noindex ». | Workflow « Staging » sur GitHub Actions, 14 décembre : vérification après déploiement au vert, puis « tester » : 31 réussis, 0 en échec, 3 non testés (vrai clip YouTube, ses gains, page de test Chargily) ; aucun des 6 secrets retrouvé dans les 4 pages et leurs 11 fichiers. |
 | 10. Sauvegarde R2 et restauration | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Script prouvé sur un simulateur S3 ; la sauvegarde de nuit est rouge tant que les 6 secrets R2 manquent. | En attente du compte Cloudflare R2 |
 
 ### Nouvelles variables d'environnement (facultatives)
@@ -92,8 +92,9 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 
 ### Problèmes restants
 
-- Logo LOOP (deux boucles entrelacées) et ses variantes : en attente de votre logo (phase 2).
+- Logo : à valider à l'œil sur un vrai téléphone (icône ajoutée à l'écran d'accueil) une fois le staging redéployé.
 - Intégrations réelles (phase 8) : voir la section E.
+- Relevé des vues du staging toutes les heures (GitHub Actions) : au 15 décembre 9 h UTC, GitHub ne l'avait encore lancé aucune fois depuis la fusion de la veille (seulement le lancement à la main). GitHub retarde déjà de 10 à 13 heures la sauvegarde de nuit de ce dépôt. Le bouton « Relever les vues maintenant » de l'admin reste la voie sûre sur le staging.
 - Dépendances signalées par `npm audit` : voir le tableau ci-dessus.
 
 ## D. Identité, site public, espaces, mobile (phases 2 à 6)
@@ -101,7 +102,7 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 | Élément | Statut | Détail | Preuve |
 |---|---|---|---|
 | Palette LOOP (noir, gris, orange, crème, vert, rouge) | CORRIGÉ ET TESTÉ | Valeurs des tokens remplacées dans `app/theme.css` et `app/dark.css`, noms inchangés : tout le site, les trois espaces, le PDF des factures et reçus, la couleur de la barre du navigateur passent au noir et à l'orange, en clair et en sombre. Texte **noir** sur l'orange (6,9:1) ; orange foncé `#C2410C` pour le texte et le focus sur fond clair (5,2:1). | Contrastes calculés (tableau dans `docs/design-system.md`) ; axe-core : 0 violation WCAG 2.1 AA sur 11 pages |
-| Logo et ses variantes (horizontal, vertical, symbole, blanc, noir, favicon, icône d'app, `public/brand/`) | À VALIDER MANUELLEMENT | Attend votre logo. Le favicon et le symbole actuels sont provisoires (play noir sur orange). | |
+| Logo et ses variantes (horizontal, vertical, symbole, blanc, noir, favicon, icône d'app, `public/brand/`) | CORRIGÉ ET TESTÉ | Votre fichier (2 tracés, couleur `#FA4616`, sans script) est repris tel quel, recadré seulement. Slogan « CREATE. PUBLISH. EARN » en petit sous LOOP : site public, espaces clipper, agence et admin, pages 404 et 500, version autonome, en-tête des factures et reçus PDF. 17 fichiers dans `public/brand/` (13 SVG, 4 PNG), toutes régénérées par `scripts/brand/generate.py` depuis `brand.json` (texte vectorisé, aucune police à charger). Manifeste et icônes d'application. Le `#FA4616` de votre logo diffère un peu de l'orange de la palette (`#FF6B00`) : gardé tel quel, c'est votre fichier. Contraste du symbole : 3,5:1 sur blanc, 3,1:1 sur crème, 5,6:1 sur noir (au-dessus de 3:1). | Build de production : `/manifest.webmanifest` et les icônes répondent 200 ; test du dessin PDF (`tests/documents.test.ts`) ; captures 01 à 16 refaites |
 | Menu du site public | CORRIGÉ ET TESTÉ | Produit, Créateurs, Annonceurs, Tarifs, Ressources, Se connecter, Commencer (en, ar traduits) ; menu mobile avec les mêmes liens. | `tests/landing.test.ts` (ancres des sections) ; captures 01 à 04 |
 | Accroche | CORRIGÉ ET TESTÉ | « Créez. Connectez. Grandissez. » / « Create. Connect. Grow. » / « اصنع. تواصل. انمُ. », sous-titre « L'économie des créateurs, accessible à tous. », boutons « Commencer gratuitement » et « Voir la démo ». | Captures 01 à 04 |
 | « Voir la démo » | À VALIDER MANUELLEMENT | Descend à la section Produit (étapes et maquette marquée « Exemple »). Aucune vidéo LOOP n'existe : l'ancienne vidéo porte le nom ClipBoost. À vous de dire si une vidéo est voulue. | |
@@ -113,13 +114,13 @@ Tests ajustés, jamais désactivés : largeur du mot LOOP dans le PDF, adresses 
 | Pages 404 et 500 | CORRIGÉ ET TESTÉ | En français, anglais et arabe, avec liens vers l'accueil et l'espace ; « Réessayer » sur la 500 ; statut 404 et « noindex ». | Build de production local : `/xyz`, `/en/xyz`, `/a/b/c` → 404 ; page d'essai qui lève une erreur → 500 (page retirée) ; capture 16 |
 | Espaces clipper, agence, admin | CORRIGÉ ET TESTÉ | Aucune page réécrite : la palette s'applique par les tokens. Vérifiés en clair, en sombre, sur ordinateur et sur téléphone (barre de navigation du bas). | Captures 07 à 15 ; axe-core 0 violation ; aucune erreur dans la console |
 | Version autonome (fichier HTML) | CORRIGÉ ET TESTÉ | `npm run build:offline` → `web/dist/loop-site.html` (2,2 Mo), avec les nouvelles sections. | Ouverte dans Chromium, sans erreur |
-| Limite de contraste connue | NON CORRIGÉ | L'orange `#FF6B00` sur blanc fait 2,9:1, un peu sous 3:1 pour un élément graphique seul (interrupteur activé, barre de progression). L'état y est aussi donné par la position ou un texte. À revoir avec le logo définitif. | |
+| Contraste de l'orange pour un élément graphique seul | CORRIGÉ ET TESTÉ | L'orange `#FF6B00` sur blanc ne faisait que 2,9:1. Nouveau token `brand-solid` : `#D95400` en clair (4,0:1 sur blanc, 3,55:1 sur crème), `#FF6B00` en sombre (6,9:1), pour l'interrupteur activé, la case cochée, la barre de progression, les pastilles « non lu » et le repère d'onglet. Les boutons orange (texte noir dessus) ne changent pas. | Couleurs relues dans Chromium (clair `rgb(217, 84, 0)`, sombre `rgb(255, 107, 0)`) ; axe-core : 0 violation sur 11 pages |
 
 Captures (Chromium, 1440 × 900 et téléphone 390 × 844) : `docs/captures/`, 16 fichiers : accueil (clair, sombre, mobile, arabe), tarifs, plateformes, connexion, inscription (ordinateur et mobile), espaces clipper, agence et admin (ordinateur et mobile), page 404. Données de démonstration seulement.
 
 ## E. Intégrations (phase 8)
 
-Aucune intégration n'a été appelée en réel depuis cette branche : le conteneur de travail ne peut pas joindre ces services, et les clés n'existent pas encore.
+Le conteneur de travail ne peut pas joindre ces services. Depuis le 14 décembre, le staging gratuit (GitHub Actions) a appelé pour de vrai Neon et Resend ; les autres attendent leurs clés.
 
 | Intégration | Statut | Ce qui manque |
 |---|---|---|
@@ -130,16 +131,14 @@ Aucune intégration n'a été appelée en réel depuis cette branche : le conten
 | Connexion Google et Apple (signature vérifiée) | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
 | Discord | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Identifiants OAuth |
 | Paiements Chargily | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Clé de test Chargily ; aucun paiement réel déclenché |
-| E-mails Resend | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Domaine LOOP vérifié et clé |
+| E-mails Resend | CORRIGÉ ET TESTÉ sur le staging (3 e-mails acceptés par Resend avec son expéditeur de test, vers votre boîte) ; MODIFIÉ MAIS NON TESTÉ EN RÉEL avec une adresse LOOP | Un domaine LOOP vérifié chez Resend, pour écrire à d'autres adresses que la vôtre |
 | Sauvegarde R2 | MODIFIÉ MAIS NON TESTÉ EN RÉEL | Compte Cloudflare R2 |
 
 ## C. Actions qui demandent vos accès
 
 | Action | Pour quoi |
 |---|---|
-| Envoyer le logo LOOP | Logo et ses variantes, favicon, icône d'application |
 | Dire si le dépôt doit rester public | Visibilité du code ; la protection de `main` n'est gratuite qu'en public |
 | Choisir un domaine LOOP et le vérifier chez Resend | Envoi réel des e-mails |
-| Créer le secret `STAGING_ENV` (Vercel, Neon, Resend) | Staging réel, points 9 et intégrations |
 | Compte Cloudflare R2 et ses 6 secrets | Point 10 |
 | Clé YouTube, clé de test Chargily, identifiants Google, Apple et Discord | Essais réels des intégrations |

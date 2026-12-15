@@ -20,3 +20,11 @@ import brand from "../brand.json";
 
 export const BRAND_NAME: string = brand.name;
 export const BRAND_SLUG: string = brand.slug;
+/** Slogan du logo, affiché en petit sous le mot LOOP (même texte dans les trois langues). */
+export const BRAND_SLOGAN: string = brand.slogan;
+/**
+ * Symbole du logo (deux boucles et le triangle « play », fourni par le propriétaire) : tracés SVG, boîte et couleur.
+ * Les fichiers prêts à l'emploi (horizontal, vertical, blanc, noir, favicon, icône d'application) sont dans
+ * public/brand/ (scripts/brand/generate.py).
+ */
+export const BRAND_MARK: { color: string; viewBox: string; paths: string[] } = brand.mark;
