@@ -1,4 +1,4 @@
-// Espace Admin (7/15) : réglages du site.
+// Espace Admin (7/16) : réglages du site.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Réglages ----------

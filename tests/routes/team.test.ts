@@ -3,7 +3,8 @@
 // à chaque requête, personne ne change ses propres droits ni son statut, un membre limité ne gère pas l'équipe ;
 // suspension (motif, sessions fermées, connexion refusée) et réactivation ; journal d'audit. État d'un membre limité :
 // seulement ses domaines, comptes réduits à leur profil hors Utilisateurs et Paiements ; notifications de l'équipe par
-// domaine ; preuve d'un recours ; email d'invitation (lien, code, langue, double authentification annoncée ou non).
+// domaine ; preuve d'un recours ; email d'invitation (lien, code, langue, double authentification annoncée ou non, boîte
+// unique du staging, signalées à l'écran Équipe).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
@@ -233,17 +234,22 @@ test("email d'invitation : lien de la page « Rejoindre l'équipe », code, lang
     assert.ok(mail.text.includes("ouvrez https://loop.exemple.dz/espace#/invitation puis saisissez votre adresse email"));
     assert.match(mail.text, /Votre code : \d{6}\n\nIl expire dans 3 jours\./);
     assert.match(mail.text, /vous activerez la double authentification/);
+    const flags = async () => { const d = ok(await owner("GET", "/api/admin/team"), "équipe").data; return [d.twoFactorRequired, d.emailRedirected]; };
+    assert.deepEqual(await flags(), [true, false], "double authentification exigée, emails envoyés à leurs destinataires");
 
-    // Staging où la double authentification est facultative : rien à annoncer ; anglais, langue de l'interface.
-    setEnv({ ADMIN_2FA_OPTIONAL: "1" });
+    // Staging : double authentification facultative (rien à annoncer), emails envoyés à la boîte unique du staging ;
+    // anglais, langue de l'interface.
+    setEnv({ ADMIN_2FA_OPTIONAL: "1", EMAIL_REDIRECT_TO: "boite-staging@exemple.dz" });
+    assert.deepEqual(await flags(), [false, true], "écran Équipe prévenu");
     await freeMailbox(email);
     ok(await owner("POST", `/api/admin/team/${r.id}/invitation`, { locale: "en" }), "invitation renvoyée");
     const [en] = sent.splice(0);
-    assert.equal(en.subject, "Invitation to the LOOP team");
+    assert.equal(en.to, "boite-staging@exemple.dz");
+    assert.equal(en.subject, `[Staging, pour ${email}] Invitation to the LOOP team`);
     assert.match(en.text, /Your code: \d{6}\n\nIt expires in 3 days\./);
     assert.doesNotMatch(en.text, /two-factor/);
   } finally {
     globalThis.fetch = realFetch;
-    setEnv({ RESEND_API_KEY: undefined, EMAIL_FROM: undefined, APP_URL: undefined, ADMIN_2FA_OPTIONAL: undefined });
+    setEnv({ RESEND_API_KEY: undefined, EMAIL_FROM: undefined, APP_URL: undefined, ADMIN_2FA_OPTIONAL: undefined, EMAIL_REDIRECT_TO: undefined });
   }
 });

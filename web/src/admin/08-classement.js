@@ -1,4 +1,4 @@
-// Espace Admin (8/15) : classement hebdomadaire.
+// Espace Admin (8/16) : classement hebdomadaire.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Classement hebdomadaire ----------
@@ -27,7 +27,7 @@ function aClassement() {
         ${lbRows(w.winners, { name: admLbName, amountKey: "amount" })}</section>`).join("")}</div>`
       : emptyState("trophy", t("Aucune semaine clôturée"), t("La semaine écoulée est clôturée au premier relevé des vues du lundi."), "", { inCard: true })}`, "p-5");
   return `${pageHeader(t("Classement hebdomadaire"), t("Les clippers classés par vues validées, du lundi au dimanche (heure d'Alger). Les 10 premiers reçoivent une prime à la clôture de la semaine, faite par le relevé des vues."),
-      `<a href="#/admin/parametres" class="${btn("secondary")}">${icon("gear")}${t("Modifier les primes")}</a>`)}
+      admCan("complet") ? `<a href="#/admin/parametres" class="${btn("secondary")}">${icon("gear")}${t("Modifier les primes")}</a>` : "")}
     <div class="mt-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid items-start gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${current}${past}</div>`;
 }

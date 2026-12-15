@@ -386,6 +386,14 @@ const routes: Record<string, Record<string, Handler>> = {
       return { data: { items: [], total: 0, page: 0, pageSize: AUDIT_PAGE_SIZE, offline: true } };
     },
   },
+  // Équipe (écran Équipe) : comptes et invitations tenus par le serveur seulement (emails, codes) ; la version autonome
+  // répond par une équipe vide marquée offline, que la page explique.
+  "/api/admin/team": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      return { data: { items: [], twoFactorRequired: false, emailRedirected: false, offline: true } };
+    },
+  },
   "/api/admin/transactions": {
     GET: (req) => {
       svc.requireUser(req.db, "admin");

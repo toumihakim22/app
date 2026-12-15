@@ -1,4 +1,4 @@
-// Espace Admin (11/15) : fiches d'examen d'une campagne et d'un clip.
+// Espace Admin (11/16) : fiches d'examen d'une campagne et d'un clip.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Fiches d'examen ----------
@@ -41,8 +41,11 @@ function admCampSheet(m) {
   if (!c) return admGone(t("Campagne introuvable"), t("Cette campagne a été annulée ou supprimée par son agence."));
   const o = c.ownerId ? userById(c.ownerId) : null, pending = c.status === "En attente", refused = c.status === "Refusée";
   const funded = !pending && !refused, closed = c.status === "Terminée" || refused;
+  // Équipe aux droits limités : décisions et mise en avant avec le domaine Campagnes ; crédit de l'agence envoyé avec les
+  // domaines Campagnes, Utilisateurs ou Paiements (teamUserView, lib/server/services/user-pages.ts), sinon non montré.
+  const decide = admCan("campagnes"), knowsCredit = admCan("campagnes", "comptes", "argent");
   const cost = admFunding(c.budget, c.commissionRate), fee = cost - c.budget, credit = o ? o.credit || 0 : 0;
-  const short = pending && o ? Math.max(0, cost - credit) : 0;
+  const short = pending && o && knowsCredit ? Math.max(0, cost - credit) : 0;
   const edit = pending ? admCampEdit(c, o) : null;
   const commissionLabel = t("Commission {brand} ({rate} %)", { rate: c.commissionRate });
 
@@ -59,7 +62,7 @@ function admCampSheet(m) {
         <div class="min-w-0 flex-1"><p class="text-xs text-fg-subtle">${t("Agence")}</p>
           <p class="flex min-w-0 text-sm font-medium text-fg">${admUserLink(o, "", { inModal: true })}</p>
           <p class="truncate text-xs text-fg-subtle"><span dir="ltr">${esc(o.email || "")}</span>${o.contact ? ` · <span dir="auto">${esc(o.contact)}</span>` : ""}</p></div>
-        <div class="shrink-0 text-end"><p class="text-xs text-fg-subtle">${t("Crédit")}</p><p class="text-sm font-semibold">${money(credit)}</p></div></div>`
+        ${knowsCredit ? `<div class="shrink-0 text-end"><p class="text-xs text-fg-subtle">${t("Crédit")}</p><p class="text-sm font-semibold">${money(credit)}</p></div>` : ""}</div>`
     : `<div class="mt-4 flex items-center gap-3 rounded-tile border border-line p-3"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-on-accent">${icon("play", "size-4 translate-x-px", true)}</span>
         <div class="min-w-0"><p class="text-xs text-fg-subtle">${t("Organisateur")}</p><p class="text-sm font-medium text-fg">${c.ownerId ? t("Agence supprimée") : t("Campagne gérée par {brand}")}</p></div></div>`;
 
@@ -81,14 +84,14 @@ function admCampSheet(m) {
 
   // Financement : ce qui sera débité à l'approbation (et le crédit de l'agence), ou ce qui a été consommé.
   const waiting = o ? admSum(pendingRecharges().filter((tx) => tx.userId === o.id), (tx) => tx.amount) : 0;
-  const payLink = `<a href="#/admin/retraits" data-action="adm-focus" data-value="recharges" class="${btn("link")}">${t("Voir dans Paiements")}</a>`;
+  const payLink = admCan("argent") ? `<a href="#/admin/retraits" data-action="adm-focus" data-value="recharges" class="${btn("link")}">${t("Voir dans Paiements")}</a>` : "";
   let money_;
   if (pending || refused) {
     const shortAlert = () => alertBox("warning", `<p><strong class="font-semibold">${t("Crédit de l'agence insuffisant.")}</strong> ${t("{credit} disponibles : il manque {missing}. L'approbation sera possible dès que l'agence aura rechargé son crédit.", { credit: da(credit), missing: `<strong class="font-semibold tabular-nums">${da(short)}</strong>` })}</p>${waiting
       ? `<p class="mt-1">${waiting >= short ? t("Une recharge de {amount} attend votre confirmation, ce qui suffirait.", { amount: da(waiting) }) : t("Une recharge de {amount} attend votre confirmation.", { amount: da(waiting) })} ${payLink}</p>` : ""}`);
     money_ = o
       ? `${summary([[t("Budget de la campagne"), money(c.budget)], [commissionLabel, money(fee)], [refused ? t("Aurait été débité à l'approbation") : t("Débité à l'approbation"), money(cost), true]])}
-        ${pending ? (short
+        ${pending ? (!knowsCredit ? "" : short
           ? `<div class="mt-3" id="adm-credit-short">${shortAlert()}</div>`
           : `<p class="mt-3 text-xs tabular-nums text-fg-subtle">${t("Crédit actuel de l'agence : {credit}. Il restera {left} après l'approbation.", { credit: da(credit), left: da(credit - cost) })}</p>`)
           : `<p class="mt-3 text-xs text-fg-subtle">${t("Rien n'a été débité du crédit de l'agence.")}</p>`}`
@@ -104,7 +107,8 @@ function admCampSheet(m) {
 
   // Clips reçus (campagne en ligne ou terminée) : compteurs envoyés avec l'état (admClipStats), les 5 plus récents
   // demandés au serveur (première page de ses clips) ; chacun ouvre sa fiche par-dessus celle-ci.
-  const st = admClipStats(c), firstPage = funded && st.total ? admClips({ campaign: c.id }) : null;
+  // Sans un domaine qui lit les clips (admCanListClips) : les compteurs seuls.
+  const st = admClipStats(c), listed = admCanListClips(), firstPage = funded && st.total && listed ? admClips({ campaign: c.id }) : null;
   const clipRows = (clips, total) => `<ul class="mt-3 divide-y divide-line overflow-hidden rounded-tile border border-line">${clips.slice(0, 5).map((p) => {
       const cu = userById(p.userId);
       return `<li><button type="button" data-action="adm-clip" data-id="${p.id}" class="flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors duration-150 hover:bg-subtle ${FOCUS_INSET}">
@@ -119,17 +123,18 @@ function admCampSheet(m) {
       ${admTile(t("Clips reçus"), fmt(st.total), st.pending ? t("{n} à modérer", { n: fmt(st.pending) }) : t("tout est modéré"))}
       ${admTile(t("Vues validées"), compact(st.views), t("sur les clips validés"))}
     </dl>
-    ${!firstPage ? noClip : !firstPage.data ? admPageWaiting(firstPage, { inModal: true }) : firstPage.data.items.length ? clipRows(firstPage.data.items, firstPage.data.total) : noClip}`;
+    ${!firstPage ? (st.total && !listed ? "" : noClip) : !firstPage.data ? admPageWaiting(firstPage, { inModal: true }) : firstPage.data.items.length ? clipRows(firstPage.data.items, firstPage.data.total) : noClip}`;
 
-  const top = closed ? "" : `<div class="mt-6 flex items-center justify-between gap-6 rounded-tile border border-line p-3.5">
+  const top = closed || !decide ? "" : `<div class="mt-6 flex items-center justify-between gap-6 rounded-tile border border-line p-3.5">
       <div class="min-w-0"><p class="flex items-center gap-1.5 text-sm font-medium text-fg">${icon("star", "size-4 shrink-0 text-fg-subtle")}${t("Top campagne")}</p>
         <p class="mt-0.5 text-xs text-fg-subtle">${pending ? t("Mise en avant en tête de Découvrir et de l'accueil public, dès son approbation.") : t("Mise en avant en tête de Découvrir et de l'accueil public.")}</p></div>
       ${switchBtn(!!c.top, "adm-camp-top", c.id, t("Top campagne"))}</div>`;
 
   const b = (action, variant, label, extra = "") => `<button type="button" data-action="${action}" data-id="${c.id}" class="${btn(variant)}"${extra}>${label}</button>`;
-  const close = `<button type="button" data-action="close-modal" class="${btn(closed ? "secondary" : "ghost")}">${t("Fermer")}</button>`;
+  const close = `<button type="button" data-action="close-modal" class="${btn(closed || !decide ? "secondary" : "ghost")}">${t("Fermer")}</button>`;
   const footer = close + (
-    pending ? b("adm-camp-refuse", "dangerSoft", t("Refuser")) + b("adm-camp-approve", "primary", `${icon("check")}${t("Approuver")}`, short ? ` disabled aria-describedby="adm-credit-short" title="${esc(t("Crédit de l'agence insuffisant"))}"` : "")
+    !decide ? ""
+    : pending ? b("adm-camp-refuse", "dangerSoft", t("Refuser")) + b("adm-camp-approve", "primary", `${icon("check")}${t("Approuver")}`, short ? ` disabled aria-describedby="adm-credit-short" title="${esc(t("Crédit de l'agence insuffisant"))}"` : "")
     : c.status === "Active" ? b("adm-camp-end", "dangerSoft", t("Terminer")) + b("adm-camp-pause", "secondary", `${icon("pause")}${t("Mettre en pause")}`)
     : c.status === "En pause" ? b("adm-camp-end", "dangerSoft", t("Terminer")) + b("adm-camp-resume", "primary", `${icon("play")}${t("Reprendre")}`)
     : "");
@@ -176,6 +181,8 @@ function admClipSheet(m) {
   if (!p) return admClipFetch(m.id) || admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   if (!c) return admGone(t("Clip introuvable"), t("Ce clip n'existe plus."));
   const pending = p.status === "En attente", validated = p.status === "Validée", appeal = admAppealOf(p);
+  // Équipe aux droits limités : décision et relevé des vues avec le domaine Clips ; sinon la fiche se lit seulement.
+  const decide = admCan("clips");
   const seuil = viewsFor(c, c.minPayout), cap = viewsFor(c, c.maxPayout);
   // Même calcul que le serveur (lib/server/rules.ts) : gain brut arrondi, rien sous le seuil, plafond choisi par l'agence
   // (par clip : partagé par les liens de son envoi, others = déjà crédité sur ses autres plateformes ; par plateforme :
@@ -196,10 +203,10 @@ function admClipSheet(m) {
         <div class="min-w-0 flex-1"><p class="text-sm font-medium text-fg">${t("Le clipper conteste ce refus")}</p><p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">${appealBadge(appeal.status)}<span>${t("Envoyé le {date}", { date: date(appeal.createdAt) })}</span></p></div></div>
       <button type="button" data-action="adm-appeal" data-id="${appeal.id}" class="${btn(appeal.status === "En attente" ? "primary" : "secondary", "md", "shrink-0")}">${appeal.status === "En attente" ? t("Examiner le recours") : t("Voir le recours")}</button>
     </div>` : "";
-  const ended = pending && c.status === "Terminée" ? `<div class="mt-4">${alertBox("warning", t("La campagne est terminée : son budget non consommé a été rendu à l'agence. Vérifiez avant de valider ce clip."))}</div>` : "";
+  const ended = pending && decide && c.status === "Terminée" ? `<div class="mt-4">${alertBox("warning", t("La campagne est terminée : son budget non consommé a été rendu à l'agence. Vérifiez avant de valider ce clip."))}</div>` : "";
 
 
-  const viewsBtn = pending || validated ? `<button type="button" data-action="adm-views" data-id="${p.id}" class="${btn("secondary", "sm")}">${icon("eye")}${t("Relever les vues")}</button>` : "";
+  const viewsBtn = decide && (pending || validated) ? `<button type="button" data-action="adm-views" data-id="${p.id}" class="${btn("secondary", "sm")}">${icon("eye")}${t("Relever les vues")}</button>` : "";
   const threshold = under && !validated ? `<div class="mt-3">${progress(p.views, seuil, { label: false, aria: t("Progression vers le seuil") })}
       <p class="mt-1.5 text-xs tabular-nums text-fg-subtle">${t("{pct} du seuil : il manque {views}.", { pct: pct(Math.min(99, Math.floor((p.views / Math.max(1, seuil)) * 100))), views: plural(seuil - p.views, "vue", "vues") })}</p></div>` : "";
   const capNote = (txt) => `<span class="ms-1.5 text-xs font-normal text-fg-subtle">${txt}</span>`;
@@ -230,7 +237,7 @@ function admClipSheet(m) {
       <div class="mt-3 flex flex-wrap items-center gap-1.5"><span class="text-xs text-fg-subtle">${t("Plateformes acceptées :")}</span>${admPlatforms(c).replace('<div class="mt-2 flex flex-wrap gap-1.5">', "").replace(/<\/div>$/, "")}</div>
     </details>`;
 
-  const footer = `<button type="button" data-action="close-modal" class="${btn(pending ? "ghost" : "secondary")}">${t("Fermer")}</button>${pending
+  const footer = `<button type="button" data-action="close-modal" class="${btn(pending && decide ? "ghost" : "secondary")}">${t("Fermer")}</button>${pending && decide
     ? `<button type="button" data-action="adm-reject" data-id="${p.id}" class="${btn("dangerSoft")}">${t("Refuser")}</button>
       <button type="button" data-action="adm-validate" data-id="${p.id}" class="${btn("primary")}"${under ? ` disabled title="${esc(t("Seuil non atteint : {views} minimum", { views: plural(seuil, "vue", "vues") }))}"` : ""}>${icon("check")}${t("Valider")}</button>` : ""}`;
 
