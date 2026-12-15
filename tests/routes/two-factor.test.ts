@@ -1,7 +1,8 @@
 // Double authentification de l'équipe (lib/server/services/two-factor.ts, POST /api/auth/2fa) : activée à la première
 // connexion avec la clé proposée, puis demandée à chaque connexion et après une réinitialisation du mot de passe ; sans
 // le code, une session de l'équipe ne donne accès à rien ; un code ne sert qu'une fois, même envoyé deux fois en même
-// temps ; 10 minutes pour le saisir ; essais limités (échecs seulement) ; remise à zéro par le script de l'équipe.
+// temps ; 10 minutes pour le saisir ; essais limités (échecs seulement) ; remise à zéro par le script de l'équipe ;
+// facultative sur le staging (ADMIN_2FA_OPTIONAL) pour un compte qui ne l'a pas activée, jamais en production.
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { test } from "node:test";
@@ -14,7 +15,7 @@ import { LIMITS, TOO_MANY, rateLimitKey, type LimitName } from "../../lib/server
 import { SECOND_FACTOR_EXPIRED, WRONG_CODE, resetTwoFactor } from "../../lib/server/services/two-factor";
 import { newTotpSecret, totpCode, totpStep } from "../../lib/server/totp";
 import { PASSWORD, admin, fails, ok, signup } from "./actors";
-import { client, warmPool, withTestDb, type ApiResult, type Client } from "./harness";
+import { client, setEnv, warmPool, withTestDb, type ApiResult, type Client } from "./harness";
 
 withTestDb("cb-routes-two-factor-");
 
@@ -198,4 +199,45 @@ test("téléphone perdu : le script de l'équipe retire la clé et ferme les ses
   ok(await sendCode(c, totpCode(r.data.secret, stepNow()), r.data.secret), "nouvelle clé activée");
   const activity = (await c("GET", "/api/state")).data.activity as { text: string }[];
   assert.ok(activity.some((a) => a.text === "Double authentification de Équipe remise à zéro."), "journal de l'équipe");
+});
+
+test("staging, double authentification facultative (ADMIN_2FA_OPTIONAL=1) : mot de passe seul sans clé activée, code toujours demandé avec une clé, jamais en production", async () => {
+  // Compte qui a activé sa clé (à sa première connexion, avant la variable).
+  const db = await getDb(), team = await admin();
+  setEnv({ ADMIN_2FA_OPTIONAL: "1" });
+  try {
+    // Compte sans clé : aucune clé proposée, session complète de 30 jours dès le mot de passe.
+    const { id, email } = await teamAccount(), c = client({ ip: freshIp() });
+    assert.deepEqual(ok(await login(c, email), "mot de passe").data, { ok: true, role: "admin" });
+    const [opened] = await db.select().from(S).where(eq(S.userId, id));
+    assert.ok(opened.expiresAt.getTime() > Date.now() + 29 * 86_400_000, "session de 30 jours");
+    assert.equal(await roleOf(c), "admin");
+    ok(await c("GET", "/api/admin/finance"), "page Finances");
+    assert.equal(await lastStepOf(id), undefined, "aucune clé enregistrée");
+    // Mot de passe oublié : le nouveau mot de passe suffit aussi.
+    const r = client({ ip: freshIp() });
+    const { devCode } = ok(await r("POST", "/api/auth/forgot", { email }), "code demandé").data;
+    assert.deepEqual(ok(await r("POST", "/api/auth/reset", { email, code: devCode, password: "Nouveau2026pass" }), "mot de passe réinitialisé").data, { ok: true });
+    assert.equal(await roleOf(r), "admin");
+    // Compte qui l'a activée : le code reste demandé, rien sans lui.
+    const d = client({ ip: freshIp() });
+    assert.deepEqual(ok(await login(d, team.email), "mot de passe").data, { ok: true, role: "admin", twoFactor: "code" });
+    assert.equal(await roleOf(d), null);
+    fails(await d("GET", "/api/admin/finance"), 401, "Veuillez vous connecter");
+    ok(await sendCode(d, totpCode(team.totpSecret, (await lastStepOf(team.id))! + 1)), "code");
+    assert.equal(await roleOf(d), "admin");
+    // Variable retirée : la session ouverte sans code ne donne plus accès, la clé est de nouveau proposée.
+    setEnv({ ADMIN_2FA_OPTIONAL: undefined });
+    assert.equal(await roleOf(r), null);
+    assert.equal(ok(await login(client({ ip: freshIp() }), email, "Nouveau2026pass"), "mot de passe").data.twoFactor, "setup");
+    // Production (VERCEL_ENV « production ») : variable ignorée, même chose.
+    setEnv({ ADMIN_2FA_OPTIONAL: "1", VERCEL_ENV: "production" });
+    assert.equal(await roleOf(r), null);
+    const p = client({ ip: freshIp() });
+    assert.equal(ok(await login(p, email, "Nouveau2026pass"), "mot de passe en production").data.twoFactor, "setup");
+    assert.equal(await roleOf(p), null);
+    fails(await p("GET", "/api/admin/finance"), 401, "Veuillez vous connecter");
+  } finally {
+    setEnv({ ADMIN_2FA_OPTIONAL: undefined, VERCEL_ENV: undefined });
+  }
 });

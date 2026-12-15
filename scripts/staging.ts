@@ -16,6 +16,9 @@
 // planifiée de vercel.json (stagingVercelConfig) ; le relevé des vues est appelé par GitHub Actions
 // (.github/workflows/staging-releve.yml, runStagingViews). Avec l'expéditeur de test de Resend (onboarding@resend.dev),
 // tous les emails partent vers une seule boîte (EMAIL_REDIRECT_TO, voir appEnvFor).
+//
+// Double authentification de l'équipe : facultative sur le staging par défaut (ADMIN_2FA_OPTIONAL=1 envoyé au site,
+// appEnvFor) ; ADMIN_2FA_OPTIONAL=0 dans STAGING_ENV la rend obligatoire, comme en production.
 import { createHmac } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -41,7 +44,7 @@ export const REQUIRED_KEYS = ["VERCEL_TOKEN", "DATABASE_URL", "RESEND_API_KEY", 
  * l'équipe (créé par scripts/seed.mts), sauvegarde R2.
  */
 export const APP_KEYS = [
-  "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "EMAIL_REDIRECT_TO", "ALERT_EMAIL",
+  "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "EMAIL_REDIRECT_TO", "ALERT_EMAIL", "ADMIN_2FA_OPTIONAL",
   "YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID", "FACEBOOK_ACCESS_TOKEN",
   "CHARGILY_SECRET_KEY",
   "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
@@ -141,12 +144,23 @@ export const usesResendTestSender = (env: StagingEnv) => /@resend\.dev>?\s*$/i.t
  */
 export const stagingEmailBox = (env: StagingEnv): string | null => env.EMAIL_REDIRECT_TO ?? (usesResendTestSender(env) && env.ADMIN_EMAIL ? env.ADMIN_EMAIL : null);
 
-/** Variables du site sur Vercel : clés du site présentes, boîte unique des emails, adresse publique et secret de la tâche planifiée. */
+/**
+ * Double authentification de l'équipe sur le staging : facultative par défaut (choix du propriétaire, décembre 2026),
+ * obligatoire avec ADMIN_2FA_OPTIONAL=0 dans STAGING_ENV. Toute autre valeur est refusée par les règles de démarrage du
+ * site (stagingProblems).
+ */
+export const stagingAdmin2faOptional = (env: StagingEnv) => (env.ADMIN_2FA_OPTIONAL ?? "1").trim() === "1";
+
+/**
+ * Variables du site sur Vercel : clés du site présentes, boîte unique des emails, double authentification de l'équipe
+ * (facultative par défaut, stagingAdmin2faOptional), adresse publique et secret de la tâche planifiée.
+ */
 export function appEnvFor(env: StagingEnv): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of APP_KEYS) if (env[key]) out[key] = env[key];
   const box = stagingEmailBox(env);
   if (box) out.EMAIL_REDIRECT_TO = box;
+  out.ADMIN_2FA_OPTIONAL = env.ADMIN_2FA_OPTIONAL ?? "1";
   // Adresse encore inconnue (contrôle des clés, avant resolveStagingDomain) : pas d'APP_URL, facultative pour le site.
   if (env.STAGING_DOMAIN) out.APP_URL = `https://${stagingDomain(env)}`;
   const cron = stagingCronSecret(env);
@@ -218,6 +232,7 @@ export function stagingSummary(env: StagingEnv): string[] {
     `Facebook : ${has("FACEBOOK_ACCESS_TOKEN") ? "vraie clé (vues relevées à la main)" : "pas de clé, vérifications refusées"}`,
     "TikTok : aucune API branchée",
     `Paiement en ligne : ${has("CHARGILY_SECRET_KEY") ? "Chargily en mode test, aucune carte débitée" : "pas de clé, paiement en ligne refusé"}`,
+    `Double authentification de l'équipe : ${stagingAdmin2faOptional(env) ? "facultative (mot de passe seul pour un compte qui ne l'a pas activée)" : "obligatoire, comme en production"}`,
     `Emails : ${stagingEmailBox(env) ? `tous vers une seule boîte (${env.EMAIL_REDIRECT_TO ? "EMAIL_REDIRECT_TO" : "ADMIN_EMAIL, expéditeur de test de Resend"}), destinataire rappelé dans l'objet` : "envoyés à leurs destinataires"}`,
     `Alertes par email : ${has("ALERT_EMAIL") ? "oui" : "non (ALERT_EMAIL absente)"}`,
     `Sauvegarde R2 : ${has("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "BACKUP_PASSPHRASE") ? "clés présentes" : "clés absentes"}`,

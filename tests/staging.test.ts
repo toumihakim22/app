@@ -3,8 +3,8 @@
 // envoyées au site (et celles qui restent dans GitHub), masquage dans les journaux, recherche des secrets dans les
 // fichiers construits et dans ce que sert le site, préparation du projet Vercel (API simulée, région refusée par l'offre
 // gratuite), contrôle d'une adresse (vrai serveur HTTP local), vercel.json du staging sans tâche planifiée, boîte unique
-// des emails, appel du relevé des vues, et outils des tests automatiques (session, codes, mots de passe). Les valeurs
-// ci-dessous sont des valeurs de test, pas des clés.
+// des emails, double authentification de l'équipe facultative, appel du relevé des vues, et outils des tests
+// automatiques (session, codes, mots de passe). Les valeurs ci-dessous sont des valeurs de test, pas des clés.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { codeKey, hashCode } from "../lib/server/codes";
-import { emailRedirect, productionConfigErrors } from "../lib/server/config";
+import { adminTwoFactorOptional, emailRedirect, productionConfigErrors } from "../lib/server/config";
 import { strongEnough } from "../lib/server/rules";
 import {
   VercelApiError, appEnvFor, assetPaths, defaultStagingDomain, deploymentUrlFrom, githubEnvLines, maskCommands,
   parseStagingEnv, prepareVercelProject, resolveStagingDomain, runStagingViews, secretNeedles, secretsIn,
-  secretsInDirectory, stagingAddressOwned, stagingCronSecret, stagingDomain, stagingEmailBox, stagingProblems,
-  stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
+  secretsInDirectory, stagingAddressOwned, stagingAdmin2faOptional, stagingCronSecret, stagingDomain, stagingEmailBox,
+  stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
 } from "../scripts/staging";
 import { ApiSession, codeFromHash, testerPassword, testsSummary } from "../scripts/staging-tests";
 
@@ -89,7 +89,7 @@ test("STAGING_ENV : une clé Chargily réelle est refusée, quelle que soit l'ac
 
 test("variables du site : clés du site seulement, adresse publique et secret de la tâche planifiée stable", () => {
   const app = appEnvFor(FULL);
-  assert.deepEqual(Object.keys(app).sort(), ["APP_URL", "CHARGILY_SECRET_KEY", "CRON_SECRET", "DATABASE_URL", "EMAIL_FROM", "RESEND_API_KEY", "YOUTUBE_API_KEY"]);
+  assert.deepEqual(Object.keys(app).sort(), ["ADMIN_2FA_OPTIONAL", "APP_URL", "CHARGILY_SECRET_KEY", "CRON_SECRET", "DATABASE_URL", "EMAIL_FROM", "RESEND_API_KEY", "YOUTUBE_API_KEY"]);
   assert.equal(app.APP_URL, `https://${FULL.STAGING_DOMAIN}`);
   assert.equal(appEnvFor({ ...FULL, STAGING_DOMAIN: "Staging.Example.test" }).APP_URL, "https://staging.example.test");
   // Adresse pas encore choisie (contrôle des clés) : aucune APP_URL, jamais une adresse supposée.
@@ -259,7 +259,7 @@ test("projet Vercel : créé, public, à Francfort, construit comme la CI, varia
   const result = await prepareVercelProject(env, fetchImpl);
   assert.deepEqual(result, {
     orgId: "team_test", projectId: "prj_test", created: true, placeholderNeeded: true,
-    envSet: ["DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "CHARGILY_SECRET_KEY", "APP_URL", "CRON_SECRET"],
+    envSet: ["DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM", "CHARGILY_SECRET_KEY", "ADMIN_2FA_OPTIONAL", "APP_URL", "CRON_SECRET"],
     envRemoved: ["YOUTUBE_API_KEY", "INSTAGRAM_ACCESS_TOKEN"],
     region: "fra1",
   });
@@ -445,6 +445,29 @@ test("boîte unique du staging : automatique avec l'expéditeur de test de Resen
   assert.match(summary, /Emails : tous vers une seule boîte \(ADMIN_EMAIL, expéditeur de test de Resend\)/);
   assert.ok(!summary.includes(FULL.ADMIN_EMAIL));
   assert.match(stagingSummary(FULL).join("\n"), /Emails : envoyés à leurs destinataires/);
+});
+
+test("double authentification de l'équipe : facultative par défaut sur le staging, obligatoire avec 0, autre valeur refusée, jamais en production", () => {
+  // Par défaut : facultative, envoyée au site et acceptée par ses règles de démarrage sur un déploiement de test.
+  const app = appEnvFor(FULL);
+  assert.equal(app.ADMIN_2FA_OPTIONAL, "1");
+  assert.equal(stagingAdmin2faOptional(FULL), true);
+  assert.deepEqual(stagingProblems(FULL, "deployer"), []);
+  assert.equal(adminTwoFactorOptional({ ...app, VERCEL_ENV: "preview", NODE_ENV: "production" }), true);
+  assert.match(stagingSummary(FULL).join("\n"), /Double authentification de l'équipe : facultative/);
+  // Même envoyée à un déploiement de production : refusée au démarrage et ignorée par les connexions.
+  assert.match(productionConfigErrors({ ...app, VERCEL_ENV: "production" }).join(), /ADMIN_2FA_OPTIONAL est réservée au staging/);
+  assert.equal(adminTwoFactorOptional({ ...app, VERCEL_ENV: "production", NODE_ENV: "production" }), false);
+  // ADMIN_2FA_OPTIONAL=0 dans STAGING_ENV : obligatoire, comme en production.
+  const strict = { ...FULL, ADMIN_2FA_OPTIONAL: "0" };
+  assert.equal(appEnvFor(strict).ADMIN_2FA_OPTIONAL, "0");
+  assert.equal(stagingAdmin2faOptional(strict), false);
+  assert.deepEqual(stagingProblems(strict, "deployer"), []);
+  assert.equal(adminTwoFactorOptional({ ...appEnvFor(strict), VERCEL_ENV: "preview", NODE_ENV: "production" }), false);
+  assert.match(stagingSummary(strict).join("\n"), /Double authentification de l'équipe : obligatoire, comme en production/);
+  // Valeur mal écrite : le déploiement s'arrête avant de rien toucher.
+  assert.ok(stagingProblems({ ...FULL, ADMIN_2FA_OPTIONAL: "oui" }, "deployer").some((p) => p.startsWith("Site : ADMIN_2FA_OPTIONAL invalide")));
+  assert.deepEqual(parseStagingEnv("ADMIN_2FA_OPTIONAL=0").unknown, [], "clé connue du staging");
 });
 
 test("STAGING_ENV pour les tests automatiques : base et jeton (ou CRON_SECRET) seulement", () => {
