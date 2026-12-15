@@ -2,10 +2,12 @@
 // 6 chiffres de son application d'authentification (codes TOTP, lib/server/totp.ts) : sa session reste en attente du
 // code jusque-là (lib/server/auth.ts). À la première connexion, il l'active : le serveur propose une clé, enregistrée
 // avec le premier code juste. Téléphone perdu : la clé se retire avec scripts/admin-2fa-reset.mts, et la connexion
-// suivante en propose une nouvelle.
+// suivante en propose une nouvelle. Sur le staging seulement, ADMIN_2FA_OPTIONAL=1 la rend facultative
+// (lib/server/config.ts) : aucune clé n'est proposée, et un compte qui ne l'a pas activée entre avec son mot de passe.
 import { and, eq, lt } from "drizzle-orm";
 import { BRAND_NAME } from "../../brand";
 import { completeSecondFactor, type User } from "../auth";
+import { adminTwoFactorOptional } from "../config";
 import { getDb, schema } from "../db";
 import { audit, logActivity } from "../events";
 import { badRequest } from "../http";
@@ -18,7 +20,8 @@ export const SECOND_FACTOR_EXPIRED = "Connexion expirée : saisissez à nouveau 
 /**
  * Suite d'une connexion par mot de passe (POST /api/auth/login, POST /api/auth/reset) : rien pour un clipper ou une
  * agence ; pour l'équipe, saisir le code de son application, ou l'activer avec une nouvelle clé (secret, en base32, et
- * lien otpauth:// qui l'ouvre dans l'application).
+ * lien otpauth:// qui l'ouvre dans l'application). Rien non plus sur le staging où elle est facultative, pour un compte
+ * qui ne l'a pas activée.
  */
 export type TwoFactorStep = Record<string, never> | { twoFactor: "code" } | { twoFactor: "setup"; secret: string; uri: string };
 
@@ -27,6 +30,9 @@ export async function twoFactorStep(user: User): Promise<TwoFactorStep> {
   const db = await getDb(), T = schema.twoFactor;
   const [active] = await db.select({ userId: T.userId }).from(T).where(eq(T.userId, user.id));
   if (active) return { twoFactor: "code" };
+  // Staging où elle est facultative : sans clé activée, le mot de passe suffit, la session ouverte est déjà complète
+  // (openSession, lib/server/auth.ts).
+  if (adminTwoFactorOptional()) return {};
   const secret = newTotpSecret();
   return { twoFactor: "setup", secret, uri: otpauthUri(secret, user.email, BRAND_NAME) };
 }

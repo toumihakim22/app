@@ -1,10 +1,11 @@
 // Configuration de production (lib/server/config.ts) : variables obligatoires (base, Resend, expéditeur, secret de la
 // tâche planifiée), valeurs mal écrites, clé de test de Chargily refusée en production (sur Vercel comme ailleurs), clé des codes email,
 // adresses des alertes (ALERT_EMAIL : facultative, avertissement si absente, refusée si mal écrite), boîte unique du
-// staging (EMAIL_REDIRECT_TO : déploiement de test seulement, refusée en production).
+// staging (EMAIL_REDIRECT_TO : déploiement de test seulement, refusée en production), double authentification de
+// l'équipe facultative (ADMIN_2FA_OPTIONAL : déploiement de test seulement, refusée et ignorée en production).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertProductionConfig, emailRedirect, productionConfigErrors, productionConfigWarnings } from "../lib/server/config";
+import { adminTwoFactorOptional, assertProductionConfig, emailRedirect, productionConfigErrors, productionConfigWarnings } from "../lib/server/config";
 
 const VALID = {
   DATABASE_URL: "postgres://clipboost:secret@db.example.dz:5432/clipboost",
@@ -103,4 +104,39 @@ test("boîte unique du staging : déploiement de test ou développement seulemen
   assert.equal(emailRedirect({ NODE_ENV: "production", EMAIL_REDIRECT_TO: TO }), null);
   assert.equal(emailRedirect({ VERCEL_ENV: "preview", NODE_ENV: "production", EMAIL_REDIRECT_TO: "a@exemple.dz, b@exemple.dz" }), null);
   assert.equal(emailRedirect({ VERCEL_ENV: "preview", NODE_ENV: "production" }), null);
+});
+
+test("double authentification de l'équipe facultative : déploiement de test seulement, refusée et ignorée en production", () => {
+  // Staging (déploiement de test de Vercel) : 1 (facultative, avec un avertissement) ou 0 (obligatoire) ; autre valeur refusée.
+  for (const VERCEL_ENV of ["preview", "development"]) {
+    assert.deepEqual(errorsWith({ VERCEL_ENV, ADMIN_2FA_OPTIONAL: "1" }), [], VERCEL_ENV);
+    assert.deepEqual(errorsWith({ VERCEL_ENV, ADMIN_2FA_OPTIONAL: "0" }), [], VERCEL_ENV);
+    assert.match(productionConfigWarnings({ ...VALID, VERCEL_ENV, ADMIN_2FA_OPTIONAL: "1" }).join(), /ADMIN_2FA_OPTIONAL : double authentification de l'équipe facultative/);
+    assert.deepEqual(productionConfigWarnings({ ...VALID, VERCEL_ENV, ADMIN_2FA_OPTIONAL: "0" }), []);
+    for (const bad of ["true", "oui", "2", "yes"]) {
+      assert.match(errorsWith({ VERCEL_ENV, ADMIN_2FA_OPTIONAL: bad }).join(), /^ADMIN_2FA_OPTIONAL invalide/, bad);
+    }
+  }
+  // Production, sur Vercel comme ailleurs : le serveur refuse de démarrer, quelle que soit la valeur.
+  for (const VERCEL_ENV of ["production", undefined, ""]) {
+    for (const value of ["1", "0", "true"]) {
+      assert.match(errorsWith({ VERCEL_ENV, ADMIN_2FA_OPTIONAL: value }).join(), /^ADMIN_2FA_OPTIONAL est réservée au staging/, `${VERCEL_ENV} ${value}`);
+    }
+    assert.throws(() => assertProductionConfig({ ...VALID, VERCEL_ENV, ADMIN_2FA_OPTIONAL: "1" }), /ADMIN_2FA_OPTIONAL est réservée au staging/);
+  }
+  assert.deepEqual(errorsWith({ ADMIN_2FA_OPTIONAL: " " }), []);
+  assert.deepEqual(productionConfigWarnings({ ...VALID, VERCEL_ENV: "production", ADMIN_2FA_OPTIONAL: "1" }), []);
+
+  // Règle appliquée aux connexions : jamais en production, même si le serveur démarrait quand même.
+  assert.equal(adminTwoFactorOptional({ VERCEL_ENV: "preview", NODE_ENV: "production", ADMIN_2FA_OPTIONAL: " 1 " }), true);
+  assert.equal(adminTwoFactorOptional({ VERCEL_ENV: "development", NODE_ENV: "production", ADMIN_2FA_OPTIONAL: "1" }), true);
+  assert.equal(adminTwoFactorOptional({ NODE_ENV: "development", ADMIN_2FA_OPTIONAL: "1" }), true);
+  assert.equal(adminTwoFactorOptional({ NODE_ENV: "test", ADMIN_2FA_OPTIONAL: "1" }), true);
+  assert.equal(adminTwoFactorOptional({ VERCEL_ENV: "production", NODE_ENV: "production", ADMIN_2FA_OPTIONAL: "1" }), false);
+  assert.equal(adminTwoFactorOptional({ VERCEL_ENV: "production", NODE_ENV: "development", ADMIN_2FA_OPTIONAL: "1" }), false);
+  assert.equal(adminTwoFactorOptional({ NODE_ENV: "production", ADMIN_2FA_OPTIONAL: "1" }), false);
+  assert.equal(adminTwoFactorOptional({ ADMIN_2FA_OPTIONAL: "1" }), false, "serveur sans NODE_ENV : obligatoire");
+  for (const value of ["0", "true", "", undefined]) {
+    assert.equal(adminTwoFactorOptional({ VERCEL_ENV: "preview", NODE_ENV: "production", ADMIN_2FA_OPTIONAL: value }), false, String(value));
+  }
 });

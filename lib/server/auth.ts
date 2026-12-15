@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, lt, ne } from "drizzle-orm";
 import { cookies } from "next/headers";
+import { adminTwoFactorOptional } from "./config";
 import { getDb, schema } from "./db";
 import type { Role } from "./db/schema";
 import { ApiError, forbidden } from "./http";
@@ -39,11 +40,26 @@ export async function createSession(userId: string, { secondFactor = false, ttlM
 }
 
 /**
- * Session ouverte par le mot de passe (connexion, réinitialisation) : complète pour un clipper ou une agence ; pour
- * l'équipe, session de 10 minutes qui attend le code de la double authentification (pendingSecondFactor) et ne donne
- * accès à rien d'autre (currentUser).
+ * Compte qui doit saisir le code de la double authentification après son mot de passe : chaque compte de l'équipe ; sur
+ * le staging où elle est facultative (ADMIN_2FA_OPTIONAL, lib/server/config.ts), seulement celui qui l'a activée. En
+ * production, aucune lecture de la base : la réponse est toujours oui pour l'équipe.
  */
-export const openSession = (user: Pick<User, "id" | "role">) => createSession(user.id, user.role === "admin" ? { ttlMs: PENDING_MS } : {});
+export async function secondFactorRequired(user: Pick<User, "id" | "role">): Promise<boolean> {
+  if (user.role !== "admin") return false;
+  if (!adminTwoFactorOptional()) return true;
+  const db = await getDb(), T = schema.twoFactor;
+  const [key] = await db.select({ userId: T.userId }).from(T).where(eq(T.userId, user.id)).limit(1);
+  return Boolean(key);
+}
+
+/**
+ * Session ouverte par le mot de passe (connexion, réinitialisation) : complète pour un clipper ou une agence (et, sur le
+ * staging où la double authentification est facultative, pour un compte de l'équipe qui ne l'a pas activée) ; sinon,
+ * pour l'équipe, session de 10 minutes qui attend le code de la double authentification (pendingSecondFactor) et ne
+ * donne accès à rien d'autre (currentUser).
+ */
+export const openSession = async (user: Pick<User, "id" | "role">) =>
+  createSession(user.id, (await secondFactorRequired(user)) ? { ttlMs: PENDING_MS } : {});
 
 /**
  * Appareil déjà connu du compte de cet email : le navigateur de la requête a un cookie cb_device posé par une connexion
@@ -110,8 +126,10 @@ export async function currentUser(): Promise<User | null> {
     .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
     .where(and(eq(schema.sessions.id, hashToken(token)), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
-  // Compte de l'équipe : rien sans le code de la double authentification (session qui attend le code, ou ouverte avant).
-  if (!row || (row.user.role === "admin" && !row.secondFactor)) return null;
+  // Compte de l'équipe : rien sans le code de la double authentification (session qui attend le code, ou ouverte avant),
+  // sauf sur le staging où elle est facultative, pour un compte qui ne l'a pas activée (secondFactorRequired). Relu à
+  // chaque requête : la variable retirée, ces sessions ne donnent plus accès.
+  if (!row || (row.user.role === "admin" && !row.secondFactor && (await secondFactorRequired(row.user)))) return null;
   return row.user;
 }
 

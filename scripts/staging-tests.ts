@@ -7,7 +7,9 @@
 // - il lit l'empreinte d'un code envoyé par email (table email_codes) et retrouve le code avec la clé des codes du
 //   staging, dérivée de son CRON_SECRET comme sur le site (lib/server/codes.ts) : c'est le code arrivé dans la boîte ;
 // - il crée ou remet à jour son propre compte d'équipe (TEST_TEAM_EMAIL, mot de passe dérivé du jeton Vercel) et lit sa
-//   clé de double authentification (table two_factor). Le compte administrateur de STAGING_ENV n'est jamais touché.
+//   clé de double authentification (table two_factor) ; sur un staging où elle est facultative (ADMIN_2FA_OPTIONAL),
+//   il retire puis remet la clé de ce compte pour essayer les deux connexions. Le compte administrateur de STAGING_ENV
+//   n'est jamais touché.
 // Tout le reste passe par l'API du site, comme dans un navigateur. Les comptes, campagnes et opérations de test restent
 // dans la base du staging (rien n'est supprimé).
 //
@@ -20,9 +22,9 @@ import { codeKey, hashCode } from "../lib/server/codes";
 import { newId } from "../lib/server/ids";
 import { hashPassword } from "../lib/server/password";
 import { fundingCost } from "../lib/server/rules";
-import { totpCode, totpStep, TOTP_PERIOD } from "../lib/server/totp";
+import { newTotpSecret, totpCode, totpStep, TOTP_PERIOD } from "../lib/server/totp";
 import type { openDb } from "./db";
-import { stagingCronSecret, stagingEmailBox, type StagingEnv } from "./staging";
+import { stagingAdmin2faOptional, stagingCronSecret, stagingEmailBox, type StagingEnv } from "./staging";
 
 /** Compte d'équipe propre aux tests automatiques (rôle admin, double authentification gérée par le testeur). */
 export const TEST_TEAM_EMAIL = "loop-test-equipe@example.com";
@@ -239,6 +241,24 @@ export async function runStagingTests(ctx: TesterContext): Promise<TestResult[]>
     await db.insert(U).values({ id, role: "admin", email: TEST_TEAM_EMAIL, name: "Équipe de test automatique", passwordHash });
     return id;
   });
+  // Double authentification facultative sur ce staging (règle du déploiement, stagingAdmin2faOptional) : sans clé
+  // activée, le mot de passe seul ouvre l'espace de l'équipe ; la clé remise ensuite, le code est demandé ci-dessous.
+  if (teamId && stagingAdmin2faOptional(env)) {
+    await check("Rôles (Clipper, Annonceur, Admin)", "Connexion de l'équipe sans double authentification activée : mot de passe seul (facultative sur le staging)", async () => {
+      const T = schema.twoFactor;
+      await db.delete(T).where(eq(T.userId, teamId));
+      try {
+        const s = session();
+        const login = await s.call("POST", "/api/auth/login", { email: TEST_TEAM_EMAIL, password: teamPassword });
+        expectStatus(login, 200, "mot de passe de l'équipe");
+        expect(login.data?.twoFactor === undefined, `étape « ${String(login.data?.twoFactor)} » demandée alors que la double authentification est facultative sur ce staging (ADMIN_2FA_OPTIONAL : site déployé avant ce réglage ?)`);
+        expectStatus(await s.call("GET", "/api/admin/users"), 200, "API de l'équipe avec le mot de passe seul");
+        expectStatus(await s.call("POST", "/api/auth/logout"), 200, "déconnexion");
+      } finally {
+        await db.insert(T).values({ userId: teamId, secret: newTotpSecret(), lastStep: 0 }).onConflictDoNothing();
+      }
+    });
+  }
   if (teamId) {
     team = await check("Rôles (Clipper, Annonceur, Admin)", "Connexion de l'équipe avec la double authentification", async () => {
       const s = session();
