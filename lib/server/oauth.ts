@@ -165,8 +165,9 @@ export async function startOAuth(req: NextRequest, provider: OAuthProvider): Pro
   const params: Record<string, string> = { client_id: conf.clientId(), redirect_uri: callbackUrl(req, provider), response_type: "code", scope: conf.scope, state: flow.s };
   const pkce = { code_challenge: createHash("sha256").update(flow.v).digest("base64url"), code_challenge_method: "S256" };
   if (provider === "google") Object.assign(params, pkce, { nonce: flow.n, prompt: "select_account" });
-  // Discord : pas de nonce (OAuth 2.0 seul) ; « prompt=none » évite de redemander le consentement déjà donné.
-  if (provider === "discord") Object.assign(params, pkce, { prompt: "none" });
+  // Discord : pas de nonce (OAuth 2.0 seul). Pas de « prompt=none » : sa documentation ne dit pas ce qu'il fait pour
+  // quelqu'un qui n'a encore jamais autorisé l'application ; sans ce paramètre, Discord montre son écran d'autorisation.
+  if (provider === "discord") Object.assign(params, pkce);
   // Apple : réponse en POST (obligatoire avec le scope name/email). Les paramètres PKCE ne font pas partie de son API
   // documentée : l'état, le nonce et l'authentification du client (secret signé) protègent l'échange.
   if (provider === "apple") Object.assign(params, { response_mode: "form_post", nonce: flow.n });

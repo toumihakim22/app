@@ -221,6 +221,7 @@ Object.assign(I18N.ar, {
   "S'inscrire avec un compte existant": "التسجيل بحساب موجود",
   "Se connecter avec un compte existant": "تسجيل الدخول بحساب موجود",
   "Continuer avec {provider}": "المتابعة باستخدام {provider}",
+  "Continuer avec une adresse e-mail": "المتابعة بالبريد الإلكتروني",
   "En continuant, vous acceptez les {terms} et la {privacy} de {brand}.": "بالمتابعة، فإنك توافق على {terms} و{privacy} الخاصة بـ {brand}.",
   "ou": "أو",
   "Redirection vers {provider}…": "جارٍ التوجيه إلى {provider}…",
