@@ -471,3 +471,12 @@ Object.assign(I18N.en, {
   "Demande de suppression enregistrée": "Deletion request saved",
   "Demande de suppression annulée": "Deletion request cancelled",
 });
+
+// Invitation dans l'équipe (#/invitation, web/src/auth.js).
+Object.assign(I18N.en, {
+  "Rejoindre l'équipe": "Join the team",
+  "Saisissez votre adresse email, le code reçu dans l'email d'invitation et le mot de passe de votre choix.": "Enter your email address, the code from the invitation email and a password of your choice.",
+  "Code expiré ?": "Code expired?",
+  "Recevoir un nouveau code": "Get a new code",
+  "Bienvenue dans l'équipe": "Welcome to the team",
+});

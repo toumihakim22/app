@@ -1,5 +1,6 @@
-// Inscription par email (avec code de vérification envoyé par le serveur) ou avec Google, Apple, Discord ; connexion et
-// mot de passe oublié. Rendu : docs/design-system.md §6.5. Les helpers propres à ce fichier sont préfixés « auth… ».
+// Inscription par email (avec code de vérification envoyé par le serveur) ou avec Google, Apple, Discord ; connexion,
+// mot de passe oublié et invitation dans l'équipe. Rendu : docs/design-system.md §6.5. Les helpers propres à ce fichier
+// sont préfixés « auth… ».
 
 // ---------- Retour d'une connexion Google, Apple ou Discord (serveur) ----------
 // En cas d'échec, le serveur renvoie vers /espace?oauth_error=<code>#/connexion (lib/server/oauth.ts). Le code est lu
@@ -620,6 +621,29 @@ function viewMotDePasse() {
     <p class="mt-6 text-center text-small"><a href="#/connexion" class="${AUTH_BACK}">${icon("arrowLeft")}${t("Retour à la connexion")}</a></p>`);
 }
 
+// ---------- Rejoindre l'équipe (#/invitation) ----------
+// Lien de l'email d'invitation (lib/server/services/team.ts) : le compte de l'équipe existe déjà, sans mot de passe.
+// L'invité saisit son adresse, le code reçu et le mot de passe de son choix (POST /api/auth/reset : le même code qu'un
+// mot de passe oublié), puis active la double authentification (viewSecondFactor) sauf sur le staging où elle est
+// facultative. Code expiré : « Mot de passe oublié » en envoie un nouveau.
+
+function viewInvitation() {
+  const a = state.auth;
+  if (a.twoFactor) return viewSecondFactor();
+  const badEmail = !!a.error && !isEmail(a.email);
+  return authLayout(`
+    ${authHead(t("Rejoindre l'équipe"), t("Saisissez votre adresse email, le code reçu dans l'email d'invitation et le mot de passe de votre choix."), "team")}
+    <form data-form="join" class="mt-8 grid gap-4" novalidate>
+      ${authError(a.error)}
+      ${field(t("Adresse email"), authEmailInput(a.email, t("vous@exemple.dz"), badEmail))}
+      ${field(t("Code reçu par email"), authCodeInput(false))}
+      ${authPwdField({ id: "auth-join-password", label: t("Mot de passe"), name: "password", autocomplete: "new-password", toggle: true, meter: true, hint: t("8 caractères minimum, avec une lettre et un chiffre.") })}
+      ${authSubmit(t("Rejoindre l'équipe"))}
+    </form>
+    <p class="mt-6 text-small text-fg-muted">${t("Code expiré ?")} <a href="#/mot-de-passe" class="${btn("link")}">${t("Recevoir un nouveau code")}</a></p>
+    <p class="mt-4 text-small"><a href="#/connexion" class="${AUTH_BACK}">${icon("arrowLeft")}${t("Retour à la connexion")}</a></p>`);
+}
+
 // ---------- Double authentification de l'équipe ----------
 // Après le mot de passe (connexion ou nouveau mot de passe), un compte de l'équipe saisit le code à 6 chiffres de son
 // application d'authentification (POST /api/auth/2fa, 10 minutes au plus). Première fois : il l'active avec la clé
@@ -784,6 +808,14 @@ async function authSubmitForm(form, data) {
       if (res.twoFactor) return authSecondFactor(res, t("Mot de passe modifié"));
       return enter(t("Mot de passe modifié"));
     }
+    // Rejoindre l'équipe : le code de l'invitation et le premier mot de passe (même route qu'un mot de passe oublié).
+    if (form === "join") {
+      a.email = (data.email || "").trim().toLowerCase();
+      if (!isEmail(a.email)) { a.error = t("Saisissez une adresse email valide."); return render(); }
+      const res = await api("POST", "/api/auth/reset", { email: a.email, code: (data.code || "").trim(), password: data.password || "" });
+      if (res.twoFactor) return authSecondFactor(res, t("Bienvenue dans l'équipe"));
+      return enter(t("Bienvenue dans l'équipe"));
+    }
     if (form === "consent") {
       const age = me().consent.minAge, f = { terms: !!data.terms, adult: !!data.adult }, err = {};
       if (!f.terms) err.terms = t("Vous devez accepter les conditions.");
@@ -823,7 +855,7 @@ async function authSubmitForm(form, data) {
     }
     // Identifiants refusés (connexion, nouveau mot de passe) : le mot de passe tapé est à ressaisir. À l'inscription,
     // l'erreur du serveur porte sur l'adresse : les mots de passe restent.
-    authDropPwd = form === "login" || form === "reset";
+    authDropPwd = form === "login" || form === "reset" || form === "join";
     render();
   }
 }

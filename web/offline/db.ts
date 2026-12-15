@@ -129,6 +129,8 @@ function upgrade(s: Store): Store {
     // Base d'avant la suppression des comptes (comme la migration 0027) : aucune demande, aucun compte supprimé.
     u.deletionRequestedAt ??= null;
     u.anonymizedAt ??= null;
+    // Base d'avant l'écran « Équipe » (comme la migration 0029) : l'équipe garde l'accès complet.
+    u.teamRights ??= null;
   }
   // Base d'avant le client figé sur les factures et les reçus (comme la migration 0027) : le compte tel qu'il est.
   for (const d of s.documents) {
@@ -327,7 +329,7 @@ export function logActivity(db: Store, icon: string, text: string) {
 export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" | "passwordHash" | "name"> & Partial<UserRow>) {
   const row: UserRow = {
     contact: null, country: "Algérie", status: "Actif", level: "Nouveau", credit: 0, payoutMethod: null, payoutAccount: null, handles: {}, bio: "",
-    avatar: null, cover: null, verification: "none", verificationNote: null, locale: "fr", referredBy: null, deletionRequestedAt: null, anonymizedAt: null, createdAt: Date.now(), ...v,
+    avatar: null, cover: null, verification: "none", verificationNote: null, locale: "fr", referredBy: null, deletionRequestedAt: null, anonymizedAt: null, teamRights: null, createdAt: Date.now(), ...v,
     referralCode: v.referralCode ?? (v.role === "clipper" ? newReferralCode(db) : null),
   };
   db.users.push(row);

@@ -87,6 +87,27 @@ Adresses de retour (« redirect URI ») à déclarer chez chaque fournisseur, av
 
 En local, Google et Discord acceptent `http://localhost:3000/api/auth/oauth/<fournisseur>/callback` ; Apple exige un domaine en HTTPS. Apple revient sur le site par un formulaire envoyé depuis `appleid.apple.com` : son cookie de parcours est `SameSite=None; Secure`. Le cookie de parcours est posé sur le domaine où l'utilisateur clique le bouton : servez le site sur le seul domaine de `APP_URL` (redirigez par exemple `www.` vers le domaine principal), sinon le retour du fournisseur ne le retrouve pas (« La connexion a expiré »).
 
+## Équipe et droits
+
+L'écran **Équipe** de l'administration (`#/admin/equipe`, réservé à l'accès complet) liste les comptes de l'équipe et ce que chacun peut faire. Un compte de l'équipe a l'**accès complet** (colonne `users.team_rights` vide, migration 0029 : tous les comptes créés avant cet écran, dont celui de `ADMIN_EMAIL`, qui le gardent) ou seulement certains **domaines** (`lib/server/team.ts`) :
+
+| Domaine | Pages et actions |
+|---|---|
+| Clips | Modération des clips, recours, relevé des vues |
+| Campagnes | Examen des campagnes (approuver, refuser, mettre en pause, terminer, mettre en avant), campagnes de l'équipe |
+| Argent | Paiements (retraits, recharges), Finances, exports CSV |
+| Comptes | Utilisateurs : fiches, suspension, badge de vérification, suppression |
+| Messages | Questions des clippers sur les campagnes de l'équipe |
+| Académie | Leçons de l'Académie |
+
+Vue d'ensemble, journal d'audit, réglages du site et Équipe : accès complet seulement ; Classement et Mon compte : toute l'équipe. Le serveur contrôle chaque route (`requireTeam`, `assertTeam` dans `lib/server/auth.ts` : 403 « Vos droits dans l'équipe ne permettent pas cette action » ; table de toutes les routes dans `tests/routes/permissions.test.ts`) et n'envoie à un membre limité que les données de ses domaines (`/api/state` ; hors des domaines Comptes et Argent, un compte n'est envoyé qu'avec son profil public) ; l'interface ne montre que ses pages et ses boutons. Les notifications de l'équipe ne vont qu'aux membres du domaine concerné et à l'accès complet.
+
+- **Inviter** : nom, email, droits et langue de l'email. Le compte est créé sans mot de passe ; l'email contient un code valable 3 jours et l'adresse de la page « Rejoindre l'équipe » (`/espace#/invitation`), où l'invité saisit son email, le code et son mot de passe, puis active la double authentification (facultative sur le staging). Code expiré : « Renvoyer l'invitation » dans la liste, ou « Mot de passe oublié ? ». Sur le staging, l'email arrive dans la boîte unique du site (voir « Staging ») : la personne qui invite transmet le code à l'invité.
+- **Droits** : changés à tout moment, appliqués dès la requête suivante du membre, sans le déconnecter.
+- **Suspendre** (motif de 3 à 300 caractères) : ses sessions sont fermées, il ne peut plus se connecter ni agir ; **réactiver** le rend actif. Personne ne change ses propres droits ni son statut, et un compte de l'équipe ne se suspend pas depuis Utilisateurs.
+- Chaque invitation, changement de droits, suspension et réactivation est inscrit au journal d'audit (famille Comptes).
+- **Version autonome** : pas d'équipe à gérer (la page l'explique).
+
 ## Double authentification de l'équipe
 
 Les comptes de l'équipe (administration) se connectent en deux étapes : le mot de passe, puis le code à 6 chiffres d'une application d'authentification (norme TOTP, RFC 6238 : un code toutes les 30 secondes ; `lib/server/totp.ts`, sans dépendance ; parcours dans `lib/server/services/two-factor.ts`). Clippers et agences ne sont pas concernés, et l'équipe ne peut pas se connecter avec Google, Apple ou Discord.
@@ -549,6 +570,8 @@ Les routes répondent en JSON (`{ ok: true, … }` ou `{ error: "message" }`), s
 | `POST /api/admin/users/<id>/verification` | admin | Badge : `{ decision: "approve" \| "reject" \| "revoke", reason? }` |
 | `GET /api/admin/users/<id>/delete`, `POST /api/admin/users/<id>/delete` | admin | Suppression (anonymisation) d'un compte : `GET` → `{ blockers }`, ce qui l'empêche encore ; `POST { reason? }` (motif de 3 à 300 caractères, obligatoire si le titulaire n'a rien demandé dans l'application) ; 409 tant que quelque chose l'empêche ou si le compte est déjà supprimé, 400 pour un compte de l'équipe ; inscrite au journal d'audit |
 | `PATCH /api/admin/users/<id>`, `/api/admin/settings` ; `POST /api/transactions/<id>/review` | admin | Suspension `{ status: "Suspendu", reason }` (motif de 3 à 300 caractères) ou réactivation `{ status: "Actif", reason? }` (jamais d'un compte supprimé), réglages (dont `referralBonus`), retraits et recharges annoncées (pas les recharges payées en ligne) : `{ approve: true, expectedAmount, confirmRisk? }` (montant affiché ; `confirmRisk: true` pour un retrait à risque) ou `{ approve: false, reason }` (motif de 3 à 300 caractères, cité dans la notification) ; chaque décision est inscrite au journal d'audit ; une validation crée la facture ou le reçu, et le premier retrait validé d'un filleul verse la prime de parrainage |
+| `GET /api/admin/team`, `POST /api/admin/team` | équipe, accès complet | Équipe (voir « Équipe et droits ») : `GET` → `{ items, twoFactorRequired, emailRedirected }` (chaque compte : `id`, `name`, `email`, `status`, `rights` (`null` : accès complet, sinon ses domaines), `invited` (mot de passe pas encore choisi), `twoFactor`, `joined`, `you`) ; `POST { name, email, rights, locale? }` invite un membre → 201 `{ id, emailSent }` (`emailSent: false` : compte créé, email pas parti, à renvoyer) ; 400 si un compte existe déjà avec cet email ; inscrit au journal d'audit |
+| `PATCH /api/admin/team/<id>`, `POST /api/admin/team/<id>/invitation` | équipe, accès complet | Un autre membre : droits `{ rights }` ou statut `{ status: "Suspendu", reason }` (motif de 3 à 300 caractères ; sessions fermées) ou `{ status: "Actif" }` ; renvoi de l'invitation tant que le mot de passe n'est pas choisi (`{ locale? }` → `{ emailSent }`, nouveau code) ; jamais sur soi-même ; inscrit au journal d'audit |
 | `POST /api/lessons` | admin | Académie : nouvelle leçon `{ category, emoji, minutes, videoUrl, title, summary, body, published }` (textes `{ fr, en?, ar? }`, français obligatoire ; `videoUrl` https ou vide) → `{ id }`, rangée en dernier |
 | `PUT /api/lessons/<id>`, `DELETE /api/lessons/<id>` | admin | Modifier une leçon (même corps, publication comprise ; sa place ne change pas) ; la supprimer |
 | `POST /api/lessons/<id>/move` | admin | `{ direction: "up" \| "down" }` : la leçon change de place avec sa voisine (rien en tête ou en dernier) |

@@ -12,7 +12,7 @@ import type { PublicationStatus } from "../db/schema";
 import { HIGH_RISK_SCORE } from "../rules";
 import { CLIP_PAGE_SIZE } from "../validation";
 import { isOwnershipPayable } from "./ownership";
-import { adminUserViews, publicUser } from "./user-pages";
+import { adminUserViews, publicUser, teamUserView } from "./user-pages";
 
 export { CLIP_PAGE_SIZE };
 type PublicationRow = typeof schema.publications.$inferSelect;
@@ -113,10 +113,11 @@ const COUNT_OF: Record<PublicationStatus, "pending" | "validated" | "refused"> =
  * Une page au-delà de la dernière donne la dernière. ids : ces clips seulement, quel que soit leur statut (counts : tous
  * les clips de la portée). related : les autres plateformes de leurs envois, absentes de la page ; users : leurs auteurs,
  * que l'état n'envoie plus tous. within : clips que le rôle peut voir (aucune limite pour l'équipe, les campagnes d'une
- * agence) ; admin : champs de contrôle des clips et comptes vus par l'équipe (adminUserViews), sinon profil public.
+ * agence) ; team : champs de contrôle des clips et comptes vus par ce membre de l'équipe (adminUserViews réduits selon ses
+ * droits, teamUserView), sinon (null) profil public.
  */
-async function clipPage(db: Db, q: ClipListQuery, within: SQL | undefined, admin: boolean) {
-  const P = schema.publications, view = (p: PublicationRow) => publicationView(p, admin);
+async function clipPage(db: Db, q: ClipListQuery, within: SQL | undefined, team: { rights: readonly string[] | null } | null) {
+  const P = schema.publications, view = (p: PublicationRow) => publicationView(p, !!team);
   const scope = q.ids ? within : and(within, q.user ? eq(P.userId, q.user) : undefined, q.campaign ? eq(P.campaignId, q.campaign) : undefined);
   const counts = await clipCounts(db, scope);
   let items: PublicationRow[], total: number, page = 0;
@@ -132,12 +133,15 @@ async function clipPage(db: Db, q: ClipListQuery, within: SQL | undefined, admin
   }
   const related = await batchSiblings(db, items, within), authorIds = [...new Set([...items, ...related].map((p) => p.userId))];
   const authors = authorIds.length ? await db.select().from(schema.users).where(inArray(schema.users.id, authorIds)).orderBy(desc(schema.users.createdAt), desc(schema.users.id)) : [];
-  return { items: items.map(view), related: related.map(view), users: admin ? await adminUserViews(db, authors) : authors.map(publicUser), total, page, pageSize: CLIP_PAGE_SIZE, counts };
+  return { items: items.map(view), related: related.map(view), users: team ? (await adminUserViews(db, authors)).map((u) => teamUserView(u, team.rights)) : authors.map(publicUser), total, page, pageSize: CLIP_PAGE_SIZE, counts };
 }
 
-/** Une page de clips pour l'équipe (GET /api/admin/clips ; voir clipPage) : tous les clips, avec leurs champs de contrôle. */
-export async function adminClipPage(q: ClipListQuery) {
-  return clipPage(await getDb(), q, undefined, true);
+/**
+ * Une page de clips pour l'équipe (GET /api/admin/clips ; voir clipPage) : tous les clips, avec leurs champs de contrôle ;
+ * rights : droits du membre qui la demande (lib/server/team.ts ; null : accès complet).
+ */
+export async function adminClipPage(q: ClipListQuery, rights: readonly string[] | null = null) {
+  return clipPage(await getDb(), q, undefined, { rights });
 }
 
 /**
@@ -146,5 +150,5 @@ export async function adminClipPage(q: ClipListQuery) {
  */
 export async function agencyClipPage(agencyId: string, q: AgencyClipQuery) {
   const db = await getDb(), C = schema.campaigns;
-  return clipPage(db, q, inArray(schema.publications.campaignId, db.select({ id: C.id }).from(C).where(eq(C.ownerId, agencyId))), false);
+  return clipPage(db, q, inArray(schema.publications.campaignId, db.select({ id: C.id }).from(C).where(eq(C.ownerId, agencyId))), null);
 }

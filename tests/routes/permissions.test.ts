@@ -3,6 +3,8 @@
 // décidés) ou n'existe plus. Chaque route est appelée sans session, puis par un clipper, une agence et l'équipe, avec un
 // identifiant inconnu et un corps vide : un rôle non autorisé est refusé avant toute lecture (401 sans session, 403
 // sinon) ; un rôle autorisé passe ce contrôle (la requête échoue ensuite sur ses données : 400, 404).
+// Équipe aux droits limités (lib/server/team.ts) : la table TEAM dit, pour chaque route ouverte à l'admin, les domaines
+// qu'elle exige ; un membre qui n'a que l'un des domaines est admis sur leurs routes et refusé (403) sur les autres.
 // Puis les ressources d'un autre compte : conversations de campagne, comptes sociaux, notifications, preuves des recours
 // (images réservées au clipper et à l'équipe), et un compte suspendu. Les autres ressources (campagnes, clips, recours,
 // retraits, recharges, paiements en ligne, factures) sont essayées par les tests de leurs routes.
@@ -14,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { rateLimitKey } from "../../lib/server/rate-limit";
 import { mailboxKey } from "../../lib/server/rules";
+import { TEAM_AREAS, TEAM_FORBIDDEN, type TeamAccess } from "../../lib/server/team";
 import { admin, fails, liveCampaign, ok, PASSWORD, signup, state, submitClip, verifiedClipper } from "./actors";
 import { client, ROOT, setEnv, statusOf, withTestDb, type ApiResult, type Client } from "./harness";
 
@@ -40,6 +43,9 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/admin/finance/entries": { POST: ADMIN },
   "/api/admin/finance/export": { GET: ADMIN },
   "/api/admin/settings": { PATCH: ADMIN },
+  "/api/admin/team": { GET: ADMIN, POST: ADMIN },
+  "/api/admin/team/[id]": { PATCH: ADMIN },
+  "/api/admin/team/[id]/invitation": { POST: ADMIN },
   "/api/admin/track-views": { POST: ADMIN },
   "/api/admin/transactions": { GET: ADMIN },
   "/api/admin/transactions/export": { GET: ADMIN },
@@ -95,6 +101,49 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/withdrawals": { POST: CLIPPER },
 };
 
+/**
+ * Domaines de l'équipe exigés par chaque route ouverte à l'admin (« MÉTHODE chemin ») : un membre limité qui n'en a aucun
+ * est refusé (403, TEAM_FORBIDDEN) ; « complet » : accès complet seulement. Les routes ouvertes à tout compte connecté qui
+ * n'y figurent pas (mot de passe, profil, notifications) restent ouvertes à toute l'équipe. Lecture des clips : modération
+ * et fiches d'une campagne, d'un compte ou d'un retrait ; des opérations : Paiements et fiche d'un compte.
+ */
+const CLIP_READERS: TeamAccess[] = ["clips", "campagnes", "comptes", "argent"];
+const TEAM: Record<string, TeamAccess[]> = {
+  "GET /api/admin/audit": ["complet"],
+  "GET /api/admin/clips": CLIP_READERS,
+  "GET /api/admin/users": ["comptes"],
+  "GET /api/admin/finance": ["argent"],
+  "POST /api/admin/finance/entries": ["argent"],
+  "GET /api/admin/finance/export": ["argent"],
+  "PATCH /api/admin/settings": ["complet"],
+  "GET /api/admin/team": ["complet"],
+  "POST /api/admin/team": ["complet"],
+  "PATCH /api/admin/team/[id]": ["complet"],
+  "POST /api/admin/team/[id]/invitation": ["complet"],
+  "POST /api/admin/track-views": ["clips"],
+  "GET /api/admin/transactions": ["argent", "comptes"],
+  "GET /api/admin/transactions/export": ["argent"],
+  "PATCH /api/admin/users/[id]": ["comptes"],
+  "GET /api/admin/users/[id]/delete": ["comptes"],
+  "POST /api/admin/users/[id]/delete": ["comptes"],
+  "POST /api/admin/users/[id]/verification": ["comptes"],
+  "POST /api/appeals/[id]/review": ["clips"],
+  "POST /api/campaigns": ["campagnes"],
+  "PATCH /api/campaigns/[id]": ["campagnes"],
+  "POST /api/campaigns/[id]/messages": ["messages"],
+  "GET /api/clips/[id]/history": CLIP_READERS,
+  "POST /api/clips/[id]/ownership": ["clips"],
+  "POST /api/clips/[id]/review": ["clips"],
+  "POST /api/clips/[id]/views": ["clips"],
+  "POST /api/lessons": ["academie"],
+  "PUT /api/lessons/[id]": ["academie"],
+  "DELETE /api/lessons/[id]": ["academie"],
+  "POST /api/lessons/[id]/move": ["academie"],
+  "POST /api/messages/read": ["messages"],
+  "GET /api/transactions/[id]/document": ["argent", "comptes"],
+  "POST /api/transactions/[id]/review": ["argent"],
+};
+
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? routeFiles(join(dir, d.name)) : d.name === "route.ts" ? [join(dir, d.name)] : []));
 }
@@ -115,6 +164,10 @@ test("la table des droits couvre chaque route de l'API et chaque méthode export
   const table = Object.fromEntries(Object.entries(ROUTES).map(([path, methods]) => [path, METHODS.filter((m) => m in methods)]));
   const sorted = (o: Record<string, string[]>) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
   assert.deepEqual(sorted(found), sorted(table));
+  // Chaque route réservée à des rôles dont l'admin a ses domaines dans TEAM, et TEAM ne nomme que des routes de l'admin.
+  const team = calls().filter((c) => Array.isArray(c.access) && c.access.includes("admin")).map((c) => c.label);
+  assert.deepEqual(team.filter((l) => !(l in TEAM)), [], "routes de l'équipe sans domaines décidés");
+  assert.deepEqual(Object.keys(TEAM).filter((l) => !calls().some((c) => c.label === l && (c.access === "user" || (Array.isArray(c.access) && c.access.includes("admin"))))), []);
 });
 
 test("sans session : chaque route réservée répond 401, le relevé planifié et le webhook refusent ; les routes publiques répondent", async () => {
@@ -147,6 +200,25 @@ test("chaque rôle : refusé (403) sur les routes des autres rôles, admis sur l
         if (call.access === "cron") assert.equal(r.status, 401, what);
         else if (call.access === "user" || call.access.includes(role)) assert.ok(![401, 403, 500].includes(r.status), what);
         else assert.deepEqual([r.status, r.data?.error], [403, "Accès refusé"], what);
+      }
+    }
+  } finally {
+    setEnv({ CRON_SECRET: undefined });
+  }
+});
+
+test("équipe aux droits limités : un membre est admis sur les routes de son domaine, refusé (403) sur les autres", async () => {
+  setEnv({ CRON_SECRET });
+  try {
+    for (const area of TEAM_AREAS) {
+      const member = await admin({ rights: [area] });
+      for (const call of calls()) {
+        if (call.access === "public" || call.access === "webhook" || call.access === "cron") continue;
+        if (call.access !== "user" && !call.access.includes("admin")) continue;
+        const need = TEAM[call.label], r = await member(call.method, call.url, call.body);
+        const what = `${area} · ${label(call, r)}`;
+        if (!need || need.includes(area)) assert.ok(![401, 403, 500].includes(r.status), what);
+        else assert.deepEqual([r.status, r.data?.error], [403, TEAM_FORBIDDEN], what);
       }
     }
   } finally {

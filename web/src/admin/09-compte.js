@@ -1,4 +1,4 @@
-// Espace Admin (9/15) : mon compte.
+// Espace Admin (9/16) : mon compte.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Mon compte (#/admin/compte) ----------
@@ -21,7 +21,7 @@ function aCompte() {
         ${pref(t("Thème"), t("Clair, sombre, ou selon le réglage de votre appareil."), themeModeSwitch({ labels: true, cls: "w-full sm:w-auto" }))}
       </div>`);
   return `${pageHeader(t("Mon compte"), t("Votre photo, votre nom, la langue et le thème de l'administration, et la sécurité du compte."),
-      `<a href="#/admin/parametres" class="${btn("secondary")}">${icon("gear")}${t("Réglages du site")}</a>`)}
+      admCan("complet") ? `<a href="#/admin/parametres" class="${btn("secondary")}">${icon("gear")}${t("Réglages du site")}</a>` : "")}
     <div class="mt-6 grid items-start gap-4 lg:gap-5 xl:grid-cols-2">
       <div class="grid content-start gap-4 lg:gap-5">${profile}${prefs}</div>
       <div class="grid content-start gap-4 lg:gap-5">${accountCard(u)}</div>

@@ -1,4 +1,4 @@
-// Espace Admin (4/15) : liste des campagnes.
+// Espace Admin (4/16) : liste des campagnes.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Campagnes ----------
@@ -21,10 +21,12 @@ function admCampSub(c, withOwner = true) {
 
 // Actions par statut, sur une ligne ; l'action principale est en bout de ligne (comme la colonne Décision de la modération).
 // Une campagne en attente s'examine dans sa fiche (approbation) ; un refus passe toujours par son motif ; « Terminer »
-// demande une confirmation (définitif, le budget non consommé est rendu à l'agence).
+// demande une confirmation (définitif, le budget non consommé est rendu à l'agence). Sans le domaine Campagnes (fiche d'une
+// agence vue avec le domaine Utilisateurs) : sa fiche seulement.
 function admCampActions(c, size) {
   // Action secondaire à largeur fixe dès sm : « Terminer » garde la même position d'une ligne à l'autre.
   const b = (action, variant, label, ic = "") => `<button type="button" data-action="${action}" data-id="${c.id}" class="${btn(variant, size, variant === "ghost" || variant === "dangerSoft" ? "" : "sm:min-w-[7.5rem]")}">${ic ? icon(ic) : ""}${label}</button>`;
+  if (!admCan("campagnes")) return b("adm-camp", "ghost", t("Détails"));
   if (c.status === "En attente") return b("adm-camp-refuse", "dangerSoft", t("Refuser")) + b("adm-camp", "primary", t("Examiner"));
   if (c.status === "Active") return b("adm-camp-end", "ghost", t("Terminer")) + b("adm-camp-pause", "secondary", t("Pause"), "pause");
   if (c.status === "En pause") return b("adm-camp-end", "ghost", t("Terminer")) + b("adm-camp-resume", "secondary", t("Reprendre"), "play");

@@ -1,4 +1,4 @@
-// Espace Admin (14/15) : tableau de bord financier (#/admin/finances).
+// Espace Admin (14/16) : tableau de bord financier (#/admin/finances).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Données : GET /api/admin/finance (lib/server/services/finance.ts), chargées à l'affichage de la page et gardées 30 s
 // pour les mêmes filtres ; elles ne font pas partie de /api/state. Définitions des indicateurs : lib/server/ledger.ts.
@@ -80,7 +80,8 @@ function admFinAccount(a) {
   }
   const name = a.name ? bidi(a.name) : esc(t("Compte supprimé")), key = a.type === "agence" ? "Crédit de {name}" : "Gains de {name}";
   const text = t(key, { name }), full = t(key, { name: a.name || t("Compte supprimé") });
-  return a.name
+  // Fiche du compte : avec le domaine Utilisateurs (lib/server/team.ts), sinon le texte seul.
+  return a.name && admCan("comptes")
     ? `<a href="#/admin/utilisateur/${encodeURIComponent(a.id)}" title="${esc(full)}" class="${ADM_FIN_ACC} rounded-sm underline-offset-2 hover:underline ${FOCUS}">${text}</a>`
     : plain(text, full);
 }

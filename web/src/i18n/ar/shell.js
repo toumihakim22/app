@@ -476,3 +476,12 @@ Object.assign(I18N.ar, {
   "Demande de suppression enregistrée": "سُجّل طلب الحذف",
   "Demande de suppression annulée": "أُلغي طلب الحذف",
 });
+
+// Invitation dans l'équipe (#/invitation, web/src/auth.js).
+Object.assign(I18N.ar, {
+  "Rejoindre l'équipe": "الانضمام إلى الفريق",
+  "Saisissez votre adresse email, le code reçu dans l'email d'invitation et le mot de passe de votre choix.": "أدخل بريدك الإلكتروني والرمز الوارد في رسالة الدعوة وكلمة المرور التي تختارها.",
+  "Code expiré ?": "انتهت صلاحية الرمز؟",
+  "Recevoir un nouveau code": "الحصول على رمز جديد",
+  "Bienvenue dans l'équipe": "مرحبًا بك في الفريق",
+});

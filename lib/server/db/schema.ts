@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import type { TeamArea } from "../team";
 
 const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -45,6 +46,11 @@ export const users = pgTable("users", {
    * connexion est impossible ; ses opérations, factures et reçus restent pour la comptabilité.
    */
   anonymizedAt: timestamp("anonymized_at", { withTimezone: true }),
+  /**
+   * Droits d'un compte de l'équipe (lib/server/team.ts) : null, accès complet (tous les comptes de l'équipe créés avant
+   * l'écran « Équipe ») ; sinon ses domaines de l'espace Admin. Sans effet pour un clipper ou une agence.
+   */
+  teamRights: text("team_rights").array().$type<TeamArea[]>(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email), uniqueIndex("users_referral_code_idx").on(t.referralCode), index("users_referred_by_idx").on(t.referredBy)]);
 
@@ -574,7 +580,8 @@ export const activity = pgTable("activity", {
 /**
  * Opération inscrite au journal d'audit (lib/server/audit.ts, AUDIT_GROUPS) : décisions de l'équipe sur les clips, les
  * recours, les campagnes, les retraits et les recharges, les comptes et les badges ; écritures au registre ; réglages ;
- * exports de données ; double authentification remise à zéro ; et changements du budget d'une campagne par son agence.
+ * exports de données ; double authentification remise à zéro ; membres de l'équipe (invitation, droits, suspension) ; et
+ * changements du budget d'une campagne par son agence.
  */
 export type AuditAction =
   | "clip.valide" | "clip.refuse" | "clip.vues" | "clip.propriete"
@@ -582,6 +589,7 @@ export type AuditAction =
   | "campagne.publiee" | "campagne.approuvee" | "campagne.refusee" | "campagne.pause" | "campagne.reprise" | "campagne.terminee" | "campagne.budget"
   | "retrait.verse" | "retrait.refuse" | "recharge.confirmee" | "recharge.refusee" | "registre.correction" | "registre.frais"
   | "compte.suspendu" | "compte.reactive" | "compte.anonymise" | "badge.accorde" | "badge.refuse" | "badge.retire" | "2fa.reinitialisee"
+  | "equipe.invitation" | "equipe.droits" | "equipe.suspendu" | "equipe.reactive"
   | "reglages.modifies" | "export.transactions" | "export.registre";
 /** Élément visé par une opération du journal d'audit : son type, et target_id son identifiant (ou le nom de l'export). */
 export type AuditTarget = "clip" | "recours" | "campagne" | "transaction" | "compte" | "reglages" | "registre" | "export";

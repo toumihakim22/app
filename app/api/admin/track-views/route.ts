@@ -1,6 +1,6 @@
 import { ApiError, route, json } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
-import { requireUser } from "@/lib/server/auth";
+import { requireTeam } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { logActivity } from "@/lib/server/events";
 import { runViewsJob, VIEWS_RUNNING } from "@/lib/server/services/tracking";
@@ -14,7 +14,7 @@ export const maxDuration = 300;
  * attendre les 6 heures), bilan renvoyé. Pendant un relevé en cours (tâche planifiée, autre membre de l'équipe) : 409.
  */
 export const POST = route(async () => {
-  const admin = await requireUser("admin");
+  const admin = await requireTeam("clips");
   // Chaque relevé interroge les API des plateformes pour tous les clips suivis (quotas) : 5 par quart d'heure.
   await rateLimit("trackViews", admin.id);
   const run = await runViewsJob("admin", { force: true });

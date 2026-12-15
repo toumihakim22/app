@@ -12,7 +12,7 @@ import {
   CHARGILY_CURRENCY, chargilyConfigured, chargilyLivemode, checkoutOutcome, createCheckout, getCheckout, parseEvent, verifySignature,
   type ChargilyEvent, type Checkout, type OnlineMethod,
 } from "../chargily";
-import { logActivity, notify, notifyRole } from "../events";
+import { logActivity, notify, notifyTeam } from "../events";
 import { ApiError, badRequest, forbidden, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
@@ -78,7 +78,7 @@ export async function settleOnlinePayment(txId: string, paid: boolean): Promise<
       await validateRecharge(tx, t, null);
       // Même phrase qu'une confirmation par l'équipe : l'agence voit sa recharge validée.
       await notify(tx, t.userId, "✅", `Votre recharge de ${amount} a été validée.`, link.userTx(t.type, t.id));
-      await notifyRole(tx, "admin", "💳", `${name} a payé en ligne une recharge de ${amount} par ${t.method} (réf. ${t.ref}).`, link.adminPayment(t.id));
+      await notifyTeam(tx, "argent", "💳", `${name} a payé en ligne une recharge de ${amount} par ${t.method} (réf. ${t.ref}).`, link.adminPayment(t.id));
       await logActivity(tx, "💳", `Recharge de ${amount} payée en ligne par ${name} (${t.method}, Chargily).`);
     } else {
       await tx.update(T).set({ status: "Refusé" }).where(eq(T.id, t.id));

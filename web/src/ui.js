@@ -76,7 +76,8 @@ async function handlePasswordSubmit(data) {
   }
 }
 
-const homeOf = (u) => ({ admin: "#/admin/apercu", agence: "#/agence/apercu", clipper: "#/clipper/accueil" }[u.role]);
+// Équipe : la vue d'ensemble, ou la première page des domaines d'un membre aux droits limités (admHome, web/src/admin).
+const homeOf = (u) => (u.role === "admin" ? admHome() : { agence: "#/agence/apercu", clipper: "#/clipper/accueil" }[u.role]);
 
 // ===================== web/src/ui.js : référence du design system =====================
 // Conserver tel quel (en tête de fichier) : esc, MONTHS, date, ago, initials, campaignById, userById, rawEarnings,
@@ -201,6 +202,8 @@ const icons = {
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
   xCircle: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
   academy: '<path d="M2 9.5L12 5l10 4.5-10 4.5z"/><path d="M6 11.3V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.7M22 9.5V15"/>',
+  // Équipe (espace Admin) : un membre et son écusson.
+  team: '<circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 10.5-6.1"/><path d="M18 13.5l3.5 1.4v2.6c0 2.1-1.5 3.3-3.5 3.9-2-.6-3.5-1.8-3.5-3.9v-2.6z"/>',
 };
 const icon = (name, cls = "size-5", fill = false) =>
   `<svg viewBox="0 0 24 24" class="${cls}" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true" focusable="false">${icons[name] || ""}</svg>`;

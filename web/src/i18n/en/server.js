@@ -595,3 +595,16 @@ I18N_RX.en.push(
   [/^Sous le retrait minimum, retirez tout votre solde disponible \(([\d\s]+ DA)\) avant la suppression de votre compte$/, "Below the minimum withdrawal, withdraw your whole available balance ($1) before your account is deleted"],
   [/^Prime de parrainage non versée : le premier retrait de (.+), filleul de (.+), est un retrait de clôture sous le minimum\.$/, "Referral bonus not paid: the first withdrawal of $1, referred by $2, is a closing withdrawal below the minimum."],
 );
+
+// Équipe aux droits limités (lib/server/team.ts, services/team.ts) : refus et validation.
+Object.assign(I18N.en, {
+  "Vos droits dans l'équipe ne permettent pas cette action": "Your team rights don't allow this action",
+  "Membre de l'équipe introuvable": "Team member not found",
+  "Vous ne pouvez pas modifier vos propres droits ni votre statut": "You can't change your own rights or status",
+  "Ce membre a déjà choisi son mot de passe : en cas d'oubli, il utilise « Mot de passe oublié ? »": "This member has already chosen their password: if they forget it, they use “Forgot password?”",
+  "Ce membre est suspendu : réactivez-le d'abord": "This member is suspended: reactivate them first",
+  "Domaine de l'équipe inconnu": "Unknown team area",
+  "Droits invalides": "Invalid rights",
+  "Choisissez au moins un domaine, ou l'accès complet": "Choose at least one area, or full access",
+  "Indiquez les droits ou le statut du membre": "Give the member's rights or status",
+});

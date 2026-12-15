@@ -78,14 +78,15 @@ const codesOnScreen = () => process.env.NODE_ENV !== "production" && !process.en
  * Inscription d'une adresse qui a déjà un compte (`taken`) : le code est enregistré comme pour une nouvelle adresse mais
  * jamais envoyé ; l'email dit à son titulaire qu'il a déjà un compte. Le même travail est fait dans les deux cas.
  */
-async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr", { discreet = false, taken = false } = {}) {
+async function issueCode(email: string, purpose: "signup" | "reset", payload: SignupPayload | null, locale: Locale = "fr",
+  { discreet = false, taken = false, minutes = CODE_MINUTES, mail }: { discreet?: boolean; taken?: boolean; minutes?: number; mail?: (code: string) => [string, string] } = {}) {
   const db = await getDb();
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const values = { email, purpose, codeHash: hashCode(email, purpose, code), payload, attempts: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
+  const values = { email, purpose, codeHash: hashCode(email, purpose, code), payload, attempts: 0, expiresAt: new Date(Date.now() + minutes * 60_000) };
   const where = and(eq(schema.emailCodes.email, email), eq(schema.emailCodes.purpose, purpose), eq(schema.emailCodes.codeHash, values.codeHash));
   await db.insert(schema.emailCodes).values(values).onConflictDoUpdate({ target: [schema.emailCodes.email, schema.emailCodes.purpose], set: values });
   const texts = CODE_EMAIL[locale] ?? CODE_EMAIL.fr;
-  const [subject, text] = taken ? [texts.exists, texts.existsText] : [texts[purpose], texts.text(code, CODE_MINUTES)];
+  const [subject, text] = mail ? mail(code) : taken ? [texts.exists, texts.existsText] : [texts[purpose], texts.text(code, minutes)];
   const send = async () => {
     try {
       await sendEmail(email, subject, text, { idempotencyKey: `code-${randomUUID()}` });
@@ -229,6 +230,18 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
   }
   await createSession(user.id);
   return user;
+}
+
+/**
+ * Invitation dans l'équipe (services/team.ts) : un code « mot de passe oublié » valable `minutes`, envoyé avec le texte
+ * de l'invitation (mail : objet et texte, le code en paramètre). Le membre choisit son mot de passe avec ce code (POST
+ * /api/auth/reset), comme après « Mot de passe oublié ? », qui lui en donne un nouveau si celui-ci a expiré. Mêmes
+ * limites par boîte mail que les autres codes. Email non parti : code effacé et erreur (EmailError). En développement
+ * sans service d'email, le code est renvoyé (comme pour l'inscription).
+ */
+export async function issueInvitation(email: string, locale: Locale, minutes: number, mail: (code: string) => [string, string]) {
+  await limitCodes(email);
+  return issueCode(email, "reset", null, locale, { minutes, mail });
 }
 
 /** locale : langue de l'interface (email du code) ; à défaut, la langue mémorisée sur le compte. */

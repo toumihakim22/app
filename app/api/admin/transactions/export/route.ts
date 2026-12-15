@@ -1,5 +1,5 @@
 import { route } from "@/lib/server/http";
-import { requireUser } from "@/lib/server/auth";
+import { requireTeam } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { audit } from "@/lib/server/events";
 import { csvFilename } from "@/lib/server/documents";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * nomme les clippers et les agences (nom, email) : chaque export est inscrit au journal d'audit avec son auteur et ses filtres.
  */
 export const GET = route(async (req) => {
-  const admin = await requireUser("admin");
+  const admin = await requireTeam("argent");
   const q = req.nextUrl.searchParams;
   const filters = exportSchema.parse({ type: q.get("type"), status: q.get("status"), from: q.get("from"), to: q.get("to") });
   const csv = await exportTransactions(filters);

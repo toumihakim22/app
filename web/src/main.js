@@ -1,5 +1,6 @@
 // Routeur, coquilles (navigation) et gestion des événements de l'application (/espace).
-// Routes : #/connexion, #/inscription, #/inscription-agence, #/mot-de-passe, #/clipper/<page>, #/agence/<page>, #/admin/<page>.
+// Routes : #/connexion, #/inscription, #/inscription-agence, #/mot-de-passe, #/invitation (rejoindre l'équipe, lien de
+// l'email d'invitation), #/clipper/<page>, #/agence/<page>, #/admin/<page>.
 // Un 3e segment désigne un élément de la page (lien d'une notification) : #/clipper/publications/<id>, voir applyRouteItem().
 // Exception : les pages de ITEM_PAGES, dont le 3e segment fait partie de l'adresse (#/clipper/agence/<clé>, la conversation
 // ouverte de Messages #/clipper/messages/<campagne>, #/agence/messages/<campagne>~<clipper>, voir onRoute()).
@@ -49,7 +50,7 @@ function parseRoute() {
   const h = location.hash;
   if (!h.startsWith("#/") || h === "#/") return { area: "home", view: "" };
   const [area, rawView, raw] = h.slice(2).split("/");
-  if (area === "connexion" || area === "inscription" || area === "mot-de-passe") return { area: "auth", view: area };
+  if (area === "connexion" || area === "inscription" || area === "mot-de-passe" || area === "invitation") return { area: "auth", view: area };
   if (area === "inscription-agence") return { area: "auth", view: "inscription", role: "agence" };
   const views = { agence: [AGENCY_VIEWS, "apercu"], clipper: [CLIPPER_VIEWS, "accueil"], admin: [ADMIN_VIEWS, "apercu"] }[area];
   if (!views) return { area: "home", view: "" };
@@ -86,6 +87,9 @@ function onRoute() {
   if (r.area === "home") return navigate(u ? homeOf(u) : "#/connexion");
   // Protection des espaces : il faut être connecté avec le bon rôle.
   if (["clipper", "agence", "admin"].includes(r.area) && (!u || u.role !== r.area)) return navigate(u ? homeOf(u) : "#/connexion");
+  // Équipe aux droits limités : une page hors de ses domaines (lien d'une notification, adresse tapée) mène à son accueil.
+  if (r.area === "admin" && !admViewAllowed(r.view)) return navigate(homeOf(u));
+  if (r.area === "admin" && r.view === "equipe") admTeamRefresh();
   if (r.area === "auth" && u) return navigate(homeOf(u));
   if (r.area === "auth" && (prev.view !== r.view || r.role)) { const keepEmail = state.auth.email; resetAuth(); state.auth.email = keepEmail; }
   if (r.role) { state.auth.form.role = r.role; r.role = undefined; }
@@ -162,7 +166,8 @@ function flashRow(id) {
 const AREAS = {
   clipper: { nav: () => CLIPPER_NAV, views: () => CLIPPER_VIEWS, title: "Espace Clipper", mobile: ["accueil", "decouvrir", "publications", "messages"], profile: "profil", modal: () => clipperModal() },
   agence: { nav: () => AGENCY_NAV, views: () => AGENCY_VIEWS, title: "Espace Agence", mobile: ["apercu", "campagnes", "clips", "budget"], profile: "profil", modal: () => agencyModal() },
-  admin: { nav: () => ADMIN_NAV, views: () => ADMIN_VIEWS, title: "Administration", mobile: ["apercu", "utilisateurs", "campagnes", "moderation"], profile: "compte", modal: () => adminModal() },
+  // Équipe aux droits limités : seulement les pages de ses domaines (admNav, web/src/admin/01-commun.js).
+  admin: { nav: () => admNav(), views: () => ADMIN_VIEWS, title: "Administration", mobile: ["apercu", "utilisateurs", "campagnes", "moderation"], profile: "compte", modal: () => adminModal() },
 };
 
 const NAV_ITEM = `group flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm font-medium text-fg-muted transition-colors duration-150 hover:bg-muted hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:text-fg aria-[current=page]:shadow-control aria-[current=page]:ring-1 aria-[current=page]:ring-line ${FOCUS}`;
@@ -243,7 +248,7 @@ function accountMenu(area, u) {
   const here = navView(area, state.route.view), views = AREAS[area].views();
   // Seules les pages qui existent dans l'espace (un lien vers une page absente ramènerait à l'accueil de l'espace).
   const links = [[AREAS[area].profile, "user", area === "admin" ? t("Mon compte") : t("Mon profil")], ["parametres", "gear", area === "admin" ? t("Réglages du site") : t("Paramètres")]]
-    .filter(([view]) => Object.prototype.hasOwnProperty.call(views, view))
+    .filter(([view]) => Object.prototype.hasOwnProperty.call(views, view) && (area !== "admin" || admViewAllowed(view)))
     .map(([view, ic, label]) => `<a href="#/${area}/${view}" ${here === view ? 'aria-current="page"' : ""} class="${MENU_ITEM}">${icon(ic, MENU_ICON)}${label}</a>`).join("");
   return `<div id="account-menu" tabindex="-1" role="dialog" aria-label="${esc(t("Mon compte"))}" class="absolute end-0 top-12 z-40 flex max-h-[calc(100dvh-8.5rem)] w-[min(20rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-card border border-line bg-surface-raised shadow-popover animate-pop-in focus:outline-none lg:max-h-[calc(100dvh-4.5rem)]">
     <div class="min-h-0 flex-1 overflow-y-auto">
@@ -308,15 +313,21 @@ function notifPanel(list) {
   </div>`;
 }
 
+// Grille de la barre : les onglets et « Plus » (classes écrites en entier pour Tailwind).
+const MOBILE_COLS = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
 function shellMobileNav(area) {
-  // « Plus » est l'onglet courant pour une page du tiroir ; aucun onglet pour une page du menu du compte (Profil…).
-  const ids = AREAS[area].mobile, nav = AREAS[area].nav(), view = navView(area, state.route.view), inMore = !ids.includes(view) && nav.some((n) => n.id === view);
+  // Onglets : ceux de l'espace présents dans sa navigation, complétés par les entrées suivantes, 4 au plus (équipe aux
+  // droits limités : les pages de ses domaines). « Plus » est l'onglet courant pour une page du tiroir ; aucun onglet pour
+  // une page du menu du compte (Profil…).
+  const nav = AREAS[area].nav(), view = navView(area, state.route.view);
+  const tabs = AREAS[area].mobile.map((id) => nav.find((x) => x.id === id)).filter(Boolean);
+  for (const n of nav) if (tabs.length < 4 && !tabs.includes(n)) tabs.push(n);
+  const ids = tabs.map((n) => n.id), inMore = !ids.includes(view) && nav.some((n) => n.id === view);
   const TABI = "relative flex flex-col items-center justify-center gap-1 text-micro font-medium text-fg-subtle transition-colors [&_svg]:size-5 before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full aria-[current=page]:text-brand-fg aria-[current=page]:before:bg-brand-solid";
-  const tabs = ids.map((id) => nav.find((x) => x.id === id)).filter(Boolean);
   // Messages non lus dans une page du tiroir (« Plus ») : point sur l'onglet.
   const moreUnread = !ids.includes("messages") && nav.some((n) => n.id === "messages") && msgUnread() > 0;
   return `<nav class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden" aria-label="${esc(t("Navigation mobile"))}">
-    <div class="grid h-16 grid-cols-5">
+    <div class="grid h-16 ${MOBILE_COLS[tabs.length + 1]}">
       ${tabs.map((n) => {
         // Messages dans la barre (clipper) : point sur l'onglet tant qu'un message n'est pas lu.
         const unread = n.id === "messages" && msgUnread() > 0;
@@ -329,7 +340,8 @@ function shellMobileNav(area) {
 // Les bandeaux du site (maintenance, annonce) sont dans la colonne du contenu : la barre latérale garde toute la
 // hauteur de l'écran (son bloc du bas reste visible) et la barre du haut se colle en haut une fois le bandeau passé.
 function shell(area) {
-  const view = AREAS[area].views()[state.route.view]();
+  // Page hors des droits du membre de l'équipe (droits changés pendant qu'elle était affichée) : explication à sa place.
+  const view = area === "admin" && !admViewAllowed(state.route.view) ? admNoAccess() : AREAS[area].views()[state.route.view]();
   return `<button type="button" data-action="skip" class="fixed start-4 top-3 z-[70] -translate-y-24 rounded-control bg-surface-raised px-4 py-2 text-sm font-medium text-fg shadow-popover transition-transform duration-150 focus:translate-y-0">${t("Aller au contenu")}</button>
     <div class="flex min-h-dvh bg-canvas">
       <aside class="sticky top-0 hidden h-dvh w-[17rem] shrink-0 flex-col overflow-y-auto border-e border-line bg-canvas px-3 py-4 lg:flex">${shellSidebar(area)}</aside>
@@ -618,14 +630,14 @@ function render() {
   if (fKey) try { sel = active.selectionStart === null ? null : [active.selectionStart, active.selectionEnd]; } catch (e) {}
 
   let html;
-  if (area === "auth") html = { connexion: viewConnexion, inscription: viewInscription, "mot-de-passe": viewMotDePasse }[state.route.view]();
+  if (area === "auth") html = { connexion: viewConnexion, inscription: viewInscription, "mot-de-passe": viewMotDePasse, invitation: viewInvitation }[state.route.view]();
   else if (consent) html = viewConsent();
   else html = shell(area);
   // Les messages affichés juste avant un changement de page (connexion, clip envoyé…) restent visibles.
   const toasts = document.getElementById("toasts");
   root.innerHTML = `${html}<div id="toasts" aria-live="polite" class="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6"></div>`;
   if (toasts) root.querySelector("#toasts").replaceWith(toasts);
-  document.title = area === "auth" ? `${{ connexion: t("Connexion"), inscription: t("Inscription"), "mot-de-passe": t("Mot de passe oublié") }[state.route.view]} — ${BRAND}`
+  document.title = area === "auth" ? `${{ connexion: t("Connexion"), inscription: t("Inscription"), "mot-de-passe": t("Mot de passe oublié"), invitation: t("Rejoindre l'équipe") }[state.route.view]} — ${BRAND}`
     : consent ? `${t("Conditions d'utilisation")} — ${BRAND}` : pageTitle(area);
   // Saisie en cours (modale, formulaires de la page) remise en place avant tout placement du focus (le bouton qui avait
   // ouvert une modale empilée peut vivre dans un récapitulatif en direct).
@@ -903,7 +915,7 @@ root.addEventListener("submit", (e) => {
   const form = e.target.dataset.form || "", data = Object.fromEntries(new FormData(e.target));
   // Formulaire de page envoyé : son brouillon tombe au prochain rechargement des données (enregistrement réussi).
   if (pageDrafts[form] && pageFormOf(e.target)) pageDrafts[form].sentWith = db;
-  if (state.route.area === "auth" || ["login", "signup", "verify", "forgot", "reset", "consent"].includes(form)) return handleAuthSubmit(form, data);
+  if (state.route.area === "auth" || ["login", "signup", "verify", "forgot", "reset", "join", "consent"].includes(form)) return handleAuthSubmit(form, data);
   if (form === "password") return handlePasswordSubmit(data);
   if (form === "deletion") return handleDeletionSubmit(data);
   if (form.startsWith("adm-")) return handleAdminSubmit(form, data);
