@@ -1,7 +1,8 @@
 // Commandes du workflow .github/workflows/staging.yml (logique dans scripts/staging.ts) :
 //   lire-env <deployer|verifier|tester>
-//                                 lit le secret STAGING_ENV, masque chaque valeur dans les journaux, refuse ce qui manque
-//                                 ou serait dangereux (clé Chargily réelle…), choisit l'adresse du staging (STAGING_DOMAIN,
+//                                 lit le secret STAGING_ENV et les secrets à part (STAGING_YOUTUBE_API_KEY…,
+//                                 withSeparateSecrets), masque chaque valeur dans les journaux, refuse ce qui manque ou
+//                                 serait dangereux (clé Chargily réelle…), choisit l'adresse du staging (STAGING_DOMAIN,
 //                                 sinon celle du compte Vercel), puis passe les clés aux étapes suivantes
 //   projet-vercel                 crée ou met à jour le projet Vercel du staging et les variables du site
 //   config-vercel [fichier]       retire la tâche planifiée du vercel.json construit pour le staging (offre gratuite)
@@ -21,8 +22,8 @@ import { join } from "node:path";
 import {
   KNOWN_KEYS, STAGING_REGION, VercelApiError, deploymentUrlFrom, githubEnvLines, maskCommands, parseStagingEnv,
   placeholderHtml, prepareVercelProject, resolveStagingDomain, runStagingViews, secretNeedles, secretsInDirectory,
-  stagingAddressOwned, stagingCronSecret, stagingDomain, stagingProblems, stagingSummary, stagingVercelConfig,
-  verifyStaging, type StagingEnv,
+  separateSecretName, stagingAddressOwned, stagingCronSecret, stagingDomain, stagingProblems, stagingSummary,
+  stagingVercelConfig, verifyStaging, withSeparateSecrets, type StagingEnv,
 } from "./staging";
 
 const fail = (message: string): never => {
@@ -56,12 +57,18 @@ if (command === "lire-env") {
   if (!text.trim()) {
     fail("Le secret STAGING_ENV est absent ou vide. Dans GitHub : Settings, Secrets and variables, Actions, New repository secret, nom STAGING_ENV, une ligne CLÉ=valeur par clé (liste dans le README, section Staging).");
   }
-  const { env, problems, unknown } = parseStagingEnv(text);
+  const parsed = parseStagingEnv(text);
+  // Clés ajoutées plus tard, chacune dans son propre secret : elles remplacent la ligne de STAGING_ENV.
+  const separate = withSeparateSecrets(parsed.env, process.env);
+  const env = separate.env;
   // Masquage avant tout autre affichage, valeurs dérivées comprises (secret de la tâche planifiée, mot de passe de la base).
   process.stdout.write(maskCommands([...Object.values(env), stagingCronSecret(env), ...secretNeedles(env).map((n) => n.text)]));
-  for (const key of unknown) console.log(`::warning::${key} n'est pas une clé connue du staging : ignorée.`);
-  const all = [...problems, ...stagingProblems(env, mode)];
+  for (const key of parsed.unknown) console.log(`::warning::${key} n'est pas une clé connue du staging : ignorée.`);
+  const all = [...parsed.problems, ...separate.problems, ...stagingProblems(env, mode)];
   console.log(`Clés lues : ${Object.keys(env).sort().join(", ") || "aucune"}`);
+  for (const key of separate.used) {
+    console.log(`${key} : lue dans le secret ${separateSecretName(key)}${parsed.env[key] ? ", à la place de la ligne de STAGING_ENV" : ""}.`);
+  }
   // Adresse du staging : STAGING_DOMAIN, sinon celle du compte Vercel du jeton (jamais une adresse supposée).
   if (!all.length) {
     try {
@@ -73,7 +80,7 @@ if (command === "lire-env") {
   for (const line of stagingSummary(env)) console.log(line);
   if (all.length) {
     for (const problem of all) console.log(`::error::${problem}`);
-    fail("STAGING_ENV incomplet ou invalide : rien n'a été modifié.");
+    fail("Clés du staging incomplètes ou invalides (STAGING_ENV ou un secret à part) : rien n'a été modifié.");
   }
   const known = Object.fromEntries(Object.entries(env).filter(([key]) => KNOWN_KEYS.includes(key)));
   exportToSteps({ ...known, STAGING_DOMAIN: stagingDomain(env), CRON_SECRET: stagingCronSecret(env) });

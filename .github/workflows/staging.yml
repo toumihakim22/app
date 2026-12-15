@@ -47,9 +47,17 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # Les clés ajoutées plus tard peuvent arriver chacune dans son propre secret, sans retaper STAGING_ENV (un secret
+      # GitHub ne se relit pas) : même liste que SEPARATE_KEYS de scripts/staging.ts. Secret absent : valeur vide, ignorée.
       - name: Clés du secret STAGING_ENV
         env:
           STAGING_ENV: ${{ secrets.STAGING_ENV }}
+          STAGING_YOUTUBE_API_KEY: ${{ secrets.STAGING_YOUTUBE_API_KEY }}
+          STAGING_CHARGILY_SECRET_KEY: ${{ secrets.STAGING_CHARGILY_SECRET_KEY }}
+          STAGING_GOOGLE_CLIENT_ID: ${{ secrets.STAGING_GOOGLE_CLIENT_ID }}
+          STAGING_GOOGLE_CLIENT_SECRET: ${{ secrets.STAGING_GOOGLE_CLIENT_SECRET }}
+          STAGING_DISCORD_CLIENT_ID: ${{ secrets.STAGING_DISCORD_CLIENT_ID }}
+          STAGING_DISCORD_CLIENT_SECRET: ${{ secrets.STAGING_DISCORD_CLIENT_SECRET }}
         run: npx tsx scripts/staging.mts lire-env "$ACTION"
 
       - name: Base du staging (migrations, compte de l'équipe)
