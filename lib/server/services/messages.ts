@@ -1,7 +1,7 @@
 import { and, count, desc, eq, gte, isNull, ne } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
-import { notify, notifyRole, type Tx } from "../events";
+import { notify, notifyTeam, type Tx } from "../events";
 import { ApiError, badRequest, forbidden, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
@@ -67,7 +67,7 @@ export async function sendMessage(user: User, campaignId: string, input: { body:
     await tx.insert(M).values({ id, campaignId: c.id, clipperId: t.clipperId, senderId: user.id, body });
     if (fromClipper) {
       const text = clipperMessageText(user.name, c.title, body, !last || last.senderId !== t.clipperId);
-      if (t.team) await notifyRole(tx, "admin", "💬", text, link.adminThread(c.id, t.clipperId));
+      if (t.team) await notifyTeam(tx, "messages", "💬", text, link.adminThread(c.id, t.clipperId));
       else await notify(tx, c.ownerId, "💬", text, link.agencyThread(c.id, t.clipperId));
     } else {
       await notify(tx, t.clipperId, "💬", replyText(t.team ? null : user.name, c.title, body), link.clipperThread(c.id));

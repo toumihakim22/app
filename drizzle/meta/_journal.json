@@ -204,6 +204,13 @@
       "when": 1797267049838,
       "tag": "0028_loop_academie",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797351880072,
+      "tag": "0029_equipe_droits",
+      "breakpoints": true
     }
   ]
 }

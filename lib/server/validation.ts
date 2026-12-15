@@ -8,6 +8,7 @@ import { LEDGER_GROUP_NAMES, MANUAL_NOTE_MIN } from "./ledger";
 import { AUDIT_GROUP_NAMES, AUDIT_REASON_MAX, AUDIT_REASON_MIN } from "./audit";
 import { MIN_AGE_MAX, MIN_AGE_MIN } from "./legal";
 import { DELETION_CONFIRM_REQUIRED } from "./deletion";
+import { TEAM_AREAS } from "./team";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -335,6 +336,28 @@ export const userStatusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("Suspendu"), reason: auditReason("Indiquez le motif de la suspension") }),
   z.object({ status: z.literal("Actif"), reason: z.string().trim().max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`).optional() }),
 ], { error: "Statut invalide" });
+/**
+ * Droits d'un membre de l'équipe (lib/server/team.ts) : null, accès complet ; sinon au moins un domaine, rangés dans
+ * l'ordre de TEAM_AREAS, sans doublon.
+ */
+const teamRights = z.array(z.enum(TEAM_AREAS, { error: "Domaine de l'équipe inconnu" }), { error: "Droits invalides" })
+  .min(1, "Choisissez au moins un domaine, ou l'accès complet").max(TEAM_AREAS.length, "Droits invalides")
+  .transform((list) => TEAM_AREAS.filter((a) => list.includes(a)))
+  .nullable();
+/** Invitation dans l'équipe (POST /api/admin/team) ; locale : langue de l'interface, celle de l'email d'invitation. */
+export const teamInviteSchema = z.object({ name: text("Nom", 80), email, rights: teamRights, locale: emailLocale });
+/** Invitation envoyée de nouveau à un membre qui n'a pas encore choisi son mot de passe (POST /api/admin/team/[id]/invitation). */
+export const teamResendSchema = z.object({ locale: emailLocale });
+/**
+ * Membre de l'équipe modifié (PATCH /api/admin/team/[id]) : ses droits, ou son statut (suspension avec un motif
+ * obligatoire, réactivation avec un motif facultatif), l'un ou l'autre ; inscrits au journal d'audit.
+ */
+export const teamMemberSchema = z.object({
+  rights: teamRights.optional(),
+  status: z.enum(["Actif", "Suspendu"], { error: "Statut invalide" }).optional(),
+  reason: z.string().trim().max(AUDIT_REASON_MAX, `Motif trop long (${AUDIT_REASON_MAX} caractères maximum)`).optional(),
+}).refine((v) => (v.rights === undefined) !== (v.status === undefined), { error: "Indiquez les droits ou le statut du membre" })
+  .refine((v) => v.status !== "Suspendu" || (v.reason ?? "").length >= AUDIT_REASON_MIN, { error: `Indiquez le motif de la suspension (${AUDIT_REASON_MIN} caractères minimum)` });
 /**
  * Journal d'audit page par page (paramètres de GET /api/admin/audit) : famille d'opérations (AUDIT_GROUPS), auteur (actor),
  * élément visé (target : son identifiant), page. Un paramètre vide compte comme absent.

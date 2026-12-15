@@ -609,3 +609,16 @@ I18N_RX.ar.push(
   [/^Sous le retrait minimum, retirez tout votre solde disponible \(([\d\s]+ DA)\) avant la suppression de votre compte$/, "دون الحد الأدنى للسحب، اسحب رصيدك المتاح كاملًا ($1) قبل حذف حسابك"],
   [/^Prime de parrainage non versée : le premier retrait de (.+), filleul de (.+), est un retrait de clôture sous le minimum\.$/, "لم تُصرف مكافأة الإحالة: أول سحب لـ $1، المدعوّ من طرف $2، سحب ختامي دون الحد الأدنى."],
 );
+
+// Équipe aux droits limités (lib/server/team.ts, services/team.ts) : refus et validation.
+Object.assign(I18N.ar, {
+  "Vos droits dans l'équipe ne permettent pas cette action": "صلاحياتك في الفريق لا تسمح بهذا الإجراء",
+  "Membre de l'équipe introuvable": "عضو الفريق غير موجود",
+  "Vous ne pouvez pas modifier vos propres droits ni votre statut": "لا يمكنك تعديل صلاحياتك ولا حالتك",
+  "Ce membre a déjà choisi son mot de passe : en cas d'oubli, il utilise « Mot de passe oublié ? »": "اختار هذا العضو كلمة مروره بالفعل: إن نسيها، يستخدم «نسيت كلمة المرور؟»",
+  "Ce membre est suspendu : réactivez-le d'abord": "هذا العضو موقوف: أعد تفعيله أولًا",
+  "Domaine de l'équipe inconnu": "مجال غير معروف في الفريق",
+  "Droits invalides": "صلاحيات غير صالحة",
+  "Choisissez au moins un domaine, ou l'accès complet": "اختر مجالًا واحدًا على الأقل، أو الوصول الكامل",
+  "Indiquez les droits ou le statut du membre": "حدّد صلاحيات العضو أو حالته",
+});

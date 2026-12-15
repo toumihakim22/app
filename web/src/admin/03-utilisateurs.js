@@ -1,4 +1,4 @@
-// Espace Admin (3/15) : liste des utilisateurs et fiche d'un utilisateur.
+// Espace Admin (3/16) : liste des utilisateurs et fiche d'un utilisateur.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Utilisateurs ----------
@@ -201,8 +201,8 @@ function admDeletionCard(u) {
 }
 
 // Mouvements d'argent d'un compte (retraits d'un clipper, recharges d'une agence), une page reçue du serveur
-// (admTxList) : une demande en cours mène à Paiements, sur sa ligne (#/admin/retraits/<id>). Libellé de l'opération
-// (texte du serveur) traduit par tServer.
+// (admTxList) : une demande en cours mène à Paiements, sur sa ligne (#/admin/retraits/<id>), pour qui a ce domaine.
+// Libellé de l'opération (texte du serveur) traduit par tServer.
 function admTxRows(list) {
   return `<ul class="divide-y divide-line overflow-hidden ${CARD}">${list.map((tx) => {
     const card_ = tx.type === "recharge" ? admCardOf(tx) : null, out = tx.type === "retrait";
@@ -213,7 +213,7 @@ function admTxRows(list) {
       <div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-fg">${esc(tServer(tx.label))}</p>
         <p class="truncate text-xs tabular-nums text-fg-subtle">${admWhen(tx)}${how ? ` · ${how}` : ""}${admOnlinePay(tx) ? " · Chargily" : ""} · ${code(tx.ref)}${tx.fee ? ` · ${t("frais {amount}", { amount: da(tx.fee) })}` : ""}</p></div>
       <div class="flex shrink-0 flex-col items-end gap-1"><span class="text-sm font-medium">${money(Math.abs(tx.amount))}</span>
-        ${tx.status === "En cours" ? (admOnlinePay(tx) ? admOnlineWaiting() : `<a href="#/admin/retraits/${encodeURIComponent(tx.id)}" class="${btn("link", "", "text-xs")}">${t("À traiter")}</a>`) : statusBadge(tx.status)}</div>
+        ${tx.status === "En cours" ? (admOnlinePay(tx) ? admOnlineWaiting() : admCan("argent") ? `<a href="#/admin/retraits/${encodeURIComponent(tx.id)}" class="${btn("link", "", "text-xs")}">${t("À traiter")}</a>` : statusBadge(tx.status)) : statusBadge(tx.status)}</div>
       ${txDocBtn(tx, { compact: true })}
     </li>`;
   }).join("")}</ul>`;
@@ -255,8 +255,9 @@ function aUtilisateur() {
     : u.status === "Actif"
       ? `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("dangerSoft")}">${icon("ban")}${t("Suspendre le compte")}</button>`
       : `<button type="button" data-action="adm-user-toggle" data-id="${u.id}" class="${btn("secondary")}">${icon("play")}${t("Réactiver le compte")}</button>`;
-  // Journal d'audit de ce compte : ses opérations (membre de l'équipe), ou les décisions prises sur lui (clipper, agence).
-  const journal = `<a href="#/admin/journal" data-action="adm-aud-user" data-id="${esc(u.id)}" data-value="${admin ? "actor" : "target"}" data-name="${esc(u.name)}" class="${btn("secondary")}">${icon("fileText")}${admin ? t("Ses opérations") : t("Journal d'audit")}</a>`;
+  // Journal d'audit de ce compte : ses opérations (membre de l'équipe), ou les décisions prises sur lui (clipper, agence) ;
+  // réservé à l'accès complet, comme le journal.
+  const journal = !admCan("complet") ? "" : `<a href="#/admin/journal" data-action="adm-aud-user" data-id="${esc(u.id)}" data-value="${admin ? "actor" : "target"}" data-name="${esc(u.name)}" class="${btn("secondary")}">${icon("fileText")}${admin ? t("Ses opérations") : t("Journal d'audit")}</a>`;
   const fact = (label, value) => `<div class="min-w-0"><dt class="text-xs text-fg-subtle">${label}</dt><dd class="mt-0.5 flex min-w-0 items-center gap-1 text-sm text-fg">${value}</dd></div>`;
   const country = u.country || "Algérie";
   // Contact libre (nom, téléphone…) : dir="auto", un numéro reste lisible de gauche à droite en arabe.
@@ -294,7 +295,9 @@ function aUtilisateur() {
 
   if (admin) {
     return `${crumb(u.name)}${header}
-      <div class="mt-4 lg:mt-5">${alertBox("info", t("Compte administrateur : accès complet à l'espace d'administration. Il ne peut pas être suspendu depuis l'administration."))}</div>`;
+      <div class="mt-4 lg:mt-5">${alertBox("info", admCan("complet")
+        ? `${t("Compte de l'équipe : ses droits et sa suspension se gèrent dans Équipe.")} <a href="#/admin/equipe" class="${btn("link")}">${t("Ouvrir Équipe")}</a>`
+        : t("Compte de l'équipe : ses droits et sa suspension se gèrent dans Équipe, réservée à l'accès complet."))}</div>`;
   }
 
   if (agency) {
@@ -355,7 +358,7 @@ function aUtilisateur() {
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
-    ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: true, amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
+    ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: admCan("clips"), amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}
     ${sectionHeader(t("Retraits"))}
     ${admTxList(txKey, txParams, admTxRows, emptyState("wallet", t("Aucun retrait"), t("Les demandes de retrait de ce clipper apparaîtront ici.")))}
     ${delBlock(false)}`;

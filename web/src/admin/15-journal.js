@@ -1,4 +1,4 @@
-// Espace Admin (15/15) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
+// Espace Admin (15/16) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Données : GET /api/admin/audit (lib/server/services/audit-pages.ts), 50 opérations par page de la plus récente à la plus
 // ancienne, chargées à l'affichage de la page et gardées 15 s pour les mêmes filtres ; elles ne font pas partie de
@@ -25,6 +25,8 @@ const ADM_AUD_ACTIONS = {
   "compte.suspendu": "Compte suspendu", "compte.reactive": "Compte réactivé", "compte.anonymise": "Compte supprimé (données personnelles effacées)",
   "badge.accorde": "Badge de vérification accordé", "badge.refuse": "Demande de badge refusée", "badge.retire": "Badge de vérification retiré",
   "2fa.reinitialisee": "Double authentification remise à zéro",
+  "equipe.invitation": "Membre de l'équipe invité", "equipe.droits": "Droits d'un membre de l'équipe modifiés",
+  "equipe.suspendu": "Membre de l'équipe suspendu", "equipe.reactive": "Membre de l'équipe réactivé",
   "reglages.modifies": "Réglages du site modifiés", "export.transactions": "Export CSV des transactions", "export.registre": "Export CSV du registre",
 };
 // Type de l'élément visé (une opération d'argent : retrait ou recharge, d'après l'opération du journal).
@@ -117,6 +119,9 @@ function admAudSummary(x) {
       break;
     case "export.transactions": case "export.registre": parts.push(admAudFilters(d.filters || {})); break;
     case "2fa.reinitialisee": parts.push(esc(t("Par une personne qui a accès au serveur (script)"))); break;
+    // Droits notés au journal : les domaines, ou « complet » (accès complet) ; libellés de l'écran Équipe (16-equipe.js).
+    case "equipe.invitation": parts.push(t("Droits : {rights}", { rights: esc(admTeamRightsText(d.rights)) })); break;
+    case "equipe.droits": parts.push(t("Droits : {before} → {after}", { before: esc(admTeamRightsText(d.before)), after: esc(admTeamRightsText(d.after)) })); break;
     case "compte.anonymise":
       parts.push(esc(t(d.role === "agence" ? "Agence" : "Clipper")));
       parts.push(d.requestedAt ? t("demandée par le titulaire le {date}", { date: date(d.requestedAt) }) : esc(t("sans demande dans l'application")));

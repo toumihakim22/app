@@ -13,19 +13,43 @@
 // Découpé en un fichier par partie dans web/src/admin/ (ordre des numéros) ; ce fichier-ci : fichier d'entrée de l'espace, liste de navigation, helpers locaux et liens vers les fiches.
 
 // Libellés en français : main.js les traduit à l'affichage (t(n.label), t(n.short)).
+// area : domaine de l'équipe qui ouvre la page (lib/server/team.ts) ; « complet » : accès complet seulement ; sans area
+// (Classement) : toute l'équipe.
 const ADMIN_NAV = [
-  { id: "apercu", label: "Vue d'ensemble", short: "Aperçu", icon: "home" },
-  { id: "utilisateurs", label: "Utilisateurs", icon: "users" },
-  { id: "campagnes", label: "Campagnes", icon: "target" },
-  { id: "moderation", label: "Modération des clips", short: "Clips", icon: "shield" },
-  { id: "retraits", label: "Paiements", icon: "wallet" },
-  { id: "finances", label: "Finances", icon: "chart" },
-  { id: "journal", label: "Journal d'audit", short: "Journal", icon: "fileText" },
+  { id: "apercu", label: "Vue d'ensemble", short: "Aperçu", icon: "home", area: "complet" },
+  { id: "utilisateurs", label: "Utilisateurs", icon: "users", area: "comptes" },
+  { id: "campagnes", label: "Campagnes", icon: "target", area: "campagnes" },
+  { id: "moderation", label: "Modération des clips", short: "Clips", icon: "shield", area: "clips" },
+  { id: "retraits", label: "Paiements", icon: "wallet", area: "argent" },
+  { id: "finances", label: "Finances", icon: "chart", area: "argent" },
+  { id: "journal", label: "Journal d'audit", short: "Journal", icon: "fileText", area: "complet" },
   { id: "classement", label: "Classement", icon: "trophy" },
-  { id: "messages", label: "Messages", icon: "message" },
-  { id: "academie", label: "Académie", icon: "academy" },
-  { id: "parametres", label: "Réglages du site", short: "Réglages", icon: "gear" },
+  { id: "messages", label: "Messages", icon: "message", area: "messages" },
+  { id: "academie", label: "Académie", icon: "academy", area: "academie" },
+  { id: "equipe", label: "Équipe", icon: "team", area: "complet" },
+  { id: "parametres", label: "Réglages du site", short: "Réglages", icon: "gear", area: "complet" },
 ];
+
+// ---------- Droits dans l'équipe (lib/server/team.ts) ----------
+// me.teamRights : null, accès complet (tous les comptes de l'équipe créés avant l'écran Équipe) ; sinon les domaines du
+// membre. Le serveur contrôle chaque page et chaque action (403 sinon, message traduit) et n'envoie que les données des
+// domaines du membre : l'interface cache seulement ce qui ne lui servirait à rien (pages, boutons, liens vers les fiches).
+// Les droits sont relus à chaque rechargement de l'état : un changement fait par l'accès complet s'applique aussitôt.
+const admRights = () => (db.me && db.me.role === "admin" && Array.isArray(db.me.teamRights) ? db.me.teamRights : null);
+// Au moins un de ces domaines (« complet » : l'accès complet seulement).
+const admCan = (...areas) => { const r = admRights(); return !r || areas.some((a) => a !== "complet" && r.includes(a)); };
+const admNav = () => ADMIN_NAV.filter((n) => !n.area || admCan(n.area));
+// Domaine de chaque page, pages hors navigation comprises : la fiche d'un compte relève des comptes ; Mon compte et le
+// Classement sont ouverts à toute l'équipe.
+const ADM_VIEW_AREA = { ...Object.fromEntries(ADMIN_NAV.filter((n) => n.area).map((n) => [n.id, n.area])), utilisateur: "comptes" };
+const admViewAllowed = (view) => !ADM_VIEW_AREA[view] || admCan(ADM_VIEW_AREA[view]);
+// Accueil de l'espace (homeOf, ui.js) : la vue d'ensemble, sinon la première page des domaines du membre.
+const admHome = () => `#/admin/${(ADMIN_NAV.find((n) => n.area && admCan(n.area)) || { id: "classement" }).id}`;
+// Page hors des droits du membre (droits changés pendant qu'elle était affichée) : explication et retour à son accueil.
+const admNoAccess = () => emptyState("lock", t("Page réservée"), t("Vos droits dans l'équipe ne donnent pas accès à cette page. La personne qui a l'accès complet peut les changer dans Équipe."),
+  `<a href="${admHome()}" class="${btn("secondary")}">${t("Retour à mon espace")}</a>`);
+// Domaines qui lisent les clips page par page (GET /api/admin/clips) : sans eux, une fiche de campagne montre ses compteurs seuls.
+const admCanListClips = () => admCan("clips", "campagnes", "comptes", "argent");
 
 // Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées, envoyés avec l'état (l'équipe ne reçoit
 // plus tous les comptes, voir « Pages de l'équipe » plus bas).
@@ -124,7 +148,8 @@ const admDecode = (s) => { try { return decodeURIComponent(s); } catch (e) { ret
 // Longue liste de l'administration, par pages (paged, web/src/ui.js) : draw(éléments de la page) dessine la liste, suivie
 // de sa barre de pages.
 const admPaged = (list, key, draw) => { const pg = paged(list, key); return `${draw(pg.items)}${pg.pager}`; };
-const admPubTable = (html, bp = "pub") => html
+// Sans le domaine des comptes, les liens vers les profils deviennent du texte (mêmes attributs, sans href).
+const admPubTable = (html, bp = "pub") => (admCan("comptes") ? html : html.replace(/<a\s([^>]*?)\bhref="#\/admin\/utilisateur\/[^"]*"([^>]*)>([\s\S]*?)<\/a>/g, "<span $1$2>$3</span>"))
   .replace(`class="${TBL.wrap}"`, `class="${ADM_WRAP}"`)
   .replace(`class="${TBL.table}"`, `class="${ADM_BP[bp][0]}"`)
   .replace(`class="${TBL.list}"`, `class="${ADM_BP[bp][1]}"`)
@@ -142,7 +167,9 @@ const admUserHref = (u) => `#/admin/utilisateur/${encodeURIComponent(u.id)}`;
 // Nom d'une agence ou d'un clipper : lien vers sa fiche, badge bleu compris (nameWithBadge : nom échappé + badge si
 // u.verified). Le nom se tronque dans un span intérieur et le badge reste entier ; zone tactile HIT sous md.
 // Compte supprimé : texte simple. inModal : dans une fiche, le lien la referme avant d'ouvrir le profil.
+// Membre de l'équipe sans le domaine des comptes : le nom seul (les fiches des comptes ne lui sont pas ouvertes).
 function admUserLink(u, cls = "", { inModal = false } = {}) {
+  if (u && u.id && userById(u.id) && !admCan("comptes")) return `<span class="inline-flex min-w-0 max-w-full items-center gap-1 ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</span>`;
   if (!u || !u.id || !userById(u.id)) return `<span class="min-w-0 truncate ${cls}">${esc(u && u.name ? shownName(u.name) : t("Compte supprimé"))}</span>`;
   return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: shownName(u.name) }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
 }
@@ -206,6 +233,10 @@ let admPageGen = 0; // incrémenté à chaque adoption : une réponse d'avant es
 const ADM_USERS_API = "/api/admin/users", ADM_TX_API = "/api/admin/transactions";
 const admIsUserPage = (url) => url.startsWith(ADM_USERS_API);
 const admIsTxPage = (url) => url.startsWith(ADM_TX_API);
+// Comptes de l'équipe (page Équipe, 16-equipe.js) : une seule page, redemandée avec l'état comme les autres, mais rien
+// n'est ajouté à db.
+const ADM_TEAM_API = "/api/admin/team";
+const admIsTeamPage = (url) => url === ADM_TEAM_API;
 
 // Adresse d'une page : filtres dans un ordre fixe (même page, même adresse) ; ids et pays triés.
 const admPageUrl = (path, q) => { const query = q.toString(); return `${path}${query ? `?${query}` : ""}`; };
@@ -255,6 +286,7 @@ function admTxAdd(list) {
 // Contenu d'une page ajouté à db : comptes et leurs parrains, opérations et leurs titulaires, ou clips (et autres
 // plateformes de leurs envois) et leurs auteurs.
 function admPageAdd(url, r) {
+  if (admIsTeamPage(url)) return;
   if (admIsUserPage(url)) return admUsersAdd([...(r.items || []), ...(r.related || [])]);
   if (admIsTxPage(url)) { admTxAdd(r.items); return admUsersAdd(r.users); }
   const fresh = new Map([...(r.items || []), ...(r.related || [])].map((p) => [p.id, p]));
@@ -312,7 +344,7 @@ function admPagesToReload() {
   if (idsOf(ADM_CLIP_MODALS).length) urls.push(admClipUrl({ ids: idsOf(ADM_CLIP_MODALS) }));
   if (idsOf(ADM_USER_MODALS).length) urls.push(admUserUrl({ ids: idsOf(ADM_USER_MODALS) }));
   if (idsOf(ADM_TX_MODALS).length) urls.push(admTxUrl({ ids: idsOf(ADM_TX_MODALS) }));
-  chain.filter((m) => m.type === "adm-camp" && m.id).forEach((m) => urls.push(admClipUrl({ campaign: m.id })));
+  if (admCanListClips()) chain.filter((m) => m.type === "adm-camp" && m.id).forEach((m) => urls.push(admClipUrl({ campaign: m.id })));
   return [...new Set(urls)];
 }
 // Pages reçues avec l'état (refresh) : elles remplacent toutes les pages gardées ; null : échec, redemandée à l'affichage.
@@ -349,13 +381,13 @@ const admTxView = (key, params) => admPageView(admTxUrl({ ...params, page: pageO
 // Page pas encore là : chargement, ou erreur avec « Réessayer ». inModal : dans une fiche (texte simple, état vide sans carte).
 // one : un seul compte demandé (fiche d'un utilisateur).
 function admPageWaiting(e, { inModal = false, one = false } = {}) {
-  const users = admIsUserPage(e.url), txs = admIsTxPage(e.url);
+  const users = admIsUserPage(e.url), txs = admIsTxPage(e.url), team = admIsTeamPage(e.url);
   if (e.error && !e.loading) {
     const retry = `<button type="button" data-action="adm-page-retry" data-value="${esc(e.url)}" class="${btn("secondary")}">${t("Réessayer")}</button>`;
-    const title = txs ? t("Opérations indisponibles") : !users ? t("Clips indisponibles") : one ? t("Compte indisponible") : t("Comptes indisponibles");
+    const title = team ? t("Équipe indisponible") : txs ? t("Opérations indisponibles") : !users ? t("Clips indisponibles") : one ? t("Compte indisponible") : t("Comptes indisponibles");
     return emptyState("alert", title, esc(tServer(e.error)), retry, inModal ? { inCard: true } : undefined);
   }
-  const msg = `<p class="text-small text-fg-muted" role="status">${txs ? t("Chargement des opérations…") : !users ? t("Chargement des clips…") : one ? t("Chargement du compte…") : t("Chargement des comptes…")}</p>`;
+  const msg = `<p class="text-small text-fg-muted" role="status">${team ? t("Chargement de l'équipe…") : txs ? t("Chargement des opérations…") : !users ? t("Chargement des clips…") : one ? t("Chargement du compte…") : t("Chargement des comptes…")}</p>`;
   return inModal ? `<div class="mt-3">${msg}</div>` : card(msg);
 }
 // Alerte d'une autre page en erreur, sous la page affichée, avec « Réessayer ».

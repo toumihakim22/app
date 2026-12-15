@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { User } from "../auth";
-import { audit, logActivity, notify, notifyRole, type Tx } from "../events";
+import { audit, logActivity, notify, notifyTeam, type Tx } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { newId, newRef } from "../ids";
 import { link } from "../links";
@@ -52,7 +52,7 @@ export async function requestWithdrawal(user: User, amount: number, instant: boo
       id, ref: newRef(), userId: user.id, type: "retrait", amount: -amount, fee, status: "En cours",
       method: me.payoutMethod, payoutAccount: me.payoutAccount, label: belowMin ? closingWithdrawalLabel(me.payoutMethod, instant) : `Retrait ${instant ? "instantané " : ""}vers ${me.payoutMethod}`,
     });
-    await notifyRole(tx, "admin", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
+    await notifyTeam(tx, "argent", "💸", `${user.name} demande un retrait de ${fmt(amount)}${instant ? " (instantané)" : ""}.`, link.adminPayment(id));
     await logActivity(tx, "💸", `${user.name} a demandé un retrait de ${fmt(amount)}.`);
   });
 }
@@ -68,7 +68,7 @@ export async function requestCredit(user: User, amount: number, method: string) 
   const label = `Recharge par ${method}`;
   await db.transaction(async (tx) => {
     await tx.insert(schema.transactions).values({ id, ref, userId: user.id, type: "recharge", amount, status: "En cours", method, label });
-    await notifyRole(tx, "admin", "🏦", `${user.name} annonce une recharge de ${fmt(amount)} par ${method} (réf. ${ref}).`, link.adminPayment(id));
+    await notifyTeam(tx, "argent", "🏦", `${user.name} annonce une recharge de ${fmt(amount)} par ${method} (réf. ${ref}).`, link.adminPayment(id));
   });
   return ref;
 }

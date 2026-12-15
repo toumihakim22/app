@@ -1,4 +1,4 @@
-// Espace Admin (5/15) : score de risque, relevé des vues et modération des clips.
+// Espace Admin (5/16) : score de risque, relevé des vues et modération des clips.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Risque de fraude et relevé automatique des vues ----------
@@ -130,7 +130,7 @@ function admOwnershipPanel(p) {
   const todo = !p.ownershipToConfirm ? "" : `<div class="mt-3">${alertBox("warning", validated
     ? t("Aucune vue supplémentaire n'est payée pour ce clip tant que vous n'avez pas confirmé la propriété de sa vidéo.")
     : t("L'API n'a pas pu vérifier cette vidéo : vous confirmerez l'avoir vérifiée vous-même en validant le clip."))}</div>
-    ${validated ? `<div class="mt-3"><button type="button" data-action="adm-ownership" data-id="${p.id}" class="${btn("secondary", "sm")}">${icon("shield")}${t("Confirmer la propriété")}</button></div>` : ""}`;
+    ${validated && admCan("clips") ? `<div class="mt-3"><button type="button" data-action="adm-ownership" data-id="${p.id}" class="${btn("secondary", "sm")}">${icon("shield")}${t("Confirmer la propriété")}</button></div>` : ""}`;
   return `${admH3(t("Propriété de la vidéo"), badge(label, tone, { ic }))}
     <div class="mt-2 ${TILE}"><p class="break-words text-sm text-fg" dir="auto">${esc(tServer(p.ownershipNote || t("Aucun contrôle enregistré.")))}</p>${p.ownershipCheckedAt ? `<p class="mt-1 text-xs tabular-nums text-fg-subtle">${t("Contrôle du {date}", { date: admAlgiers(p.ownershipCheckedAt) })}</p>` : ""}</div>${todo}`;
 }

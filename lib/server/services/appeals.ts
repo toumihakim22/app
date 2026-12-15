@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, isUniqueViolation, schema } from "../db";
 import type { User } from "../auth";
-import { audit, logActivity, notify, notifyRole } from "../events";
+import { audit, logActivity, notify, notifyTeam } from "../events";
 import { badRequest, notFound } from "../http";
 import { newId } from "../ids";
 import { link } from "../links";
@@ -30,7 +30,7 @@ export async function submitAppeal(user: User, publicationId: string, input: { m
       const proof = await storeImage(tx, user.id, input.proof, null);
       if (!proof) throw badRequest("Ajoutez une capture d'écran comme preuve");
       await tx.insert(A).values({ id, publicationId: p.id, userId: user.id, message: input.message.trim(), proof });
-      await notifyRole(tx, "admin", "⚖️", `${user.name} conteste le refus du clip « ${p.title} ».`, link.adminAppeal(id));
+      await notifyTeam(tx, "clips", "⚖️", `${user.name} conteste le refus du clip « ${p.title} ».`, link.adminAppeal(id));
       await logActivity(tx, "⚖️", `${user.name} a contesté le refus du clip « ${p.title} ».`);
     });
   } catch (err) {

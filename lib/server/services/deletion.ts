@@ -12,7 +12,7 @@ import {
   DELETION_ADMIN, DELETION_ALREADY_REQUESTED, DELETION_BLOCKED, DELETION_DONE, DELETION_FINAL, DELETION_NOT_REQUESTED, DELETION_PASSWORD_WRONG, DELETION_REQUESTED_NOTICE,
   replaceName, type DeletionBlocker,
 } from "../deletion";
-import { audit, logActivity, notify, notifyRole, type Tx } from "../events";
+import { audit, logActivity, notify, notifyTeam, type Tx } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { link } from "../links";
 import { deleteMedia } from "../media";
@@ -101,7 +101,7 @@ export async function requestDeletion(user: User, password?: string) {
     const at = new Date();
     await tx.update(U).set({ deletionRequestedAt: at }).where(eq(U.id, user.id));
     await notify(tx, user.id, "🗑️", DELETION_REQUESTED_NOTICE, link.settings(user.role));
-    await notifyRole(tx, "admin", "🗑️", deletionRequestNotice(user.name), link.adminUser(user.id));
+    await notifyTeam(tx, "comptes", "🗑️", deletionRequestNotice(user.name), link.adminUser(user.id));
     await logActivity(tx, "🗑️", deletionRequestedText(user.name));
     return at.toISOString();
   });
