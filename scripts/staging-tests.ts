@@ -4,14 +4,15 @@
 // puis confirmé par le compte d'équipe de test, et le paiement en ligne s'arrête à la page de paiement de test de Chargily.
 //
 // Dans la base du staging, le testeur ne fait que deux choses en direct :
-// - il lit l'empreinte d'un code envoyé par email (table email_codes) et retrouve le code avec la clé des codes du
-//   staging, dérivée de son CRON_SECRET comme sur le site (lib/server/codes.ts) : c'est le code arrivé dans la boîte ;
-// - il crée ou remet à jour son propre compte d'équipe (TEST_TEAM_EMAIL, mot de passe dérivé du jeton Vercel) et lit sa
-//   clé de double authentification (table two_factor) ; sur un staging où elle est facultative (ADMIN_2FA_OPTIONAL),
-//   il retire puis remet la clé de ce compte pour essayer les deux connexions. Le compte administrateur de STAGING_ENV
-//   n'est jamais touché.
+// - il lit l'empreinte d'un code envoyé par email (table email_codes : inscription, mot de passe oublié, invitation dans
+//   l'équipe) et retrouve le code avec la clé des codes du staging, dérivée de son CRON_SECRET comme sur le site
+//   (lib/server/codes.ts) : c'est le code arrivé dans la boîte ;
+// - il crée ou remet à jour son propre compte d'équipe (TEST_TEAM_EMAIL, accès complet, mot de passe dérivé du jeton
+//   Vercel) et lit sa clé de double authentification (table two_factor) ; sur un staging où elle est facultative
+//   (ADMIN_2FA_OPTIONAL), il retire puis remet la clé de ce compte pour essayer les deux connexions. Le compte
+//   administrateur de STAGING_ENV n'est jamais touché.
 // Tout le reste passe par l'API du site, comme dans un navigateur. Les comptes, campagnes et opérations de test restent
-// dans la base du staging (rien n'est supprimé).
+// dans la base du staging (rien n'est supprimé) ; le membre de l'équipe invité par un essai y reste suspendu.
 //
 // Le dépôt est public, ses journaux aussi : aucun résultat ne cite un mot de passe, un code, une clé ou une adresse
 // autre que les adresses de test (@example.com).
@@ -127,14 +128,15 @@ export type TesterContext = {
 };
 
 export const SECTIONS = [
-  "Inscription et connexion", "Rôles (Clipper, Annonceur, Admin)", "Campagnes", "Clips", "Suivi des vues",
+  "Inscription et connexion", "Rôles (Clipper, Annonceur, Admin)", "Équipe (droits limités)", "Campagnes", "Clips", "Suivi des vues",
   "Gains et argent", "Paiement en ligne (Chargily, test)", "E-mails", "Permissions et sécurité",
 ] as const;
 type Section = (typeof SECTIONS)[number];
 
 /**
  * Parcours du staging, dans l'ordre : inscriptions (clipper et annonceur, code reçu par email), connexions, compte
- * d'équipe avec double authentification, droits de chaque rôle, protection CSRF, recharge par virement confirmée,
+ * d'équipe avec double authentification, droits de chaque rôle, membre de l'équipe invité avec des droits limités (code
+ * de l'email d'invitation, droits, suspension), protection CSRF, recharge par virement confirmée,
  * campagne approuvée puis terminée (budget rendu), clip refusé sans compte vérifié, relevé des vues, cohérence de
  * l'argent (anomalies du tableau financier), paiement en ligne de test, mot de passe oublié, et en dernier le blocage
  * des essais de mot de passe (qui bloque le compte clipper de test 15 minutes).
@@ -234,7 +236,8 @@ export async function runStagingTests(ctx: TesterContext): Promise<TestResult[]>
     const [row] = await db.select({ id: U.id }).from(U).where(eq(U.email, TEST_TEAM_EMAIL));
     const passwordHash = await hashPassword(teamPassword);
     if (row) {
-      await db.update(U).set({ passwordHash, status: "Actif", role: "admin" }).where(eq(U.id, row.id));
+      // Accès complet (teamRights null) : c'est ce compte qui invite le membre de test et change ses droits.
+      await db.update(U).set({ passwordHash, status: "Actif", role: "admin", teamRights: null }).where(eq(U.id, row.id));
       return row.id;
     }
     const id = newId();
@@ -315,6 +318,76 @@ export async function runStagingTests(ctx: TesterContext): Promise<TestResult[]>
       }
     });
   } else skip("Rôles (Clipper, Annonceur, Admin)", "Droits de l'annonceur");
+
+  // ---------- Équipe aux droits limités ----------
+  // Le compte d'équipe de test (accès complet) invite un membre avec le seul domaine Clips ; le code de l'email
+  // d'invitation est retrouvé comme les autres codes, le membre choisit son mot de passe (« Rejoindre l'équipe ») puis
+  // l'API vérifie ses droits, leur changement, sa suspension et sa réactivation. Une adresse de test par essai ; le membre
+  // reste suspendu à la fin (aucun compte d'équipe actif laissé derrière).
+  const TEAM_SECTION = "Équipe (droits limités)";
+  const memberEmail = `loop-test-membre-${run}@example.com`, memberPassword = `Membre-${randomBytes(12).toString("hex")}-3`;
+  let memberId = "", member: ApiSession | null = null;
+  if (team && box) {
+    memberId = (await check(TEAM_SECTION, "Invitation d'un membre avec le seul domaine Clips, email envoyé", async () => {
+      const reply = await team!.call("POST", "/api/admin/team", { name: `Membre de test ${run}`, email: memberEmail, rights: ["clips"], locale: "fr" });
+      expectStatus(reply, 201, "invitation");
+      expect(reply.data?.emailSent === true, "membre ajouté, mais l'email d'invitation n'est pas parti");
+      emailsSent++;
+      const id = String(reply.data?.id ?? "");
+      const row = listOf<{ id: string; rights: unknown; invited: boolean; status: string }>(await team!.call("GET", "/api/admin/team"), "items").find((m) => m.id === id);
+      expect(row, "membre absent de la liste de l'équipe");
+      expect(row!.invited && row!.status === "Actif" && JSON.stringify(row!.rights) === '["clips"]', `liste de l'équipe : invité ${row!.invited}, statut ${row!.status}, droits ${JSON.stringify(row!.rights)}`);
+      return id;
+    })) ?? "";
+  } else skip(TEAM_SECTION, "Invitation d'un membre", team ? "pas de boîte unique du staging" : "connexion de l'équipe en échec");
+  if (memberId) {
+    member = await check(TEAM_SECTION, "Le membre choisit son mot de passe avec le code de l'email et entre avec ses droits", async () => {
+      const s = session();
+      const reply = await s.call("POST", "/api/auth/reset", { email: memberEmail, code: await codeOf(memberEmail, "reset"), password: memberPassword });
+      expectStatus(reply, 200, "page « Rejoindre l'équipe »");
+      if (reply.data?.twoFactor === "setup") {
+        // Double authentification obligatoire sur ce staging : activée avec la clé proposée, comme le ferait le membre.
+        const secret = String(reply.data.secret ?? "");
+        expectStatus(await s.call("POST", "/api/auth/2fa", { code: totpCode(secret, totpStep(now())), secret }), 200, "activation de la double authentification");
+      } else expect(reply.data?.twoFactor === undefined, `étape « ${String(reply.data?.twoFactor)} » inattendue après le mot de passe`);
+      const me = meOf(await s.call("GET", "/api/state")) as (Me & { teamRights?: unknown }) | null;
+      expect(me?.role === "admin" && JSON.stringify(me.teamRights) === '["clips"]', `rôle « ${me?.role} », droits ${JSON.stringify(me?.teamRights)}`);
+      return s;
+    });
+  } else skip(TEAM_SECTION, "Arrivée du membre invité");
+  if (member) {
+    await check(TEAM_SECTION, "Membre Clips : clips permis ; argent, comptes, journal et équipe refusés (403)", async () => {
+      expectStatus(await member!.call("GET", "/api/admin/clips"), 200, "GET /api/admin/clips");
+      for (const path of ["/api/admin/finance", "/api/admin/users", "/api/admin/audit", "/api/admin/team"]) expectStatus(await member!.call("GET", path), 403, `GET ${path}`);
+      const invite = await member!.call("POST", "/api/admin/team", { name: "Refus attendu", email: `loop-test-refus-${run}@example.com`, rights: ["clips"], locale: "fr" });
+      expectStatus(invite, 403, "invitation par un membre aux droits limités");
+    });
+    await check(TEAM_SECTION, "Droits changés (Clips → Argent) : appliqués dès l'action suivante, sans reconnexion", async () => {
+      expectStatus(await team!.call("PATCH", `/api/admin/team/${memberId}`, { rights: ["argent"] }), 200, "changement des droits");
+      expectStatus(await member!.call("GET", "/api/admin/finance"), 200, "GET /api/admin/finance avec le domaine Argent");
+      expectStatus(await member!.call("GET", "/api/admin/users"), 403, "GET /api/admin/users sans le domaine Comptes");
+    });
+    await check(TEAM_SECTION, "Suspension avec motif : session coupée et connexion refusée ; réactivation : connexion rendue", async () => {
+      expectStatus(await team!.call("PATCH", `/api/admin/team/${memberId}`, { status: "Suspendu", reason: "Essai automatique du staging" }), 200, "suspension");
+      const state = await member!.call("GET", "/api/state");
+      expect(state.status === 200 && state.data?.user === null, "la session du membre suspendu ouvre encore son espace");
+      expectStatus(await member!.call("GET", "/api/admin/finance"), 401, "API de l'équipe après la suspension");
+      expectStatus(await session().call("POST", "/api/auth/login", { email: memberEmail, password: memberPassword }), 403, "connexion du membre suspendu");
+      expectStatus(await team!.call("PATCH", `/api/admin/team/${memberId}`, { status: "Actif" }), 200, "réactivation");
+      expectStatus(await session().call("POST", "/api/auth/login", { email: memberEmail, password: memberPassword }), 200, "connexion du membre réactivé");
+    });
+    await check(TEAM_SECTION, "Journal d'audit : invitation, droits, suspension et réactivation du membre", async () => {
+      const page = await team!.call("GET", `/api/admin/audit?target=${encodeURIComponent(memberId)}`);
+      expectStatus(page, 200, "journal d'audit");
+      const actions = listOf<{ action: string }>(page, "items").map((a) => a.action);
+      for (const action of ["equipe.invitation", "equipe.droits", "equipe.suspendu", "equipe.reactive"]) expect(actions.includes(action), `« ${action} » absent du journal`);
+    });
+  } else skip(TEAM_SECTION, "Droits, suspension et journal du membre");
+  // Fin de l'essai : le membre de test reste suspendu, quoi qu'il soit arrivé avant.
+  if (memberId && team) {
+    const done = await team.call("PATCH", `/api/admin/team/${memberId}`, { status: "Suspendu", reason: "Fin de l'essai automatique du staging" }).catch(() => null);
+    if (done?.status !== 200) add(TEAM_SECTION, "attention", `Membre de test pas suspendu à la fin de l'essai (réponse ${done?.status ?? "réseau"}) : le suspendre depuis Équipe`);
+  }
 
   // ---------- Recharge, campagne et argent ----------
   let campaign: CampaignView | null = null, topUp = 0, rechargeId = "";
