@@ -562,7 +562,7 @@ export async function runStagingTests(ctx: TesterContext): Promise<TestResult[]>
 
   // ---------- E-mails ----------
   if (box) {
-    add("E-mails", emailsSent ? "ok" : "echec", `${emailsSent} email(s) accepté(s) par Resend et envoyé(s) à la boîte unique du staging (codes d'inscription et de mot de passe oublié) : à retrouver dans la boîte, objet « [Staging, pour loop-test-… ] »`);
+    add("E-mails", emailsSent ? "ok" : "echec", `${emailsSent} email(s) accepté(s) par Resend et envoyé(s) à la boîte unique du staging (codes d'inscription, d'invitation dans l'équipe et de mot de passe oublié) : à retrouver dans la boîte, objet « [Staging, pour loop-test-… ] »`);
   } else skip("E-mails", "Envoi des codes", "pas de boîte unique du staging");
   const healthEnd = await session().call("GET", "/api/health");
   add("E-mails", healthEnd.data?.email === "ok" ? "ok" : "echec", `État de l'envoi des emails : ${String(healthEnd.data?.email ?? `réponse ${healthEnd.status}`)}`);
