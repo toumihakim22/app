@@ -534,6 +534,7 @@ test("tests automatiques : session de navigateur (cookies, origine du site) et r
     seen.push({ method: req.method ?? "", origin: req.headers.origin, cookie: req.headers.cookie, site: req.headers["sec-fetch-site"] as string | undefined });
     if (req.url === "/entree") res.writeHead(200, { "content-type": "application/json", "set-cookie": ["cb_session=abc; Path=/; HttpOnly; Secure; SameSite=lax", "cb_device=dev; Path=/api/auth"] }).end('{"ok":true}');
     else if (req.url === "/sortie") res.writeHead(200, { "set-cookie": "cb_session=; Path=/; Max-Age=0" }).end("pas du JSON");
+    else if (req.url === "/depart") res.writeHead(302, { location: "https://fournisseur.example/autorisation?state=abc" }).end();
     else res.writeHead(404, { "content-type": "application/json" }).end('{"error":"Introuvable"}');
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -550,6 +551,10 @@ test("tests automatiques : session de navigateur (cookies, origine du site) et r
     assert.deepEqual(seen.map((r) => [r.method, r.origin ?? null]), [["POST", base], ["GET", null], ["POST", null]]);
     assert.equal(seen[1].cookie, "cb_session=abc; cb_device=dev");
     assert.equal(seen[2].site, "cross-site");
+    // Redirection jamais suivie : son adresse est rendue (départ vers Google ou Discord).
+    const moved = await s.call("GET", "/depart");
+    assert.deepEqual([moved.status, moved.location, seen.length], [302, "https://fournisseur.example/autorisation?state=abc", 4]);
+    assert.equal(other.location, "");
   } finally {
     server.close();
   }
