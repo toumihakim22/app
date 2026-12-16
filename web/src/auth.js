@@ -155,6 +155,27 @@ function authOAuthBlock(mode) {
     <div class="flex items-center gap-3 text-small text-fg-subtle"><span class="h-px flex-1 bg-line" aria-hidden="true"></span>${t("ou")}<span class="h-px flex-1 bg-line" aria-hidden="true"></span></div>`;
 }
 
+// Formulaire email (connexion et inscription) : quand Google, Apple ou Discord est proposé, il est replié derrière le
+// bouton « Continuer avec une adresse e-mail », sous le séparateur « ou », et s'ouvre au clic. Il reste ouvert dès qu'il
+// a servi (erreur, saisie gardée) ; sans autre mode de connexion, il est affiché directement. Retour d'un compte de
+// l'équipe ou sans adresse vérifiée chez le fournisseur : ouvert aussi, c'est le formulaire à utiliser.
+function authEmailOpen(mode) {
+  const a = state.auth;
+  if (a.emailOpen || a.error || !authProviders().length) return true;
+  if (mode === "login") return !!a.email || ["admin", "email"].includes(a.oauthError?.code);
+  const f = a.form;
+  return Object.keys(a.fieldErrors || {}).length > 0 || ["first", "last", "agency", "contact", "email"].some((k) => String(f[k] || "").trim());
+}
+const authEmailButton = () =>
+  `<button type="button" data-action="auth-email" class="${btn("secondary", "lg", "w-full")}">${icon("mail", "shrink-0")}<span>${t("Continuer avec une adresse e-mail")}</span></button>`;
+// Clic sur « Continuer avec une adresse e-mail » : le formulaire s'ouvre et son premier champ prend le focus.
+function authOpenEmail() {
+  state.auth.emailOpen = true;
+  render();
+  const first = root.querySelector('[data-form="login"] input[name="email"], [data-form="signup"] input');
+  if (first) first.focus();
+}
+
 // Liens « conditions d'utilisation » et « politique de confidentialité » (pages du site public, en français), insérés
 // dans les phrases d'acceptation de l'inscription.
 const authLegalLinks = () => ({
@@ -210,6 +231,7 @@ window.addEventListener("pageshow", (e) => {
 // Actions propres aux écrans de connexion (appelé par main.js quand la coquille ne connaît pas l'action).
 function handleAuthAction(action, el) {
   if (action === "auth-oauth") authStartOAuth(el.dataset.value, el);
+  else if (action === "auth-email") authOpenEmail();
   else if (action === "two-factor-back") authLeaveSecondFactor();
   else if (action === "two-factor-copy") copy(el.dataset.value, t("Clé copiée"));
 }
@@ -438,7 +460,7 @@ function viewConnexion() {
     <div class="mt-8 grid gap-6">
       ${authOAuthAlert(a.oauthError)}
       ${oauth}
-      <form data-form="login" class="grid gap-4" novalidate>
+      ${authEmailOpen("login") ? `<form data-form="login" class="grid gap-4" novalidate>
         ${authError(a.error)}
         ${field(t("Adresse email"), authEmailInput(a.email, t("vous@exemple.dz"), badEmail))}
         <div class="grid gap-2">
@@ -446,7 +468,7 @@ function viewConnexion() {
           <p class="text-end text-small"><a href="#/mot-de-passe" class="${btn("link")}">${t("Mot de passe oublié\u00a0?")}</a></p>
         </div>
         ${authSubmit(t("Se connecter"))}
-      </form>
+      </form>` : authEmailButton()}
     </div>
     ${authLinkLine(t("Pas encore de compte\u00a0?"), "#/inscription", t("Créer un compte"))}
     ${window.__CLIPBOOST_OFFLINE__ ? demoAccounts() : ""}`);
@@ -527,7 +549,7 @@ function viewInscription() {
         ${authReferralNote(f.role)}
       </div>
       ${oauth}
-      <form data-form="signup" class="grid gap-4" novalidate>
+      ${authEmailOpen("signup") ? `<form data-form="signup" class="grid gap-4" novalidate>
         ${isAgency
           ? `${field(t("Nom de l'agence ou de la marque"), input("agency", f.agency, "organization"), "", err.agency)}
              ${field(t("Nom du contact"), input("contact", f.contact, "name"), "", err.contact)}`
@@ -541,7 +563,7 @@ function viewInscription() {
         ${authPwdField({ id: "auth-confirm", label: t("Confirmer le mot de passe"), name: "confirm", autocomplete: "new-password", error: err.confirm })}
         ${authConsentBoxes(f, err, authMinAge())}
         ${authSubmit(t("Recevoir mon code par email"))}
-      </form>
+      </form>` : authEmailButton()}
     </div>
     ${authLinkLine(t("Déjà inscrit\u00a0?"), "#/connexion", t("Se connecter"))}`);
 }
@@ -579,10 +601,14 @@ const demoAccounts = () => {
     <button type="button" data-action="auth-demo" data-value="${d.email}" class="${btn("secondary", "sm")}" aria-label="${esc(t("Utiliser le compte {label}", { label: t(d.label) }))}">${t("Utiliser")}</button></li>`).join("")}</ul>
   ${admin && demo ? `<p class="mt-2 text-xs">${t("Mot de passe\u00a0: {admin} pour l'admin, {demo} pour les comptes d'exemple.", { admin: code(admin.password), demo: code(demo.password) })}</p>` : ""}`)}</div>`;
 };
-// « Utiliser » : remplit l'adresse et le mot de passe du compte choisi, puis place le focus sur « Se connecter ».
+// « Utiliser » : ouvre le formulaire email s'il est replié, remplit l'adresse et le mot de passe du compte choisi, puis
+// place le focus sur « Se connecter ».
 function authUseDemo(email) {
-  const f = document.querySelector('form[data-form="login"]'), acc = authDemo().find((d) => d.email === email);
-  if (!f || !acc) return;
+  const acc = authDemo().find((d) => d.email === email);
+  if (!acc) return;
+  if (!document.querySelector('form[data-form="login"]')) { state.auth.emailOpen = true; render(); }
+  const f = document.querySelector('form[data-form="login"]');
+  if (!f) return;
   f.elements.email.value = acc.email;
   f.elements.password.value = acc.password;
   state.auth.email = acc.email;
@@ -883,7 +909,7 @@ async function resendCode() {
 // authCarryError : message à montrer sur la page suivante (code de la double authentification expiré).
 let authCarryError = "";
 function resetAuth() {
-  state.auth = { email: "", error: authCarryError, oauthError: authOAuthPending, showPwd: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false, adult: false }, fieldErrors: {}, devCode: "", pendingPassword: "", twoFactor: null };
+  state.auth = { email: "", error: authCarryError, oauthError: authOAuthPending, showPwd: false, emailOpen: false, step: "form", form: { role: "clipper", first: "", last: "", agency: "", contact: "", email: "", country: "Algérie", terms: false, adult: false }, fieldErrors: {}, devCode: "", pendingPassword: "", twoFactor: null };
   authOAuthPending = null;
   authCarryError = "";
   authFresh = true;

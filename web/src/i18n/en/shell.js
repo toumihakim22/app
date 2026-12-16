@@ -217,6 +217,7 @@ Object.assign(I18N.en, {
   "S'inscrire avec un compte existant": "Sign up with an existing account",
   "Se connecter avec un compte existant": "Log in with an existing account",
   "Continuer avec {provider}": "Continue with {provider}",
+  "Continuer avec une adresse e-mail": "Continue with email",
   "En continuant, vous acceptez les {terms} et la {privacy} de {brand}.": "By continuing, you agree to {brand}'s {terms} and {privacy}.",
   "ou": "or",
   "Redirection vers {provider}…": "Redirecting to {provider}…",

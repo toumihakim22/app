@@ -8,7 +8,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export type CookieJar = Map<string, string>;
 export const requestJar = new AsyncLocalStorage<CookieJar>();
 
-type CookieOptions = { expires?: Date | number; maxAge?: number };
+type CookieOptions = { expires?: Date | number; maxAge?: number; httpOnly?: boolean; secure?: boolean; sameSite?: string; path?: string };
+/** Options du dernier cookie écrit sous chaque nom, par client de test : HttpOnly, Secure, SameSite, chemin, durée. */
+export const cookieOptions = new WeakMap<CookieJar, Map<string, CookieOptions>>();
 
 function currentJar(): CookieJar {
   const jar = requestJar.getStore();
@@ -27,6 +29,9 @@ export async function cookies() {
     has: (name: string) => jar.has(name),
     set(name: string | ({ name: string; value: string } & CookieOptions), value?: string, options?: CookieOptions) {
       const c = typeof name === "string" ? { name, value: value ?? "", ...options } : name;
+      const { name: cookieName, value: _value, ...attributes } = c;
+      if (!cookieOptions.has(jar)) cookieOptions.set(jar, new Map());
+      cookieOptions.get(jar)!.set(cookieName, attributes);
       if (expired(c) || c.value === "") jar.delete(c.name);
       else jar.set(c.name, c.value);
       return store;
