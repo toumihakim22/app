@@ -2,8 +2,10 @@
 // jamais d'argent réel). Outils du workflow .github/workflows/staging.yml, lancés par scripts/staging.mts et testés par
 // tests/staging.test.ts.
 //
-// Les clés arrivent dans un seul secret GitHub, STAGING_ENV : des lignes « CLÉ=valeur » saisies une fois dans les
-// réglages du dépôt. Aucune valeur n'est jamais écrite dans un journal : seuls les noms des clés le sont.
+// Les clés arrivent dans un secret GitHub, STAGING_ENV : des lignes « CLÉ=valeur » saisies une fois dans les réglages
+// du dépôt. Un secret GitHub ne se relit pas : les clés ajoutées plus tard (YouTube, Chargily, Google, Discord) peuvent
+// arriver chacune dans son propre secret, sans retaper STAGING_ENV (withSeparateSecrets). Aucune valeur n'est jamais écrite dans un
+// journal : seuls les noms des clés le sont.
 //
 // Sur Vercel, le staging est un projet à part (STAGING_PROJECT) dont chaque version est un déploiement de test
 // (« preview ») : VERCEL_ENV y vaut « preview », jamais « production ». La clé de test de Chargily y est donc acceptée par
@@ -104,6 +106,46 @@ export function parseStagingEnv(text: string): { env: StagingEnv; problems: stri
     if (value) env[key] = value;
   });
   return { env, problems, unknown };
+}
+
+/**
+ * Clés qu'on peut aussi donner chacune dans son propre secret GitHub, nommé STAGING_<clé> (separateSecretName) : un
+ * secret GitHub ne se relit pas, et ajouter une ligne à STAGING_ENV obligerait à retaper toutes les autres valeurs. Ce
+ * sont les clés des intégrations, ajoutées après la mise en place : YouTube, Chargily (mode test), connexion avec Google
+ * et Discord. Le workflow passe ces secrets à lire-env (même liste dans .github/workflows/staging.yml, vérifiée par
+ * tests/staging.test.ts) ; GitHub donne une valeur vide pour un secret qui n'existe pas.
+ */
+export const SEPARATE_KEYS = [
+  "YOUTUBE_API_KEY", "CHARGILY_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
+] as const;
+
+/** Nom du secret GitHub qui porte une seule clé : STAGING_YOUTUBE_API_KEY pour YOUTUBE_API_KEY. */
+export const separateSecretName = (key: string) => `STAGING_${key}`;
+
+/**
+ * Clés de STAGING_ENV complétées par celles des secrets à part (SEPARATE_KEYS, lus dans `secrets`, en pratique
+ * process.env). Une clé donnée à part remplace la ligne de STAGING_ENV, plus ancienne ; un secret vide ou absent ne change
+ * rien. La valeur seule est attendue ; « CLÉ=valeur » collé en entier est accepté, comme les guillemets et les espaces
+ * autour. `used` : clés prises dans un secret à part. Les problèmes ne citent jamais la valeur.
+ */
+export function withSeparateSecrets(env: StagingEnv, secrets: Record<string, string | undefined>): { env: StagingEnv; problems: string[]; used: string[] } {
+  const out: StagingEnv = { ...env };
+  const problems: string[] = [];
+  const used: string[] = [];
+  for (const key of SEPARATE_KEYS) {
+    const name = separateSecretName(key);
+    let value = (secrets[name] ?? "").trim();
+    for (const prefix of [`${key}=`, `${name}=`]) if (value.startsWith(prefix)) value = value.slice(prefix.length).trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1).trim();
+    if (!value) continue;
+    if (/\s/.test(value)) {
+      problems.push(`${name} : la valeur contient un espace ou un retour à la ligne. Dans GitHub, mettez à jour ce secret avec la clé seule, sans autre texte.`);
+      continue;
+    }
+    out[key] = value;
+    used.push(key);
+  }
+  return { env: out, problems, used };
 }
 
 /**
@@ -214,6 +256,10 @@ export function stagingProblems(env: StagingEnv, mode: "deployer" | "verifier" |
   if (Boolean(env.INSTAGRAM_ACCESS_TOKEN) !== Boolean(env.INSTAGRAM_BUSINESS_ID)) {
     problems.push("Instagram : INSTAGRAM_ACCESS_TOKEN et INSTAGRAM_BUSINESS_ID vont ensemble ; donnez les deux ou aucun.");
   }
+  // Connexion avec Google ou Discord : sans l'une des deux valeurs, le bouton resterait caché sans rien dire.
+  for (const [provider, id, secret] of [["Google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"], ["Discord", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"]]) {
+    if (Boolean(env[id]) !== Boolean(env[secret])) problems.push(`${provider} : ${id} et ${secret} vont ensemble ; donnez les deux ou aucun.`);
+  }
   // Règles de démarrage du site (base, Resend, expéditeur, secret de la tâche planifiée…) : un staging qui ne les
   // respecte pas refuserait de démarrer après sa mise en ligne.
   if (!missing.length) {
@@ -231,6 +277,8 @@ export function stagingSummary(env: StagingEnv): string[] {
     `Instagram : ${has("INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ID") ? "vraies clés" : "pas de clé, vérifications refusées"}`,
     `Facebook : ${has("FACEBOOK_ACCESS_TOKEN") ? "vraie clé (vues relevées à la main)" : "pas de clé, vérifications refusées"}`,
     "TikTok : aucune API branchée",
+    `Connexion avec Google : ${has("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") ? "clés présentes, bouton proposé" : "pas de clé, bouton caché"}`,
+    `Connexion avec Discord : ${has("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET") ? "clés présentes, bouton proposé" : "pas de clé, bouton caché"}`,
     `Paiement en ligne : ${has("CHARGILY_SECRET_KEY") ? "Chargily en mode test, aucune carte débitée" : "pas de clé, paiement en ligne refusé"}`,
     `Double authentification de l'équipe : ${stagingAdmin2faOptional(env) ? "facultative (mot de passe seul pour un compte qui ne l'a pas activée)" : "obligatoire, comme en production"}`,
     `Emails : ${stagingEmailBox(env) ? `tous vers une seule boîte (${env.EMAIL_REDIRECT_TO ? "EMAIL_REDIRECT_TO" : "ADMIN_EMAIL, expéditeur de test de Resend"}), destinataire rappelé dans l'objet` : "envoyés à leurs destinataires"}`,
