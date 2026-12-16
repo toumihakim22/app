@@ -16,10 +16,11 @@ import { codeKey, hashCode } from "../lib/server/codes";
 import { adminTwoFactorOptional, emailRedirect, productionConfigErrors } from "../lib/server/config";
 import { strongEnough } from "../lib/server/rules";
 import {
-  VercelApiError, appEnvFor, assetPaths, defaultStagingDomain, deploymentUrlFrom, githubEnvLines, maskCommands,
-  parseStagingEnv, prepareVercelProject, resolveStagingDomain, runStagingViews, secretNeedles, secretsIn,
-  secretsInDirectory, stagingAddressOwned, stagingAdmin2faOptional, stagingCronSecret, stagingDomain, stagingEmailBox,
-  stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging, type StagingEnv,
+  KNOWN_KEYS, SEPARATE_KEYS, VercelApiError, appEnvFor, assetPaths, defaultStagingDomain, deploymentUrlFrom,
+  githubEnvLines, maskCommands, parseStagingEnv, prepareVercelProject, resolveStagingDomain, runStagingViews,
+  secretNeedles, secretsIn, secretsInDirectory, separateSecretName, stagingAddressOwned, stagingAdmin2faOptional,
+  stagingCronSecret, stagingDomain, stagingEmailBox, stagingProblems, stagingSummary, stagingVercelConfig, verifyStaging,
+  withSeparateSecrets, type StagingEnv,
 } from "../scripts/staging";
 import { ApiSession, codeFromHash, testerPassword, testsSummary } from "../scripts/staging-tests";
 
@@ -85,6 +86,66 @@ test("STAGING_ENV : une clé Chargily réelle est refusée, quelle que soit l'ac
   assert.equal(unknownAddress.length, 1);
   assert.match(unknownAddress[0], /VERCEL_TOKEN \(ou STAGING_DOMAIN\)/);
   assert.ok(stagingProblems({ STAGING_DOMAIN: "https://staging.example.test/" }, "verifier")[0].startsWith("STAGING_DOMAIN invalide"));
+});
+
+test("secrets à part : une clé ajoutée sans retaper STAGING_ENV, valeur seule ou « CLÉ=valeur », la plus récente gagne", () => {
+  const { YOUTUBE_API_KEY: _youtube, ...noYoutube } = FULL;
+  // Clé absente de STAGING_ENV : ajoutée, espaces et retour à la ligne de fin retirés.
+  const added = withSeparateSecrets(noYoutube, { STAGING_YOUTUBE_API_KEY: "  cle-youtube-a-part-0123456789\n" });
+  assert.deepEqual(added, { env: { ...noYoutube, YOUTUBE_API_KEY: "cle-youtube-a-part-0123456789" }, problems: [], used: ["YOUTUBE_API_KEY"] });
+  assert.ok(!("YOUTUBE_API_KEY" in noYoutube), "les clés de STAGING_ENV ne sont pas modifiées");
+  // Clé déjà dans STAGING_ENV : le secret à part, plus récent, la remplace ; « CLÉ=valeur » et guillemets acceptés.
+  for (const pasted of ['CHARGILY_SECRET_KEY="test_sk_nouvelle_cle_de_test"', "STAGING_CHARGILY_SECRET_KEY=test_sk_nouvelle_cle_de_test", "'test_sk_nouvelle_cle_de_test'"]) {
+    const replaced = withSeparateSecrets(FULL, { STAGING_CHARGILY_SECRET_KEY: pasted });
+    assert.equal(replaced.env.CHARGILY_SECRET_KEY, "test_sk_nouvelle_cle_de_test", pasted);
+    assert.deepEqual(replaced.used, ["CHARGILY_SECRET_KEY"]);
+  }
+  // Secret absent ou vide (GitHub donne une valeur vide pour un secret qui n'existe pas) : rien ne change.
+  assert.deepEqual(withSeparateSecrets(FULL, { STAGING_YOUTUBE_API_KEY: "", STAGING_CHARGILY_SECRET_KEY: "  \n" }), { env: FULL, problems: [], used: [] });
+  // Seuls les secrets de SEPARATE_KEYS sont lus : ni les autres variables du processus, ni un STAGING_<clé> hors liste.
+  assert.deepEqual(withSeparateSecrets(FULL, { YOUTUBE_API_KEY: "autre-valeur-0123", STAGING_VERCEL_TOKEN: "autre_jeton_0123" }).env, FULL);
+  // Deux valeurs ou du texte autour : refusé, sans citer la valeur, et la ligne de STAGING_ENV reste en place.
+  const messy = withSeparateSecrets(FULL, { STAGING_YOUTUBE_API_KEY: "cle-youtube-une 0123\ncle-youtube-deux" });
+  assert.equal(messy.problems.length, 1);
+  assert.match(messy.problems[0], /^STAGING_YOUTUBE_API_KEY : la valeur contient un espace ou un retour à la ligne/);
+  assert.ok(!messy.problems[0].includes("cle-youtube-une"), "valeur non citée");
+  assert.equal(messy.env.YOUTUBE_API_KEY, FULL.YOUTUBE_API_KEY);
+  // Une clé Chargily réelle reste refusée, qu'elle arrive par STAGING_ENV ou par son propre secret.
+  const live = withSeparateSecrets(FULL, { STAGING_CHARGILY_SECRET_KEY: "live_sk_cle_reelle_de_test" });
+  for (const mode of ["deployer", "verifier", "tester"] as const) {
+    assert.ok(stagingProblems(live.env, mode).some((p) => p.startsWith("CHARGILY_SECRET_KEY n'est pas une clé de test")), mode);
+  }
+  // Une clé prise à part est envoyée au site comme les autres, et masquée comme les autres (secretNeedles).
+  assert.equal(appEnvFor(added.env).YOUTUBE_API_KEY, "cle-youtube-a-part-0123456789");
+  assert.ok(secretNeedles(added.env).some((n) => n.key === "YOUTUBE_API_KEY" && n.text === "cle-youtube-a-part-0123456789"));
+});
+
+test("connexion avec Google ou Discord : l'identifiant et le secret vont ensemble, et le bilan dit si le bouton est proposé", () => {
+  const google = withSeparateSecrets(FULL, { STAGING_GOOGLE_CLIENT_ID: "id-client-test.apps.googleusercontent.com", STAGING_GOOGLE_CLIENT_SECRET: "secret-client-google-de-test" });
+  assert.deepEqual(google.used, ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]);
+  assert.deepEqual(stagingProblems(google.env, "deployer"), []);
+  assert.deepEqual(Object.keys(appEnvFor(google.env)).filter((k) => k.startsWith("GOOGLE_")).sort(), ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"], "envoyées au site");
+  const summary = stagingSummary(google.env).join("\n");
+  assert.match(summary, /Connexion avec Google : clés présentes, bouton proposé/);
+  assert.match(summary, /Connexion avec Discord : pas de clé, bouton caché/);
+  // Une seule des deux valeurs : refusé avant tout déploiement (le bouton resterait caché sans rien dire), sans citer la valeur.
+  const half = stagingProblems(withSeparateSecrets(FULL, { STAGING_DISCORD_CLIENT_ID: "123456789012345678" }).env, "deployer");
+  assert.ok(half.includes("Discord : DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET vont ensemble ; donnez les deux ou aucun."));
+  assert.ok(!half.join("\n").includes("123456789012345678"));
+  assert.ok(stagingProblems({ ...FULL, GOOGLE_CLIENT_SECRET: "secret-client-google-de-test" }, "deployer").some((p) => p.startsWith("Google : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET vont ensemble")));
+});
+
+test("secrets à part : chaque clé de SEPARATE_KEYS est passée par le workflow à lire-env, et aucune autre", () => {
+  for (const key of SEPARATE_KEYS) assert.ok(KNOWN_KEYS.includes(key), key);
+  const workflow = readFileSync(join(import.meta.dirname, "..", ".github", "workflows", "staging.yml"), "utf8");
+  const step = workflow.slice(workflow.indexOf("- name: Clés du secret STAGING_ENV"), workflow.indexOf("lire-env"));
+  const passed = [...step.matchAll(/^\s+([A-Z0-9_]+): \$\{\{ secrets\.([A-Z0-9_]+) \}\}$/gm)].map(([, name, secret]) => {
+    assert.equal(name, secret, "chaque variable porte le nom de son secret");
+    return name;
+  });
+  assert.deepEqual(passed.sort(), ["STAGING_ENV", ...SEPARATE_KEYS.map(separateSecretName)].sort());
+  // Noms acceptés par GitHub : lettres, chiffres et « _ », sans le préfixe GITHUB_.
+  for (const name of passed) assert.match(name, /^(?!GITHUB_)[A-Z][A-Z0-9_]*$/);
 });
 
 test("variables du site : clés du site seulement, adresse publique et secret de la tâche planifiée stable", () => {
