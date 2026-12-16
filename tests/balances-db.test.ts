@@ -1,12 +1,13 @@
 // Soldes des clippers (services/money.ts) sur une base PGlite neuve : balancesOf, une seule requête pour tous les clippers
 // de l'état de l'équipe, donne pour chaque compte exactement les soldes de balances (celle que vérifie une demande de
 // retrait), sur toutes les sortes d'opérations : gain retirable, gain en rétention, gain en cours ou refusé, retrait en
-// cours, validé ou refusé, recharge d'agence. Un compte sans opération a des soldes nuls.
+// cours, validé ou refusé, recharge d'agence. Un compte sans opération a des soldes nuls. Les retraits versés et en cours
+// du portefeuille (withdrawalTotals) complètent les soldes : gains validés = en rétention + retirable + retraits.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { getDb, schema } from "../lib/server/db";
 import { newId, newRef } from "../lib/server/ids";
-import { balances, balancesOf, type Balances } from "../lib/server/services/money";
+import { balances, balancesOf, withdrawalTotals, type Balances } from "../lib/server/services/money";
 import { addUser, setEnv, tempPglite } from "./fixtures";
 
 after(tempPglite("loop-balances-"));
@@ -55,4 +56,27 @@ test("balancesOf : pour chaque compte, les soldes de balances, calculés en une 
     assert.deepEqual(grouped.get(id), b, `balancesOf ${id}`);
   }
   assert.deepEqual(await balancesOf(db, []), new Map());
+});
+
+test("withdrawalTotals : retraits versés et en cours, frais compris ; gains validés = rétention + retirable + retraits", async () => {
+  const db = await getDb(), now = Date.now(), DAY = 86_400_000;
+  const u = await addUser(db, "clipper"), other = await addUser(db, "clipper");
+  const rows: (Kind & { fee?: number })[] = [
+    { type: "gain", status: "Validé", amount: 5_000, availableAt: new Date(now - 10 * DAY) },
+    { type: "gain", status: "Validé", amount: 1_200, availableAt: new Date(now + 3 * DAY) }, // en rétention
+    { type: "gain", status: "Refusé", amount: 900, availableAt: new Date(now - DAY) },
+    { type: "retrait", status: "Validé", amount: -2_000, fee: 0 }, // versé
+    { type: "retrait", status: "Validé", amount: -1_000, fee: 100 }, // versé (instantané : 900 reçus, 1 000 retirés du solde)
+    { type: "retrait", status: "En cours", amount: -500 }, // en cours
+    { type: "retrait", status: "Refusé", amount: -700 }, // rendu au solde : ni versé ni en cours
+  ];
+  await db.insert(schema.transactions).values(rows.map((r) => ({ id: newId(), ref: newRef(), userId: u.id, label: "Essai", ...r })));
+  // Les opérations d'un autre compte ne comptent pas.
+  await db.insert(schema.transactions).values({ id: newId(), ref: newRef(), userId: other.id, label: "Essai", type: "retrait", status: "Validé", amount: -4_000 });
+
+  const w = await withdrawalTotals(db, u.id), b = await balances(db, u.id);
+  assert.deepEqual(w, { withdrawn: 3_000, withdrawing: 500 });
+  assert.deepEqual(b, { available: 5_000 - 3_000 - 500, pending: 1_200, earned: 6_200 });
+  assert.equal(b.earned, b.pending + b.available + w.withdrawing + w.withdrawn, "chaque dinar validé est quelque part");
+  assert.deepEqual(await withdrawalTotals(db, (await addUser(db, "clipper")).id), { withdrawn: 0, withdrawing: 0 });
 });

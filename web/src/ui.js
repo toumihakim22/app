@@ -524,11 +524,14 @@ function avatar(u, size = "md") {
   return `<span class="inline-grid ${cls} shrink-0 select-none place-items-center rounded-full font-semibold text-on-brand ${tone}" aria-hidden="true">${esc(initials(shownName(u.name)))}</span>`;
 }
 
-// Badge de vérification (agence vérifiée par l'équipe LOOP) : sceau bleu et coche blanche, à côté du nom.
+// Badge de vérification (agence vérifiée, ou clipper dont l'équipe LOOP a vérifié le profil) : sceau bleu et coche
+// blanche, à côté du nom. label : son nom pour les lecteurs d'écran (verifiedLabel).
 const verifiedBadge = (cls = "size-4", label = t("Agence vérifiée")) =>
   `<svg viewBox="0 0 24 24" class="${cls} inline-block shrink-0 align-[-0.125em] text-verified" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path fill="currentColor" d="M10.80 1.91Q12.00 0.80 13.20 1.91Q14.41 3.02 16.00 2.66Q17.60 2.30 18.09 3.86Q18.58 5.42 20.14 5.91Q21.70 6.40 21.34 8.00Q20.98 9.59 22.09 10.80Q23.20 12.00 22.09 13.20Q20.98 14.41 21.34 16.00Q21.70 17.60 20.14 18.09Q18.58 18.58 18.09 20.14Q17.60 21.70 16.00 21.34Q14.41 20.98 13.20 22.09Q12.00 23.20 10.80 22.09Q9.59 20.98 8.00 21.34Q6.40 21.70 5.91 20.14Q5.42 18.58 3.86 18.09Q2.30 17.60 2.66 16.00Q3.02 14.41 1.91 13.20Q0.80 12.00 1.91 10.80Q3.02 9.59 2.66 8.00Q2.30 6.40 3.86 5.91Q5.42 5.42 5.91 3.86Q6.40 2.30 8.00 2.66Q9.59 3.02 10.80 1.91Z"/><path d="M8.2 12.3l2.6 2.6 5-5.3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Nom du badge selon le compte : « Clipper vérifié » pour un clipper, « Agence vérifiée » sinon (agence publique sans rôle).
+const verifiedLabel = (u) => (u && u.role === "clipper" ? t("Clipper vérifié") : t("Agence vérifiée"));
 // Nom + badge si l'utilisateur (ou l'agence publique) est vérifié : u.verified === true.
-const nameWithBadge = (u, cls = "size-4") => `${bidi(u.name)}${u && u.verified ? `${NB}${verifiedBadge(cls)}` : ""}`;
+const nameWithBadge = (u, cls = "size-4") => `${bidi(u.name)}${u && u.verified ? `${NB}${verifiedBadge(cls, verifiedLabel(u))}` : ""}`;
 
 // ---------- Tableau (≥ md) et liste (< md) dans le même conteneur ----------
 const TBL = {
@@ -774,7 +777,8 @@ const themeToggle = (cls = "") =>
 // photo », et un <input type="hidden" name> qui porte la valeur envoyée à l'API : data URL (nouvelle photo), adresse
 // actuelle (inchangée) ou "" (retirée). Chaque changement déclenche un événement input sur ce champ caché (récapitulatifs, brouillons).
 // shape : "avatar" (carré 320 px, rond), "cover" (bandeau 3:1, 1 500 px), "campaign" (16:9, 1 280 px), "proof" (capture
-// d'écran : image entière, sans recadrage, réduite pour tenir dans 1 600 × 1 600 px ; aperçu sans rognage, object-contain).
+// d'écran : image entière, sans recadrage, réduite pour tenir dans 1 600 × 1 600 px ; aperçu sans rognage, object-contain),
+// "justif" (comme "proof", aperçu plus petit). wrap : classes de l'aperçu et des boutons (sinon selon row).
 // fallback : HTML affiché sans photo (initiales, couverture en dégradé) ; il remplit le cadre de l'aperçu.
 // labels : { pick, change, clear } (textes déjà traduits) à la place de « Choisir / Changer / Retirer la photo ».
 const IMAGE_SHAPES = {
@@ -782,6 +786,8 @@ const IMAGE_SHAPES = {
   cover: { w: 1500, h: 500, box: "aspect-[3/1] w-full rounded-tile", row: false },
   campaign: { w: 1280, h: 720, box: "aspect-[16/9] w-full rounded-tile", row: false },
   proof: { w: 1600, h: 1600, box: "h-56 w-full rounded-tile", row: false, fit: true },
+  // Justificatif d'une réponse à l'équipe (3 côte à côte) : vignette à côté des boutons sur téléphone, en grand dès sm.
+  justif: { w: 1600, h: 1600, box: "size-20 rounded-tile sm:h-36 sm:w-full", wrap: "flex items-center gap-4 sm:grid sm:gap-3", fit: true },
 };
 const IMAGE_MAX_CHARS = 2000000;
 const imageFitCls = (shape) => ((IMAGE_SHAPES[shape] || {}).fit ? "object-contain" : "object-cover");
@@ -796,7 +802,7 @@ function imageField({ name, value = "", shape = "avatar", label = t("Photo"), hi
     </div>`;
   return `<div class="grid gap-2" data-field data-image-field="${name}" data-label-pick="${esc(L.pick)}" data-label-change="${esc(L.change)}">
     <span class="text-small font-medium text-fg">${label}</span>
-    <div class="${S.row ? "flex items-center gap-4" : "grid gap-3"}">
+    <div class="${S.wrap || (S.row ? "flex items-center gap-4" : "grid gap-3")}">
       <div class="relative grid shrink-0 place-items-center overflow-hidden bg-muted ${S.box}" data-image-preview>${preview}</div>
       ${buttons}
     </div>

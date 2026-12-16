@@ -72,6 +72,9 @@ test("données d'exemple, connexion et contrôle d'accès", async () => {
   const prize = prizeSplit(s);
   // Prime de parrainage de 1 000 DA (premier retrait de Karim, il y a 2 jours) : encore en rétention.
   assert.deepEqual([s.me.available, s.me.pending, s.me.earned], [3078 + prize.free, 7230 + 1000 + prize.held, 14308 + 1000 + prize.free + prize.held]);
+  // Portefeuille : retraits versés et en cours (montants demandés) ; chaque dinar validé est quelque part.
+  assert.equal(s.me.withdrawn + s.me.withdrawing, 14308 - 7230 - 3078);
+  assert.equal(s.me.earned, s.me.pending + s.me.available + s.me.withdrawing + s.me.withdrawn);
   // Notifications d'exemple : chacune mène à un élément de l'espace Clipper qui existe.
   type Note = { text: string; link: string | null };
   const ids = new Set([...s.campaigns, ...s.publications, ...s.transactions].map((x: { id: string }) => x.id));
@@ -162,6 +165,8 @@ test("inscription avec code, campagne financée, clip payé et retrait instantan
   assert.equal(s.publications.find((p: { id: string }) => p.id === clipId).paid, 6750);
   const prize = prizeSplit(s);
   assert.deepEqual([s.me.available, s.me.pending, s.me.earned], [3078 - 2000 + prize.free, 7230 + 1000 + 6750 + prize.held, 14308 + 1000 + 6750 + prize.free + prize.held]);
+  assert.equal(s.me.withdrawn + s.me.withdrawing, 14308 - 7230 - 3078 + 2000, "retrait instantané versé : 2 000 DA, frais compris");
+  assert.equal(s.me.earned, s.me.pending + s.me.available + s.me.withdrawing + s.me.withdrawn);
   assert.equal(s.notifications[0].text, "Votre retrait de 2 000 DA a été validé (1 900 DA versés après 100 DA de frais).");
 
   // Liens des notifications : chaque événement mène à l'élément concerné.

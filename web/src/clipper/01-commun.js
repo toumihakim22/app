@@ -14,10 +14,16 @@ const myTx = () => db.transactions.filter((x) => x.userId === state.session);
 const myNotifs = () => db.notifications;
 const activeCampaigns = () => db.campaigns.filter((c) => c.status === "Active");
 
-// Soldes calculés par le serveur : gains validés, gains encore en rétention, solde retirable.
+// Soldes calculés par le serveur : gains validés, gains encore en rétention, solde retirable ; retraits versés et en cours
+// (montants demandés, frais compris). Gains validés = en rétention + retirable + retraits en cours + retraits versés.
 const totalEarned = (u = me()) => u.earned || 0;
 const pendingAmount = (u = me()) => u.pending || 0;
 const balance = (u = me()) => u.available || 0;
+const withdrawnAmount = (u = me()) => u.withdrawn || 0;
+const withdrawingAmount = (u = me()) => u.withdrawing || 0;
+// Gains calculés : estimés sur les vues relevées des clips en attente de validation (seuil et plafond de leur campagne,
+// comme « estimé » dans la liste des clips) ; pas encore crédités. L'examen du profil n'y change rien.
+const estimatedAmount = () => Math.round(myPubs().filter((p) => p.status === "En attente" && campaignById(p.campaign)).reduce((s, p) => s + payoutOf(p), 0));
 // Retrait de clôture : la suppression du compte est demandée et le solde retirable est sous le retrait minimum ; il se
 // retire alors en entier (lib/server/deletion.ts, requestWithdrawal), sinon il resterait bloqué (clClosingDue). Possible
 // en dernier seulement, quand plus rien d'autre n'est en cours : deletionBlockers ne cite plus que le solde (clClosing).
@@ -111,6 +117,8 @@ const clVerifiedMap = () => new Map(clSocial().filter((a) => a.status === "verif
 const clAppealOf = (p) => (db.appeals || []).find((a) => a.publicationId === p.id) || null;
 // Carte des comptes dans le Profil : #/clipper/profil/comptes y fait défiler la page et la met en évidence (flashRow).
 const CL_SOCIAL_HREF = "#/clipper/profil/comptes";
+// Carte « Vérification du profil » (examen par l'équipe, Profil) : lien des notifications de l'examen.
+const CL_VERIFY_HREF = "#/clipper/profil/verification";
 // Lien vers cette carte ; inModal : la modale se ferme aussi.
 const clSocialLink = (text, inModal = false) => `<a href="${CL_SOCIAL_HREF}"${inModal ? ' data-action="close-modal"' : ""} class="${btn("link")}">${text}</a>`;
 // Compte nommé par un lien TikTok ou YouTube (« /@compte/… »), sans « @ », en minuscules ; null sinon
@@ -184,8 +192,11 @@ function clOrganisers() {
   }).sort((a, b) => (b.active.length > 0) - (a.active.length > 0) || b.remaining - a.remaining || a.name.localeCompare(b.name, "fr"));
 }
 
-// Carte portefeuille : seule source du solde sur l'Accueil et le Portefeuille. Sur l'Accueil (curve), la courbe des
-// gains cumulés couvre toujours les 30 derniers jours : le sélecteur de période ne règle que la section Statistiques.
+// Carte portefeuille : seule source du solde sur l'Accueil et le Portefeuille. Quatre montants distincts : le solde
+// disponible au retrait (en grand), les gains calculés (clips en attente de validation), les gains validés (dont ceux en
+// rétention) et les retraits effectués (dont ceux en cours). Sur l'Accueil (curve), les trois derniers en colonnes, et
+// la courbe des gains cumulés couvre toujours les 30 derniers jours : le sélecteur de période ne règle que la section
+// Statistiques. Sur le Portefeuille, en lignes.
 function clWalletCard({ curve = false } = {}) {
   const bal = balance(), hold = db.settings.holdDays, min = db.settings.minWithdraw, closing = clClosing();
   // Sous le minimum, « Retirer » n'est pas l'action principale de l'écran : bouton secondaire et seuil affiché (sauf
@@ -194,13 +205,20 @@ function clWalletCard({ curve = false } = {}) {
   const actions = curve
     ? `<div class="flex flex-col items-start gap-1.5 sm:items-end"><div class="flex items-center gap-2"><button type="button" data-action="withdraw" class="${btn(wdVariant)}">${t("Retirer")}</button><a href="#/clipper/portefeuille" class="${btn("ghost")}">${t("Portefeuille")}</a></div>${canWithdraw ? "" : `<p class="text-xs text-fg-subtle">${t("Disponible dès {amount}", { amount: da(min) })}</p>`}</div>`
     : "";
-  const facts = `<dl class="mt-5 grid grid-cols-2 gap-4 border-t border-line pt-4">
-      <div class="min-w-0"><dt class="flex items-center gap-1.5 text-small text-fg-muted">${icon("clock", "size-3.5 shrink-0 text-fg-subtle")}${t("En rétention")}</dt>
-        <dd class="mt-1 text-base font-semibold">${money(pendingAmount())}</dd><dd class="mt-0.5 text-xs text-fg-subtle">${t("libéré après {days} de contrôle", { days: plural(hold, "jour", "jours") })}</dd></div>
-      <div class="min-w-0"><dt class="text-small text-fg-muted">${t("Total gagné")}</dt>
-        <dd class="mt-1 text-base font-semibold">${money(totalEarned())}</dd><dd class="mt-0.5 text-xs text-fg-subtle">${t("depuis l'inscription")}</dd></div></dl>`;
+  const held = pendingAmount(), going = withdrawingAmount();
+  const rows = [
+    [t("Gains calculés"), estimatedAmount(), t("estimés sur vos clips en attente de validation")],
+    [t("Gains validés"), totalEarned(), held ? t("dont {amount} en rétention ({days} de contrôle)", { amount: da(held), days: plural(hold, "jour", "jours") }) : t("aucun gain en rétention")],
+    [t("Retraits effectués"), withdrawnAmount(), going ? t("{amount} en cours de traitement", { amount: da(going) }) : t("versés sur votre compte")],
+  ];
+  const facts = curve
+    ? `<dl class="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-3">${rows.map(([label, n, sub]) => `<div class="min-w-0"><dt class="text-small text-fg-muted">${label}</dt>
+        <dd class="mt-1 text-base font-semibold">${money(n)}</dd><dd class="mt-0.5 text-xs text-fg-subtle">${sub}</dd></div>`).join("")}</dl>`
+    : `<dl class="mt-5 divide-y divide-line border-t border-line">${rows.map(([label, n, sub]) => `<div class="flex items-start justify-between gap-3 py-3 last:pb-0">
+        <div class="min-w-0"><dt class="text-small text-fg-muted">${label}</dt><dd class="mt-0.5 text-xs text-fg-subtle">${sub}</dd></div>
+        <dd class="shrink-0 text-base font-semibold">${money(n)}</dd></div>`).join("")}</dl>`;
   if (!curve) {
-    return card(`<p class="text-small font-medium text-fg-muted">${t("Solde disponible")}</p>
+    return card(`<p class="text-small font-medium text-fg-muted">${t("Disponible au retrait")}</p>
       <p class="mt-1">${bigMoney(bal, "money")}</p>
       <button type="button" data-action="withdraw" class="${btn(wdVariant, "md", "mt-5 w-full")}">${t("Demander un retrait")}</button>
       <p class="mt-2 text-center text-xs text-fg-subtle">${closing ? t("Suppression demandée : votre solde se retire en entier, même sous le minimum.") : clClosingDue() ? t("Suppression demandée : votre solde se retirera en entier une fois tout le reste terminé.") : canWithdraw ? t("Retrait minimum {amount}", { amount: da(min) }) : t("Disponible dès {amount} de solde", { amount: da(min) })}</p>
@@ -208,7 +226,7 @@ function clWalletCard({ curve = false } = {}) {
   }
   const series = db.series.daily;
   return card(`<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      <div class="min-w-0"><p class="text-small font-medium text-fg-muted">${t("Solde disponible")}</p><p class="mt-1">${bigMoney(bal, "money")}</p></div>
+      <div class="min-w-0"><p class="text-small font-medium text-fg-muted">${t("Disponible au retrait")}</p><p class="mt-1">${bigMoney(bal, "money")}</p></div>
       ${actions}</div>
     ${facts}
     ${clSum(series) ? `<p class="mt-5 text-micro font-medium text-fg-subtle">${t("Gains cumulés · {days}", { days: plural(series.length, "dernier jour", "derniers jours") })}</p>

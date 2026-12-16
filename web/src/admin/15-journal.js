@@ -1,4 +1,4 @@
-// Espace Admin (15/16) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
+// Espace Admin (15/17) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Données : GET /api/admin/audit (lib/server/services/audit-pages.ts), 50 opérations par page de la plus récente à la plus
 // ancienne, chargées à l'affichage de la page et gardées 15 s pour les mêmes filtres ; elles ne font pas partie de

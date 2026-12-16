@@ -631,6 +631,17 @@ export function balances(db: Store, userId: string) {
   return { available, pending, earned };
 }
 
+/** Retraits d'un clipper en DA, montants demandés (money.ts, withdrawalTotals) : versés (validés) et en cours. */
+export function withdrawalTotals(db: Store, userId: string) {
+  let withdrawn = 0, withdrawing = 0;
+  for (const t of db.transactions) {
+    if (t.userId !== userId || t.type !== "retrait") continue;
+    if (t.status === "Validé") withdrawn -= t.amount;
+    else if (t.status === "En cours") withdrawing -= t.amount;
+  }
+  return { withdrawn, withdrawing };
+}
+
 /**
  * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
  * moyen et le compte sont enregistrés avec la demande (comme le serveur) : l'équipe vire sur ce compte.

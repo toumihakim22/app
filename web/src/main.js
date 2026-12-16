@@ -30,7 +30,8 @@ const state = {
   clChart: "jour",
   clClips: "recent",
   // payAt : opération visée par l'adresse dont la page de Paiements est demandée au serveur (admPayTarget, web/src/admin).
-  adm: { userQ: "", userStatus: "Tous", userRole: "Tous les rôles", campQ: "", campStatus: "Toutes", modStatus: "En attente", modSort: "recent", payTab: "retraits", payAt: "", msgFilter: "all" },
+  // crStatus, crQ : Vérification des clippers (statut d'examen affiché, recherche ; web/src/admin/17-verification.js).
+  adm: { userQ: "", userStatus: "Tous", userRole: "Tous les rôles", campQ: "", campStatus: "Toutes", modStatus: "En attente", modSort: "recent", payTab: "retraits", payAt: "", msgFilter: "all", crStatus: "pending", crQ: "" },
   ag: { q: "", status: "Toutes", clipStatus: "Toutes", msgFilter: "all" },
   // Page affichée de chaque longue liste et filtres de cette page (paged, web/src/ui.js) : { nom: { filters, page } }.
   pages: {},
@@ -67,8 +68,8 @@ function parseRoute() {
 }
 
 // Pages dont le 3e segment est l'objet de la page (gardé dans l'adresse, rechargement possible) : la valeur est l'entrée
-// de navigation affichée comme courante. Messages : la conversation ouverte.
-const ITEM_PAGES = { "clipper/agence": "decouvrir", "admin/utilisateur": "utilisateurs", "agence/paiement": "budget", "clipper/messages": "messages", "clipper/academie": "academie", "agence/messages": "messages", "admin/messages": "messages" };
+// de navigation affichée comme courante. Messages : la conversation ouverte ; Vérification des clippers : le clipper examiné.
+const ITEM_PAGES = { "clipper/agence": "decouvrir", "admin/utilisateur": "utilisateurs", "agence/paiement": "budget", "clipper/messages": "messages", "clipper/academie": "academie", "agence/messages": "messages", "admin/messages": "messages", "admin/verification": "verification" };
 // Pages sans entrée propre dans la navigation : l'onglet Agences de Découvrir.
 const NAV_PARENT = { "clipper/agences": "decouvrir" };
 const navView = (area, view) => ITEM_PAGES[`${area}/${view}`] || NAV_PARENT[`${area}/${view}`] || view;
@@ -839,6 +840,7 @@ root.addEventListener("input", (e) => {
   if (k === "camp-q") { state.camp.q = e.target.value; return render(); }
   if (k === "camp-aq") { state.camp.aq = e.target.value; return render(); }
   if (k === "adm-user-q") { state.adm.userQ = e.target.value; return render(); }
+  if (k === "adm-cr-q") { state.adm.crQ = e.target.value; return render(); }
   if (k === "adm-camp-q") { state.adm.campQ = e.target.value; return render(); }
   if (k === "ag-q") { state.ag.q = e.target.value; return render(); }
   if (e.target.hasAttribute("data-autogrow")) autogrow(e.target);

@@ -53,6 +53,9 @@ function cAccueil() {
   // Clips déjà soumis mais plus aucun compte vérifié : une alerte discrète (les premiers pas en font l'étape 1).
   const socialAlert = !pubs.length || hasVerified ? ""
     : `<div class="mt-6">${alertBox("info", `${t("Vérifiez au moins un compte social : seuls les clips publiés depuis un compte vérifié sont acceptés.")} ${clSocialLink(t("Vérifier mes comptes"))}`)}</div>`;
+  // Demande d'informations de l'équipe sur le profil : un rappel, sans rien bloquer (la réponse se fait dans Profil).
+  const reviewAlert = u.verification !== "info" ? ""
+    : `<div class="mt-6">${alertBox("warning", `${t("L'équipe {brand} demande des informations pour vérifier votre profil. Votre activité continue normalement.")} <a href="${CL_VERIFY_HREF}" class="${btn("link")}">${t("Répondre")}</a>`)}</div>`;
 
   const ops = myTx().slice(0, 4);
   const opsCard = card(`${cardHeader(t("Dernières opérations"), "", ops.length ? clLink("#/clipper/portefeuille", t("Tout voir")) : "")}
@@ -110,6 +113,7 @@ function cAccueil() {
   return `${pageHeader(t("Bonjour {name}", { name: clFirst(u) }), t("Voici votre activité au {date}", { date: date(clToday()) }), submitBtn)}
     ${onboarding}
     ${socialAlert}
+    ${reviewAlert}
     <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-5">${clWalletCard({ curve: true })}${opsCard}</div>
     ${near ? `<div class="mt-4">${alertBox("info", t("Plus que {views} sur « {title} » pour être payé.", { views: `<strong class="font-semibold">${plural(near.left, "vue", "vues")}</strong>`, title: bidi(near.c.title) }))}</div>` : ""}
     ${stats}

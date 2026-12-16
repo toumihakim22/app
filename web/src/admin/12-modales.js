@@ -1,4 +1,4 @@
-// Espace Admin (12/16) : fenêtres (modales).
+// Espace Admin (12/17) : fenêtres (modales).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Modales ----------
@@ -24,7 +24,7 @@ LIVE.admViews = (d) => {
 };
 
 // Motif d'un refus (campagne et décision sur un recours : 300 caractères, badge : 200) : compteur en direct (« 12 / 300 », de gauche à droite).
-LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${state.modal && ["adm-refuse", "adm-appeal-decide", "suspend", "adm-tx", "adm-delete", "adm-team-suspend"].includes(state.modal.type) ? 300 : 200}` });
+LIVE.admReason = (d) => ({ count: `${fmt(String(d.reason || "").length)}${NB}/${NB}${!state.modal ? 200 : state.modal.type === "adm-cr-decide" ? ADM_REVIEW_MAX : ["adm-refuse", "adm-appeal-decide", "suspend", "adm-tx", "adm-delete", "adm-team-suspend"].includes(state.modal.type) ? 300 : 200}` });
 
 // Motifs fréquents de refus d'une campagne : [puce, texte inséré dans le motif], sources françaises. Le texte est
 // inséré dans la langue affichée : le motif est un message libre de l'admin, envoyé tel qu'il le lit.
@@ -215,6 +215,8 @@ function adminModal() {
   if (m.type === "adm-fin-entry") return admFinEntryModal(m);
   // Équipe (16-equipe.js) : invitation, invitation envoyée, droits et suspension d'un membre.
   if (m.type.startsWith("adm-team-")) return admTeamModal(m, cancel);
+  // Vérification des clippers (17-verification.js) : refus ou demande d'informations, avec son texte.
+  if (m.type.startsWith("adm-cr-")) return admReviewModal(m, cancel);
   // Suppression d'une leçon : définitive, après confirmation.
   if (m.type === "adm-lesson-delete") {
     const l = admLessonById(m.id);

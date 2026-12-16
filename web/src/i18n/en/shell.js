@@ -485,3 +485,8 @@ Object.assign(I18N.en, {
   "Recevoir un nouveau code": "Get a new code",
   "Bienvenue dans l'équipe": "Welcome to the team",
 });
+
+// Badge « Vérifié » d'un clipper (nameWithBadge, ui.js).
+Object.assign(I18N.en, {
+  "Clipper vérifié": "Verified clipper",
+});

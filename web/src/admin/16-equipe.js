@@ -1,4 +1,4 @@
-// Espace Admin (16/16) : équipe (#/admin/equipe), réservée à l'accès complet.
+// Espace Admin (16/17) : équipe (#/admin/equipe), réservée à l'accès complet.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Comptes de l'équipe et leurs droits (GET /api/admin/team, lib/server/services/team.ts). Un membre a l'accès complet ou
 // seulement certains domaines (ADM_TEAM_AREAS). Inviter un membre crée son compte sans mot de passe : il reçoit par email

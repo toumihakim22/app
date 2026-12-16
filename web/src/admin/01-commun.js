@@ -2,7 +2,8 @@
 // Chaque action passe par l'API : les effets sont visibles immédiatement par les clippers et les agences.
 // Rendu selon docs/design-system.md §6.4 (recettes et helpers de ui.js). Les helpers locaux sont préfixés « adm ».
 // Pages hors navigation : fiche d'un utilisateur (#/admin/utilisateur/<id>, ITEM_PAGES dans main.js : « Utilisateurs »
-// reste l'entrée courante) et « Mon compte » (#/admin/compte, ouverte par le menu du compte).
+// reste l'entrée courante) et « Mon compte » (#/admin/compte, ouverte par le menu du compte). L'examen du profil d'un
+// clipper a l'adresse de sa page : #/admin/verification/<id> (17-verification.js).
 // Fiches d'examen (modales) : campagne (adm-camp) et clip (adm-clip), ouvertes sur place depuis chaque liste, ou par les
 // adresses #/admin/campagnes/<id> et #/admin/moderation/<id> (liens des notifications, applyRouteItem dans main.js).
 // Tout nom d'agence ou de clipper affiché ici mène à sa fiche (admUserLink).
@@ -18,6 +19,7 @@
 const ADMIN_NAV = [
   { id: "apercu", label: "Vue d'ensemble", short: "Aperçu", icon: "home", area: "complet" },
   { id: "utilisateurs", label: "Utilisateurs", icon: "users", area: "comptes" },
+  { id: "verification", label: "Vérification des clippers", short: "Vérification", icon: "checkCircle", area: "comptes" },
   { id: "campagnes", label: "Campagnes", icon: "target", area: "campagnes" },
   { id: "moderation", label: "Modération des clips", short: "Clips", icon: "shield", area: "clips" },
   { id: "retraits", label: "Paiements", icon: "wallet", area: "argent" },
@@ -54,6 +56,8 @@ const admCanListClips = () => admCan("clips", "campagnes", "comptes", "argent");
 // Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées, envoyés avec l'état (l'équipe ne reçoit
 // plus tous les comptes, voir « Pages de l'équipe » plus bas).
 const admUserCounts = () => db.userCounts || { total: 0, clippers: 0, agencies: 0, admins: 0, suspendedClippers: 0, deletionRequests: 0 };
+// Clippers par statut d'examen de leur profil (page « Vérification des clippers », 17-verification.js).
+const admReviewCounts = () => admUserCounts().clipperReviews || { pending: 0, reviewing: 0, info: 0, verified: 0, rejected: 0 };
 // Compteurs des clips, envoyés avec l'état (l'équipe ne reçoit plus tous les clips, voir « Clips de l'équipe, page par
 // page » plus bas) : par statut, total, vues des clips validés, clips en attente sous le seuil de paiement (under).
 const admClipCounts = () => db.clipCounts || { pending: 0, validated: 0, refused: 0, total: 0, views: 0, under: 0 };
@@ -77,6 +81,7 @@ const admAppealOf = (p) => admAppeals().find((a) => a.publicationId === p.id) ||
 const adminBadge = (id) => ({
   moderation: admClipCounts().pending + admPendingAppeals().length, retraits: pendingWithdrawals().length + pendingRecharges().length,
   campagnes: db.campaigns.filter((c) => c.status === "En attente").length, utilisateurs: admPendingBadges().length + admPendingDeletions().length,
+  verification: admReviewCounts().pending,
 }[id] || 0);
 
 // ---------- Helpers locaux ----------
@@ -169,9 +174,9 @@ const admUserHref = (u) => `#/admin/utilisateur/${encodeURIComponent(u.id)}`;
 // Compte supprimé : texte simple. inModal : dans une fiche, le lien la referme avant d'ouvrir le profil.
 // Membre de l'équipe sans le domaine des comptes : le nom seul (les fiches des comptes ne lui sont pas ouvertes).
 function admUserLink(u, cls = "", { inModal = false } = {}) {
-  if (u && u.id && userById(u.id) && !admCan("comptes")) return `<span class="inline-flex min-w-0 max-w-full items-center gap-1 ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</span>`;
+  if (u && u.id && userById(u.id) && !admCan("comptes")) return `<span class="inline-flex min-w-0 max-w-full items-center gap-1 ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5", verifiedLabel(u)) : ""}</span>`;
   if (!u || !u.id || !userById(u.id)) return `<span class="min-w-0 truncate ${cls}">${esc(u && u.name ? shownName(u.name) : t("Compte supprimé"))}</span>`;
-  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: shownName(u.name) }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5") : ""}</a>`;
+  return `<a href="${admUserHref(u)}"${inModal ? ' data-action="close-modal"' : ""} title="${esc(t("Voir le profil de {name}", { name: shownName(u.name) }))}" class="${HIT} inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm underline-offset-2 transition-colors duration-150 hover:underline ${FOCUS} ${cls}"><span class="min-w-0 truncate">${bidi(u.name)}</span>${u.verified ? verifiedBadge("size-3.5", verifiedLabel(u)) : ""}</a>`;
 }
 // Fiche ouverte depuis une liste : en remplacement de rien (page), ou par-dessus une autre fiche (openStacked, main.js) ;
 // la fiche demandée qui est déjà celle d'en dessous revient simplement (campagne → clip → sa campagne).
@@ -237,6 +242,10 @@ const admIsTxPage = (url) => url.startsWith(ADM_TX_API);
 // n'est ajouté à db.
 const ADM_TEAM_API = "/api/admin/team";
 const admIsTeamPage = (url) => url === ADM_TEAM_API;
+// Examen du profil d'un clipper (GET /api/admin/clippers/<id>/verification : statut et historique) : une page de plus,
+// redemandée avec l'état ; son compte arrive par la liste des comptes (admUsers).
+const admReviewApi = (id) => `/api/admin/clippers/${encodeURIComponent(id)}/verification`;
+const admIsReviewPage = (url) => /^\/api\/admin\/clippers\/[^/]+\/verification$/.test(url);
 
 // Adresse d'une page : filtres dans un ordre fixe (même page, même adresse) ; ids et pays triés.
 const admPageUrl = (path, q) => { const query = q.toString(); return `${path}${query ? `?${query}` : ""}`; };
@@ -251,10 +260,11 @@ function admClipUrl({ status, sort, user, campaign, ids, page } = {}) {
   if (page) q.set("page", String(page));
   return admPageUrl("/api/admin/clips", q);
 }
-function admUserUrl({ role, status, q: text, countries, ids, page } = {}) {
+function admUserUrl({ role, status, verification, q: text, countries, ids, page } = {}) {
   const q = new URLSearchParams();
   if (role) q.set("role", role);
   if (status) q.set("status", status);
+  if (verification) q.set("verification", verification);
   if (text) q.set("q", text);
   if (countries && countries.length) q.set("countries", admSorted(countries));
   if (ids && ids.length) q.set("ids", admSorted(ids));
@@ -286,7 +296,7 @@ function admTxAdd(list) {
 // Contenu d'une page ajouté à db : comptes et leurs parrains, opérations et leurs titulaires, ou clips (et autres
 // plateformes de leurs envois) et leurs auteurs.
 function admPageAdd(url, r) {
-  if (admIsTeamPage(url)) return;
+  if (admIsTeamPage(url) || admIsReviewPage(url)) return;
   if (admIsUserPage(url)) return admUsersAdd([...(r.items || []), ...(r.related || [])]);
   if (admIsTxPage(url)) { admTxAdd(r.items); return admUsersAdd(r.users); }
   const fresh = new Map([...(r.items || []), ...(r.related || [])].map((p) => [p.id, p]));
@@ -327,9 +337,9 @@ function admPageRetry(url) {
   render();
 }
 // Clips des modales ouvertes (fiche, validation, refus, relevé, propriété), du dessus jusqu'à la première ; comptes des
-// modales de suspension, de badge et de suppression ; opération de la modale d'un paiement.
+// modales de suspension, de badge, de suppression et de décision sur un clipper ; opération de la modale d'un paiement.
 const ADM_CLIP_MODALS = ["adm-clip", "adm-validate", "adm-ownership", "reject", "views"];
-const ADM_USER_MODALS = ["suspend", "adm-verify", "adm-delete"];
+const ADM_USER_MODALS = ["suspend", "adm-verify", "adm-delete", "adm-cr-decide"];
 const ADM_TX_MODALS = ["adm-tx"];
 function admModalChain() {
   const list = [];
@@ -381,13 +391,13 @@ const admTxView = (key, params) => admPageView(admTxUrl({ ...params, page: pageO
 // Page pas encore là : chargement, ou erreur avec « Réessayer ». inModal : dans une fiche (texte simple, état vide sans carte).
 // one : un seul compte demandé (fiche d'un utilisateur).
 function admPageWaiting(e, { inModal = false, one = false } = {}) {
-  const users = admIsUserPage(e.url), txs = admIsTxPage(e.url), team = admIsTeamPage(e.url);
+  const users = admIsUserPage(e.url), txs = admIsTxPage(e.url), team = admIsTeamPage(e.url), review = admIsReviewPage(e.url);
   if (e.error && !e.loading) {
     const retry = `<button type="button" data-action="adm-page-retry" data-value="${esc(e.url)}" class="${btn("secondary")}">${t("Réessayer")}</button>`;
-    const title = team ? t("Équipe indisponible") : txs ? t("Opérations indisponibles") : !users ? t("Clips indisponibles") : one ? t("Compte indisponible") : t("Comptes indisponibles");
+    const title = review ? t("Examen indisponible") : team ? t("Équipe indisponible") : txs ? t("Opérations indisponibles") : !users ? t("Clips indisponibles") : one ? t("Compte indisponible") : t("Comptes indisponibles");
     return emptyState("alert", title, esc(tServer(e.error)), retry, inModal ? { inCard: true } : undefined);
   }
-  const msg = `<p class="text-small text-fg-muted" role="status">${team ? t("Chargement de l'équipe…") : txs ? t("Chargement des opérations…") : !users ? t("Chargement des clips…") : one ? t("Chargement du compte…") : t("Chargement des comptes…")}</p>`;
+  const msg = `<p class="text-small text-fg-muted" role="status">${review ? t("Chargement de l'examen…") : team ? t("Chargement de l'équipe…") : txs ? t("Chargement des opérations…") : !users ? t("Chargement des clips…") : one ? t("Chargement du compte…") : t("Chargement des comptes…")}</p>`;
   return inModal ? `<div class="mt-3">${msg}</div>` : card(msg);
 }
 // Alerte d'une autre page en erreur, sous la page affichée, avec « Réessayer ».
