@@ -116,6 +116,20 @@ function handleClipperSubmit(form, data) {
     }
     return act("POST", `/api/clips/${encodeURIComponent(id)}/appeal`, { message, proof }, t("Contestation envoyée : l'équipe {brand} va revoir votre clip"), () => { state.modal = null; });
   }
+  if (form === "cl-verification") {
+    // Mêmes contrôles que le serveur (clipperAnswerSchema) : 10 caractères au moins, 3 captures au plus (facultatives).
+    // Garde-fou de taille : l'ensemble reste sous la limite d'une requête (4,5 Mo chez Vercel), captures comprises.
+    const formEl = root.querySelector('form[data-form="cl-verification"]'), message = String(data.message || "").trim();
+    const files = CL_ANSWER_FILES.map((k) => String(data[k] || "")).filter(Boolean);
+    if (message.length < 10) return markInvalid(formEl, "message", t("Expliquez votre réponse en 10 caractères au moins."));
+    if (files.reduce((n, f) => n + f.length, 0) > CL_ANSWER_MAX_CHARS) {
+      markInvalid(formEl, "file1", t("Justificatifs trop lourds : retirez-en un ou choisissez des captures plus légères."));
+      const pick = formEl && formEl.querySelector('input[data-image-input="file1"]');
+      if (pick) pick.focus();
+      return;
+    }
+    return act("POST", "/api/me/verification", { message, files }, t("Réponse envoyée : l'équipe {brand} va reprendre l'examen de votre profil"));
+  }
   if (form === "cl-msg") {
     const c = campaignById(state.route.item || ""), body = String(data.body || "").trim();
     if (!c || !body) return;

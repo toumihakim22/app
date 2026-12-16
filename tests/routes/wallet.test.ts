@@ -52,6 +52,8 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   assert.ok(all.filter((r) => r.status === 400).every((r) => r.data.error === "Solde disponible insuffisant (0 DA)"));
   let s = await state(clipper);
   assert.deepEqual([s.me.available, s.me.pending, s.me.earned], [0, 0, 8_000]);
+  // Portefeuille : retraits versés et en cours, montants demandés (frais compris).
+  assert.deepEqual([s.me.withdrawn, s.me.withdrawing], [0, 8_000]);
   const instant = s.transactions.find((t: Tx) => t.type === "retrait" && t.fee > 0) as Tx;
   assert.deepEqual([instant.amount, instant.fee, instant.status, instant.method, instant.payoutAccount, instant.label], [-3_000, 100, "En cours", "BaridiMob", BARIDIMOB, "Retrait instantané vers BaridiMob"]);
   // Équipe : ses deux retraits en cours, chacun le premier du clipper tant qu'aucun n'est validé (alerte de la prime de
@@ -81,6 +83,9 @@ test("retrait : moyen de retrait, minimum, gains retirables après le délai, fr
   ok(await review(team, other.id, { approve: false, reason: "Compte de retrait invalide" }), "retrait refusé");
   s = await state(clipper);
   assert.equal(s.me.available, 5_000);
+  // Gains validés = rétention + retirable + retraits en cours + retraits versés (le retrait refusé est rendu).
+  assert.deepEqual([s.me.withdrawn, s.me.withdrawing], [3_000, 0]);
+  assert.equal(s.me.earned, s.me.pending + s.me.available + s.me.withdrawing + s.me.withdrawn);
   assert.ok(s.notifications.some((n: Note) => n.text === "Votre retrait de 5 000 DA a été refusé : Compte de retrait invalide."));
   // Une demande des gains d'un autre : impossible, le solde est celui du compte connecté (aucun identifiant accepté).
   fails(await withdraw(await signup("clipper"), 2_000), 400, "Ajoutez d'abord un moyen de retrait");

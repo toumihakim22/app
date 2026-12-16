@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "../../lib/server/db";
 import { clearJwksCache } from "../../lib/server/jwt";
-import { admin, ok, PASSWORD, signup, state } from "./actors";
+import { admin, liveCampaign, ok, PASSWORD, signup, state, videoUrl } from "./actors";
 import { client, ORIGIN, setEnv, withTestDb, type ApiResult, type Client } from "./harness";
 import { cookieOptions } from "./next-headers";
 
@@ -200,6 +200,8 @@ test("inscription avec Google : état, PKCE S256 et nonce ; cookie du parcours p
   const { me } = await state(c);
   assert.deepEqual({ role: me.role, email: me.email, name: me.name, hasPassword: me.hasPassword, providers: me.providers }, { role: "clipper", email: who.email, name: "Yanis Google", hasPassword: false, providers: ["google"] });
   assert.equal(me.consent.required, true, "conditions d'utilisation demandées à l'écran suivant");
+  // Vérification des clippers : profil « en attente d'examen » dès la création, comme une inscription par email.
+  assert.deepEqual({ verification: me.verification, verified: me.verified, history: me.verificationHistory }, { verification: "pending", verified: false, history: [] });
   assert.equal((await usersWithEmail(who.email)).length, 1);
   assert.deepEqual(await linksOf(me.id), [`google:${who.sub}`]);
 
@@ -226,6 +228,29 @@ test("inscription avec Discord en agence : PKCE S256, pas de « prompt=none », 
   const { me } = await state(c);
   assert.deepEqual({ role: me.role, email: me.email, name: me.name, providers: me.providers }, { role: "agence", email: who.email, name: "Studio Discord", providers: ["discord"] });
   assert.deepEqual(await linksOf(me.id), [`discord:${who.sub}`]);
+  assert.equal(me.verification, "none", "badge des agences : aucune demande, sans examen de clipper");
+});
+
+test("inscription avec Discord en clipper : espace clipper ouvert tout de suite, premier clip validé et gain calculé, profil toujours « en attente d'examen »", async () => {
+  const team = await admin(), agency = await signup("agence");
+  const live = await liveCampaign(agency, team);
+  const c = client({ ip: ip() }), who = person("clipper-discord", { name: "Rania Discord" });
+  opened(await signIn(c, "discord", who, "mode=signup&role=clipper"));
+  let { me } = await state(c);
+  assert.deepEqual({ role: me.role, providers: me.providers, verification: me.verification, history: me.verificationHistory }, { role: "clipper", providers: ["discord"], verification: "pending", history: [] });
+  // Écran des conditions, puis le travail sans attendre l'équipe : compte TikTok vérifié, campagne rejointe, clip envoyé.
+  ok(await c("POST", "/api/me/consent", { terms: true, adult: true }), "conditions acceptées");
+  const handle = `rania${n}`;
+  const social = ok(await c("POST", "/api/social", { platform: "TikTok", handle }), "compte TikTok ajouté").data.id as string;
+  ok(await c("POST", `/api/social/${social}/verify`), "compte TikTok vérifié");
+  ok(await c("POST", `/api/campaigns/${live}/membership`, { joined: true }), "campagne rejointe avant tout examen");
+  const sent = ok(await c("POST", "/api/clips", { campaignId: live, title: "Premier clip", links: [{ platform: "TikTok", url: videoUrl({ handles: { TikTok: handle } }, "TikTok") }] }), "clip envoyé avant tout examen");
+  const [clip] = sent.data.ids as string[];
+  ok(await team("POST", `/api/clips/${clip}/views`, { views: 12_000, likes: 500 }), "vues relevées");
+  ok(await team("POST", `/api/clips/${clip}/review`, { approve: true }), "clip validé");
+  ({ me } = await state(c));
+  assert.ok(me.earned > 0, "gain calculé");
+  assert.equal(me.verification, "pending", "l'examen du profil suit son cours à part");
 });
 
 test("compte existant : même adresse (écrite autrement) reliée au compte, sans doublon ; reconnu ensuite par l'identifiant du fournisseur", async () => {

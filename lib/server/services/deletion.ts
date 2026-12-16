@@ -16,6 +16,7 @@ import { audit, logActivity, notify, notifyTeam, type Tx } from "../events";
 import { badRequest, conflict, notFound } from "../http";
 import { link } from "../links";
 import { deleteMedia } from "../media";
+import { eraseClipperReviews } from "./clipper-review";
 import { verifyPassword } from "../password";
 import { getSettings, type Settings } from "../settings";
 import { balances } from "./money";
@@ -130,7 +131,7 @@ export async function cancelDeletion(user: User) {
  *   moyen et compte de retrait, présentation, comptes sur les plateformes, photos, badge, code de parrainage ; le compte
  *   est suspendu, la connexion impossible ;
  * - supprimé : sessions, comptes Google, Apple ou Discord reliés, comptes sociaux vérifiés, appareils connus, codes
- *   envoyés par email, ses notifications ;
+ *   envoyés par email, ses notifications, l'historique de l'examen de son profil (clipper) et ses justificatifs ;
  * - son nom est remplacé dans le journal d'activité, les notifications des autres comptes et, pour une agence, la marque
  *   de ses campagnes ;
  * - gardé pour la comptabilité et les décisions passées : opérations, factures et reçus (avec le client figé à leur
@@ -160,6 +161,8 @@ export async function anonymizeAccount(admin: User, id: string, reason?: string)
     await tx.delete(schema.knownDevices).where(eq(schema.knownDevices.userId, u.id));
     await tx.delete(schema.emailCodes).where(eq(schema.emailCodes.email, u.email));
     await tx.delete(schema.notifications).where(eq(schema.notifications.userId, u.id));
+    // Examen du profil d'un clipper : historique et justificatifs (le journal d'audit garde les décisions).
+    await eraseClipperReviews(tx, u.id);
     // Son nom dans les textes libres : journal d'activité et notifications des autres comptes (mot entier, replaceName).
     for (const table of [schema.activity, schema.notifications]) {
       for (const r of await tx.select({ id: table.id, text: table.text }).from(table).where(sql`strpos(${table.text}, ${u.name}) > 0`)) {

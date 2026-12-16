@@ -41,6 +41,8 @@ export type ReferralRewardRow = Row<typeof schema.referralRewards.$inferSelect, 
 export type LessonRow = Row<typeof schema.lessons.$inferSelect, "createdAt" | "updatedAt">;
 /** Mouvement d'argent du registre (lib/server/ledger.ts) : jamais modifié ni effacé. */
 export type LedgerRow = Row<typeof schema.ledgerEntries.$inferSelect, "occurredAt" | "createdAt">;
+/** Étape de l'examen du profil d'un clipper (décision de l'équipe, réponse du clipper) ; justificatifs en data URL. */
+export type ClipperReviewRow = Row<typeof schema.clipperReviews.$inferSelect, "createdAt">;
 
 export type Store = {
   version: number;
@@ -63,6 +65,7 @@ export type Store = {
   referralRewards: ReferralRewardRow[];
   lessons: LessonRow[];
   ledger: LedgerRow[];
+  clipperReviews: ClipperReviewRow[];
   settings: Partial<Settings>;
   /** Session du navigateur (l'équivalent du cookie cb_session). */
   session: { userId: string; expiresAt: number } | null;
@@ -75,7 +78,7 @@ export const STORAGE_KEY = `clipboost-offline-v${VERSION}`;
 
 export const emptyStore = (): Store => ({
   version: VERSION, users: [], emailCodes: [], campaigns: [], members: [], publications: [], transactions: [],
-  notifications: [], activity: [], oauth: [], social: [], snapshots: [], jobRuns: [], appeals: [], documents: [], messages: [], weeklyAwards: [], referralRewards: [], lessons: [], ledger: [], settings: {}, session: null,
+  notifications: [], activity: [], oauth: [], social: [], snapshots: [], jobRuns: [], appeals: [], documents: [], messages: [], weeklyAwards: [], referralRewards: [], lessons: [], ledger: [], clipperReviews: [], settings: {}, session: null,
 });
 
 // ---------- Persistance ----------
@@ -131,6 +134,11 @@ function upgrade(s: Store): Store {
     u.anonymizedAt ??= null;
     // Base d'avant l'écran « Équipe » (comme la migration 0029) : l'équipe garde l'accès complet.
     u.teamRights ??= null;
+  }
+  // Base d'avant la vérification des clippers (comme la migration 0030) : les clippers passent « en attente d'examen ».
+  if (!s.clipperReviews) {
+    s.clipperReviews = [];
+    for (const u of s.users) if (u.role === "clipper" && u.verification === "none" && u.anonymizedAt === null) u.verification = "pending";
   }
   // Base d'avant le client figé sur les factures et les reçus (comme la migration 0027) : le compte tel qu'il est.
   for (const d of s.documents) {
@@ -325,11 +333,14 @@ export function logActivity(db: Store, icon: string, text: string) {
 
 // ---------- Insertion avec les valeurs par défaut des colonnes ----------
 
-/** Un clipper reçoit son code de parrainage à la création (comme referralFields sur le serveur), sauf s'il est donné. */
+/**
+ * Un clipper reçoit son code de parrainage à la création (comme referralFields sur le serveur), sauf s'il est donné, et
+ * son profil est « en attente d'examen » par l'équipe (comme à l'inscription sur le serveur).
+ */
 export function insertUser(db: Store, v: Pick<UserRow, "id" | "role" | "email" | "passwordHash" | "name"> & Partial<UserRow>) {
   const row: UserRow = {
     contact: null, country: "Algérie", status: "Actif", level: "Nouveau", credit: 0, payoutMethod: null, payoutAccount: null, handles: {}, bio: "",
-    avatar: null, cover: null, verification: "none", verificationNote: null, locale: "fr", referredBy: null, deletionRequestedAt: null, anonymizedAt: null, teamRights: null, createdAt: Date.now(), ...v,
+    avatar: null, cover: null, verification: v.role === "clipper" ? "pending" : "none", verificationNote: null, locale: "fr", referredBy: null, deletionRequestedAt: null, anonymizedAt: null, teamRights: null, createdAt: Date.now(), ...v,
     referralCode: v.referralCode ?? (v.role === "clipper" ? newReferralCode(db) : null),
   };
   db.users.push(row);

@@ -6,6 +6,9 @@ import { fundingMove, gainMoves, rechargeMove, refundMove, withdrawalMoves } fro
 import { link } from "../../lib/server/links";
 import { AUDIT_REASON_MIN } from "../../lib/server/audit";
 import {
+  CLIPPER_ANSWER_CLOSED, CLIPPER_ONLY, clipperAnsweredText, clipperDecisionActivity, clipperDecisionError, clipperDecisionNotice, clipperReviewStatus, type ClipperDecision,
+} from "../../lib/server/clipper-review";
+import {
   amountChangedText, belowMin, clipRisk, endRefund, EXPECTED_COST_MISSING, feeExceedsAmount, fundingChangedText, fundingCost, HANDLE_INVALID, handlesAfterRemove, handlesAfterVerify, hasWithdrawalRisk,
   instantFee, instantFeeTooHighText, isHighRisk, isTeamCampaign, keepsWeekReading, normalizeHandle, OWNERSHIP_UNCONFIRMED, ownershipConfirmedNote, ownershipConfirmedText, ownershipDecision, ownershipPayable,
   payoutChangedText, payoutDelta, RISK_UNCONFIRMED, RISK_WINDOW_DAYS, riskAcceptedText, sentence, SOCIAL_ALREADY_VERIFIED, SOCIAL_NOT_FOUND, SOCIAL_TAKEN, socialLinkError, socialRemovedText,
@@ -628,6 +631,17 @@ export function balances(db: Store, userId: string) {
   return { available, pending, earned };
 }
 
+/** Retraits d'un clipper en DA, montants demandés (money.ts, withdrawalTotals) : versés (validés) et en cours. */
+export function withdrawalTotals(db: Store, userId: string) {
+  let withdrawn = 0, withdrawing = 0;
+  for (const t of db.transactions) {
+    if (t.userId !== userId || t.type !== "retrait") continue;
+    if (t.status === "Validé") withdrawn -= t.amount;
+    else if (t.status === "En cours") withdrawing -= t.amount;
+  }
+  return { withdrawn, withdrawing };
+}
+
 /**
  * Demande de retrait d'un clipper vers son moyen de paiement enregistré ; refusée si ses frais atteignent le montant. Le
  * moyen et le compte sont enregistrés avec la demande (comme le serveur) : l'équipe vire sur ce compte.
@@ -799,6 +813,51 @@ export function reviewVerification({ db }: Ctx, admin: UserRow, id: string, inpu
     notify(db, u.id, "⚠️", reason ? `Le badge de vérification de votre agence a été retiré : ${sentence(reason)}` : "Le badge de vérification de votre agence a été retiré.", link.agencyProfile());
     logActivity(db, "🛡️", `Badge de vérification retiré à ${u.name} par ${admin.name}.`);
   }
+}
+
+// ---------- Vérification des clippers (clipper-review.ts) ----------
+// Mêmes règles que le serveur ; pas de journal d'audit hors ligne, et les justificatifs restent en data URL dans la
+// ligne de l'historique (pas de table media dans cette version).
+
+/** Historique de l'examen d'un clipper, du plus ancien au plus récent ; withAuthors : nom de l'auteur (équipe). */
+export function clipperReviewHistory(db: Store, userId: string, withAuthors = false) {
+  return db.clipperReviews.filter((r) => r.userId === userId).map((r) => ({
+    id: r.id, kind: r.kind, status: clipperReviewStatus(r.status), message: r.message, files: r.files, at: new Date(r.createdAt).toISOString(),
+    ...(withAuthors ? { authorName: db.users.find((u) => u.id === r.authorId)?.name ?? null } : {}),
+  }));
+}
+
+/** Fiche d'examen d'un clipper pour l'équipe : statut, note en cours, historique avec ses auteurs. */
+export function clipperReviewFor({ db }: Ctx, id: string) {
+  const u = db.users.find((x) => x.id === id);
+  if (!u || u.anonymizedAt !== null) throw notFound("Utilisateur introuvable");
+  if (u.role !== "clipper") throw badRequest(CLIPPER_ONLY);
+  return { status: clipperReviewStatus(u.verification), note: u.verificationNote, history: clipperReviewHistory(db, u.id, true) };
+}
+
+/** Décision de l'équipe : en cours d'examen, vérifié, refusé (motif obligatoire) ou informations demandées. */
+export function decideClipperReview({ db }: Ctx, admin: UserRow, id: string, input: { status: ClipperDecision; message?: string }) {
+  const u = db.users.find((x) => x.id === id);
+  if (!u || u.anonymizedAt !== null) throw notFound("Utilisateur introuvable");
+  if (u.role !== "clipper") throw badRequest(CLIPPER_ONLY);
+  const note = input.message?.trim() ?? "", next = input.status;
+  const error = clipperDecisionError(clipperReviewStatus(u.verification), next, note);
+  if (error) throw badRequest(error);
+  Object.assign(u, { verification: next, verificationNote: next === "rejected" || next === "info" ? note : null } satisfies Partial<UserRow>);
+  db.clipperReviews.push({ id: newId(), userId: u.id, authorId: admin.id, kind: "decision", status: next, message: note || null, files: [], createdAt: Date.now() });
+  const notice = clipperDecisionNotice(next, note);
+  if (notice) notify(db, u.id, notice.icon, notice.text, link.clipperVerification());
+  logActivity(db, "🪪", clipperDecisionActivity(next, u.name, admin.name));
+}
+
+/** Réponse du clipper à une demande d'informations : le profil repasse « en attente d'examen », l'équipe est prévenue. */
+export function answerClipperReview({ db }: Ctx, user: UserRow, input: { message: string; files: string[] }) {
+  const me = userOf(db, user.id);
+  if (me.role !== "clipper") throw badRequest(CLIPPER_ONLY);
+  if (me.verification !== "info") throw badRequest(CLIPPER_ANSWER_CLOSED);
+  Object.assign(me, { verification: "pending", verificationNote: null } satisfies Partial<UserRow>);
+  db.clipperReviews.push({ id: newId(), userId: me.id, authorId: me.id, kind: "reponse", status: "pending", message: input.message.trim(), files: input.files, createdAt: Date.now() });
+  notifyRole(db, "admin", "🪪", clipperAnsweredText(me.name), link.adminClipperReview(me.id));
 }
 
 // ---------- Comptes sociaux des clippers (social.ts) ----------

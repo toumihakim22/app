@@ -276,6 +276,10 @@ Object.assign(I18N.ar, {
   "Rejeté": "مرفوض",
   "Actif": "نشط",
   "Suspendu": "موقوف",
+  // Examen du profil d'un clipper (CLIPPER_REVIEW, ui.js)
+  "En attente d'examen": "في انتظار المراجعة",
+  "En cours d'examen": "قيد المراجعة",
+  "Informations complémentaires demandées": "مطلوب معلومات إضافية",
   // Filtres
   "Toutes": "الكل",
   "Tous": "الكل",
@@ -485,4 +489,9 @@ Object.assign(I18N.ar, {
   "Code expiré ?": "انتهت صلاحية الرمز؟",
   "Recevoir un nouveau code": "الحصول على رمز جديد",
   "Bienvenue dans l'équipe": "مرحبًا بك في الفريق",
+});
+
+// Badge « Vérifié » d'un clipper (nameWithBadge, ui.js).
+Object.assign(I18N.ar, {
+  "Clipper vérifié": "صانع مقاطع موثّق",
 });

@@ -10,6 +10,8 @@ import { PLATFORMS } from "../gradients";
 import { getSettings } from "../settings";
 import { USER_PAGE_SIZE } from "../validation";
 import { teamCan } from "../team";
+import { clipperReviewStatus, type ClipperReviewStatus } from "../clipper-review";
+import { clipperReviewCounts, lastAnswers } from "./clipper-review";
 import { deletionBlockers } from "./deletion";
 import { balancesOf } from "./money";
 import { socialView } from "./social";
@@ -30,11 +32,13 @@ export function publicUser(u: UserRow) {
  * Profil complet (soi-même ; tous les comptes pour l'admin). emailVerified : l'adresse a été vérifiée à l'inscription (code ou fournisseur).
  * referralCode : code de parrainage d'un clipper ; referredBy : identifiant de son parrain (l'admin affiche « Parrainé par »).
  * deletionRequestedAt : suppression demandée par le titulaire ; anonymizedAt : compte supprimé par l'équipe (services/deletion.ts).
+ * verification : badge d'une agence, ou statut de l'examen du profil d'un clipper (clipperReviewStatus) ;
+ * verificationNote : motif d'un refus ou informations demandées.
  */
 export function fullUser(u: UserRow) {
   return {
     ...publicUser(u), email: u.email, contact: u.contact, credit: u.credit, bio: u.bio, handles: u.handles, payoutMethod: u.payoutMethod, payoutAccount: u.payoutAccount,
-    cover: u.cover, verification: u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
+    cover: u.cover, verification: u.role === "clipper" && !u.anonymizedAt ? clipperReviewStatus(u.verification) : u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
     referralCode: u.referralCode, referredBy: u.referredBy,
     deletionRequestedAt: u.deletionRequestedAt?.toISOString() ?? null, anonymizedAt: u.anonymizedAt?.toISOString() ?? null,
   };
@@ -45,8 +49,9 @@ const deletionPending = (u: UserRow) => !!u.deletionRequestedAt && !u.anonymized
 
 /**
  * Comptes tels que l'équipe les reçoit : profil complet ; pour un clipper, ses soldes (une requête pour tous), ses comptes
- * sociaux dans l'ordre des plateformes et son nombre de filleuls (referrals, fiche du compte) ; pour un compte dont la
- * suppression est demandée, ce qui l'empêche encore (deletionBlockers : quelques comptes à la fois).
+ * sociaux dans l'ordre des plateformes, son nombre de filleuls (referrals, fiche du compte) et la date de sa réponse à
+ * une demande d'informations quand elle est la dernière étape de son examen (verificationAnsweredAt) ; pour un compte dont
+ * la suppression est demandée, ce qui l'empêche encore (deletionBlockers : quelques comptes à la fois).
  */
 export async function adminUserViews(db: Db, rows: UserRow[]) {
   const U = schema.users, SA = schema.socialAccounts;
@@ -58,6 +63,7 @@ export async function adminUserViews(db: Db, rows: UserRow[]) {
     ? await db.select({ id: U.referredBy, n: sql<string>`count(*)` }).from(U).where(inArray(U.referredBy, clipperIds)).groupBy(U.referredBy)
     : [];
   const referralsOf = new Map(referred.map((r) => [r.id, Number(r.n)]));
+  const answeredOf = await lastAnswers(db, clipperIds);
   const pending = rows.filter(deletionPending), settings = pending.length ? await getSettings() : null;
   const blockersOf = new Map(settings ? await Promise.all(pending.map(async (u) => [u.id, await deletionBlockers(db, u, settings)] as const)) : []);
   return rows.map((u) => ({
@@ -65,6 +71,7 @@ export async function adminUserViews(db: Db, rows: UserRow[]) {
     ...(u.role === "clipper" ? {
       socialAccounts: (socialOf.get(u.id) ?? []).sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)).map(socialView),
       referrals: referralsOf.get(u.id) ?? 0,
+      verificationAnsweredAt: answeredOf.get(u.id) ?? null,
     } : {}),
     ...(blockersOf.has(u.id) ? { deletionBlockers: blockersOf.get(u.id) } : {}),
   }));
@@ -87,7 +94,7 @@ export function teamUserView(view: TeamUserView, rights: readonly string[] | nul
 
 /**
  * Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées à traiter (vue d'ensemble, onglets de la
- * liste des utilisateurs).
+ * liste des utilisateurs), et de clippers par statut d'examen (clipperReviews, page « Vérification des clippers »).
  */
 export async function userCounts(db: Db) {
   const U = schema.users;
@@ -102,6 +109,7 @@ export async function userCounts(db: Db) {
   return {
     total: Number(r?.total ?? 0), clippers: Number(r?.clippers ?? 0), agencies: Number(r?.agencies ?? 0), admins: Number(r?.admins ?? 0),
     suspendedClippers: Number(r?.suspendedClippers ?? 0), deletionRequests: Number(r?.deletionRequests ?? 0),
+    clipperReviews: await clipperReviewCounts(db),
   };
 }
 
@@ -126,7 +134,7 @@ export async function adminUserWorkingSet(db: Db, ids: string[], { deletions = t
   return [...rows, ...(await referrersOf(db, rows))];
 }
 
-export type UserListQuery = { role?: "clipper" | "agence" | "admin"; status?: "Actif" | "Suspendu"; q?: string; countries?: string[]; ids?: string[]; page?: number };
+export type UserListQuery = { role?: "clipper" | "agence" | "admin"; status?: "Actif" | "Suspendu"; verification?: ClipperReviewStatus; q?: string; countries?: string[]; ids?: string[]; page?: number };
 // Recherche : le texte tel quel (% et _ ne sont pas des jokers).
 const likeOf = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -134,6 +142,7 @@ const likeOf = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
  * Une page de comptes pour l'équipe → { items, related, total, page, pageSize }, du plus récent au plus ancien.
  * Filtres : rôle, statut, recherche q dans le nom, l'email et le pays (countries : pays dont le nom traduit dans la langue
  * de l'interface contient la recherche, « Algeria » → Algérie). Une page au-delà de la dernière donne la dernière.
+ * verification : les clippers de ce statut d'examen, comptes supprimés exclus (« pending » compte aussi « none »).
  * ids : ces comptes seulement. related : les parrains des comptes de la page.
  */
 export async function adminUserPage(q: UserListQuery) {
@@ -144,9 +153,13 @@ export async function adminUserPage(q: UserListQuery) {
     total = rows.length;
   } else {
     const like = q.q ? likeOf(q.q) : null, countries = q.countries ?? [];
+    const review = q.verification
+      ? and(eq(U.role, "clipper"), isNull(U.anonymizedAt), q.verification === "pending" ? inArray(U.verification, ["pending", "none"]) : eq(U.verification, q.verification))
+      : undefined;
     const where = and(
       q.role ? eq(U.role, q.role) : undefined,
       q.status ? eq(U.status, q.status) : undefined,
+      review,
       like || countries.length
         ? or(...(like ? [ilike(U.name, like), ilike(U.email, like), ilike(U.country, like)] : []), countries.length ? inArray(U.country, countries) : undefined)
         : undefined,

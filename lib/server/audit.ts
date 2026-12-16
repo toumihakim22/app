@@ -15,6 +15,7 @@ export const AUDIT_GROUPS = {
   campagnes: ["campagne.publiee", "campagne.approuvee", "campagne.refusee", "campagne.pause", "campagne.reprise", "campagne.terminee", "campagne.budget"],
   argent: ["retrait.verse", "retrait.refuse", "recharge.confirmee", "recharge.refusee", "registre.correction", "registre.frais"],
   comptes: ["compte.suspendu", "compte.reactive", "compte.anonymise", "badge.accorde", "badge.refuse", "badge.retire", "2fa.reinitialisee",
+    "clipper.examen", "clipper.verifie", "clipper.refuse", "clipper.infos",
     "equipe.invitation", "equipe.droits", "equipe.suspendu", "equipe.reactive"],
   site: ["reglages.modifies", "export.transactions", "export.registre"],
 } as const satisfies Record<string, readonly AuditAction[]>;

@@ -29,6 +29,20 @@ export async function balances(db: Tx, userId: string): Promise<Balances> {
 }
 
 /**
+ * Retraits d'un clipper en DA, montants demandés (frais compris, comme ils sont retirés du solde) : withdrawn, versés
+ * (validés) ; withdrawing, en cours de traitement. Affichage seulement (portefeuille) : avec les soldes, earned = pending
+ * + available + withdrawing + withdrawn, les retraits refusés étant rendus au solde.
+ */
+export async function withdrawalTotals(db: Tx, userId: string): Promise<{ withdrawn: number; withdrawing: number }> {
+  const t = schema.transactions;
+  const [row] = await db.select({
+    withdrawn: sql<number>`coalesce(sum(case when ${t.type} = 'retrait' and ${t.status} = 'Validé' then -${t.amount} else 0 end), 0)`,
+    withdrawing: sql<number>`coalesce(sum(case when ${t.type} = 'retrait' and ${t.status} = 'En cours' then -${t.amount} else 0 end), 0)`,
+  }).from(t).where(eq(t.userId, userId));
+  return { withdrawn: Number(row?.withdrawn ?? 0), withdrawing: Number(row?.withdrawing ?? 0) };
+}
+
+/**
  * Soldes de plusieurs clippers en une seule requête (état de l'équipe, qui affiche le solde de chaque clipper) : les
  * mêmes sommes que balances, groupées par compte ; un compte sans opération a des soldes nuls.
  */

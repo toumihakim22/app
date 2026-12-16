@@ -1,4 +1,4 @@
-// Espace Admin (11/16) : fiches d'examen d'une campagne et d'un clip.
+// Espace Admin (11/17) : fiches d'examen d'une campagne et d'un clip.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Fiches d'examen ----------

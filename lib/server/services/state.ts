@@ -2,7 +2,7 @@ import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "../db";
 import type { User } from "../auth";
 import { getSettings } from "../settings";
-import { balancesOf } from "./money";
+import { balancesOf, withdrawalTotals } from "./money";
 import { notFound } from "../http";
 import { inferLink, type LinkContext } from "../links";
 import { configuredProviders } from "../oauth";
@@ -20,6 +20,7 @@ import { leaderboardState } from "./leaderboard";
 import { referralState } from "./referrals";
 import { consentState } from "./consent";
 import { closingRequested, deletionBlockers } from "./deletion";
+import { clipperReviewHistory } from "./clipper-review";
 import { academyState } from "./academy";
 import { alertRecipients, recentServerErrors } from "../monitoring";
 import { teamCan, type TeamAccess } from "../team";
@@ -190,7 +191,9 @@ export async function stateFor(user: User) {
       ...(balanceOf.get(user.id) ?? {}), hasPassword: user.passwordHash !== "", providers: OAUTH_PROVIDERS.filter((p) => providers.includes(p)),
       // Équipe : ses droits (null : accès complet), qui décident des pages affichées (web/src/admin).
       ...(isAdmin ? { teamRights: user.teamRights } : {}),
-      ...(isClipper ? { socialAccounts: socialOf(user.id) } : {}),
+      // Clipper : historique de l'examen de son profil par l'équipe (décisions, ses réponses, justificatifs), sans les noms de
+      // l'équipe ; ses retraits versés et en cours (withdrawn, withdrawing : portefeuille).
+      ...(isClipper ? { socialAccounts: socialOf(user.id), verificationHistory: await clipperReviewHistory(db, user.id), ...(await withdrawalTotals(db, user.id)) } : {}),
       // Conditions d'utilisation (clipper, agence) : à accepter avant tout (écran des conditions), ou date de l'acceptation.
       ...(consent ? { consent } : {}),
       // Suppression demandée (Paramètres) : ce qui l'empêche encore, pour que le titulaire sache quoi faire, et si elle est

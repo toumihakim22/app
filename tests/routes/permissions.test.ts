@@ -37,6 +37,7 @@ const ADMIN: Role[] = ["admin"], AGENCY: Role[] = ["agence"], CLIPPER: Role[] = 
 const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/admin/audit": { GET: ADMIN },
   "/api/admin/clips": { GET: ADMIN },
+  "/api/admin/clippers/[id]/verification": { GET: ADMIN, POST: ADMIN },
   "/api/agency/clips": { GET: AGENCY },
   "/api/admin/users": { GET: ADMIN },
   "/api/admin/finance": { GET: ADMIN },
@@ -85,6 +86,7 @@ const ROUTES: Record<string, Partial<Record<Method, Access>>> = {
   "/api/me": { PATCH: "user" },
   "/api/me/consent": { POST: ["clipper", "agence"] },
   "/api/me/deletion": { POST: ["clipper", "agence"], DELETE: ["clipper", "agence"] },
+  "/api/me/verification": { POST: CLIPPER },
   "/api/media/[id]": { GET: "public" },
   "/api/messages/read": { POST: ["clipper", "agence", "admin"] },
   "/api/notifications/read": { POST: "user" },
@@ -111,6 +113,8 @@ const CLIP_READERS: TeamAccess[] = ["clips", "campagnes", "comptes", "argent"];
 const TEAM: Record<string, TeamAccess[]> = {
   "GET /api/admin/audit": ["complet"],
   "GET /api/admin/clips": CLIP_READERS,
+  "GET /api/admin/clippers/[id]/verification": ["comptes"],
+  "POST /api/admin/clippers/[id]/verification": ["comptes"],
   "GET /api/admin/users": ["comptes"],
   "GET /api/admin/finance": ["argent"],
   "POST /api/admin/finance/entries": ["argent"],

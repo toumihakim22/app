@@ -272,6 +272,10 @@ Object.assign(I18N.en, {
   "Rejeté": "Rejected",
   "Actif": "Active",
   "Suspendu": "Suspended",
+  // Examen du profil d'un clipper (CLIPPER_REVIEW, ui.js)
+  "En attente d'examen": "Awaiting review",
+  "En cours d'examen": "Under review",
+  "Informations complémentaires demandées": "More information requested",
   // Filtres
   "Toutes": "All",
   "Tous": "All",
@@ -480,4 +484,9 @@ Object.assign(I18N.en, {
   "Code expiré ?": "Code expired?",
   "Recevoir un nouveau code": "Get a new code",
   "Bienvenue dans l'équipe": "Welcome to the team",
+});
+
+// Badge « Vérifié » d'un clipper (nameWithBadge, ui.js).
+Object.assign(I18N.en, {
+  "Clipper vérifié": "Verified clipper",
 });

@@ -21,6 +21,10 @@ export const link = {
   adminUser: (userId: string) => `#/admin/utilisateur/${userId}`,
   /** Profil de l'agence (badge de vérification accordé, refusé ou retiré). */
   agencyProfile: () => "#/agence/profil",
+  /** Carte « Vérification du profil » du clipper (décision de l'équipe, informations demandées). */
+  clipperVerification: () => "#/clipper/profil/verification",
+  /** Page « Vérification des clippers » de l'équipe, sur la fiche d'un clipper (réponse à une demande d'informations). */
+  adminClipperReview: (userId: string) => `#/admin/verification/${userId}`,
   /** Clip validé ou refusé. */
   clip: (publicationId: string) => `#/clipper/publications/${publicationId}`,
   /** Gain, retrait : l'opération dans le portefeuille du clipper. */

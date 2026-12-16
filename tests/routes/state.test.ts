@@ -106,13 +106,17 @@ test("état de chaque rôle : ses données seulement, sans champ réservé à un
     const u = page.users.find((x: Row) => x.id === who.id);
     assert.ok(u && typeof u.email === "string" && u.socialAccounts.length === 1, `auteur d'un clip de la page : ${who.id}`);
   }
-  // Compteurs des comptes : les totaux de leurs pages ; aucune suppression demandée ici (voir deletion.test.ts).
+  // Compteurs des comptes : les totaux de leurs pages ; aucune suppression demandée ici (voir deletion.test.ts). Examen
+  // des clippers : tous viennent de s'inscrire, en attente d'examen (voir clipper-verification.test.ts).
   const total = async (query: string) => ok(await team("GET", `/api/admin/users?${query}`), `comptes ${query}`).data.total as number;
+  const review = async (status: string) => total(`verification=${status}`);
   assert.deepEqual(t.userCounts, {
     total: await total(""), clippers: await total("role=clipper"), agencies: await total("role=agence"), admins: await total("role=admin"),
     suspendedClippers: await total("role=clipper&status=Suspendu"), deletionRequests: 0,
+    clipperReviews: { pending: await review("pending"), reviewing: await review("reviewing"), info: await review("info"), verified: await review("verified"), rejected: await review("rejected") },
   });
   assert.ok(t.userCounts.clippers >= 2 && t.userCounts.agencies >= 2);
+  assert.equal(t.userCounts.clipperReviews.pending, t.userCounts.clippers, "nouveaux clippers en attente d'examen");
   assert.ok(!("userCounts" in c) && !("userCounts" in a), "compteurs réservés à l'équipe");
 
   // Visiteur : campagnes actives par leurs champs publics.

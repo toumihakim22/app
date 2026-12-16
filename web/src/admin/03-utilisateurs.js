@@ -1,4 +1,4 @@
-// Espace Admin (3/16) : liste des utilisateurs et fiche d'un utilisateur.
+// Espace Admin (3/17) : liste des utilisateurs et fiche d'un utilisateur.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Utilisateurs ----------
@@ -321,8 +321,9 @@ function aUtilisateur() {
       ${delBlock(false)}`;
   }
 
-  // Clipper : gains, moyen de retrait, comptes sociaux, clips (décision possible depuis sa fiche) et retraits. Ses clips
-  // arrivent page par page (admClipList) ; leurs compteurs avec chaque page (tirets jusqu'à la première).
+  // Clipper : gains, examen de son profil (17-verification.js), moyen de retrait, comptes sociaux, clips (décision possible
+  // depuis sa fiche) et retraits. Ses clips arrivent page par page (admClipList) ; leurs compteurs avec chaque page
+  // (tirets jusqu'à la première).
   const clipKey = `adm-user-clips:${u.id}`, counts = (admClipView(clipKey, { user: u.id }).d || {}).counts, acc = admAccountValue(u.payoutAccount);
   const kpis = [
     kpi({ label: t("Gains totaux"), value: bigMoney(totalEarned(u)), sub: t("depuis l'inscription") }),
@@ -356,6 +357,7 @@ function aUtilisateur() {
   // amountLabel : texte source français, traduit par publicationsTable.
   return `${crumb(u.name)}${header}${delBlock(true)}
     <div class="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:mt-5 lg:gap-5 xl:grid-cols-4">${kpis.join("")}</div>
+    ${u.anonymizedAt ? "" : `<div class="mt-4 max-w-3xl lg:mt-5">${admReviewCard(u)}</div>`}
     <div class="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-2 lg:gap-5">${payout}${accounts}</div>
     ${sectionHeader(t("Clips"))}
     ${admClipList(clipKey, { user: u.id }, (items) => admPubTable(publicationsTable(items, { actions: admCan("clips"), amountLabel: "Gain", tag: admClipTags }), "xl"), emptyState("film", t("Aucun clip pour le moment"), t("Les clips soumis par ce clipper apparaîtront ici.")))}

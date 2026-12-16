@@ -1,4 +1,4 @@
-// Espace Admin (15/16) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
+// Espace Admin (15/17) : journal d'audit (#/admin/journal ; mission globale, phase 3 D).
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 // Données : GET /api/admin/audit (lib/server/services/audit-pages.ts), 50 opérations par page de la plus récente à la plus
 // ancienne, chargées à l'affichage de la page et gardées 15 s pour les mêmes filtres ; elles ne font pas partie de
@@ -24,6 +24,8 @@ const ADM_AUD_ACTIONS = {
   "registre.correction": "Correction du crédit d'une agence", "registre.frais": "Frais de prestataire de paiement",
   "compte.suspendu": "Compte suspendu", "compte.reactive": "Compte réactivé", "compte.anonymise": "Compte supprimé (données personnelles effacées)",
   "badge.accorde": "Badge de vérification accordé", "badge.refuse": "Demande de badge refusée", "badge.retire": "Badge de vérification retiré",
+  "clipper.examen": "Examen du profil d'un clipper commencé", "clipper.verifie": "Profil d'un clipper vérifié", "clipper.refuse": "Vérification d'un clipper refusée",
+  "clipper.infos": "Informations demandées à un clipper",
   "2fa.reinitialisee": "Double authentification remise à zéro",
   "equipe.invitation": "Membre de l'équipe invité", "equipe.droits": "Droits d'un membre de l'équipe modifiés",
   "equipe.suspendu": "Membre de l'équipe suspendu", "equipe.reactive": "Membre de l'équipe réactivé",
@@ -122,6 +124,10 @@ function admAudSummary(x) {
     // Droits notés au journal : les domaines, ou « complet » (accès complet) ; libellés de l'écran Équipe (16-equipe.js).
     case "equipe.invitation": parts.push(t("Droits : {rights}", { rights: esc(admTeamRightsText(d.rights)) })); break;
     case "equipe.droits": parts.push(t("Droits : {before} → {after}", { before: esc(admTeamRightsText(d.before)), after: esc(admTeamRightsText(d.after)) })); break;
+    // Vérification des clippers : statut du profil avant et après la décision (libellés de CLIPPER_REVIEW, ui.js).
+    case "clipper.examen": case "clipper.verifie": case "clipper.refuse": case "clipper.infos":
+      parts.push(t("Statut : {before} → {after}", { before: esc(clipperReviewLabel(d.before)), after: esc(clipperReviewLabel(d.after)) }));
+      break;
     case "compte.anonymise":
       parts.push(esc(t(d.role === "agence" ? "Agence" : "Clipper")));
       parts.push(d.requestedAt ? t("demandée par le titulaire le {date}", { date: date(d.requestedAt) }) : esc(t("sans demande dans l'application")));

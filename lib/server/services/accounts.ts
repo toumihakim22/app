@@ -168,7 +168,8 @@ export async function verifySignup(emailInput: string, code: string) {
     // Clipper : son code de parrainage, et son parrain si le code du lien est valable (sinon ignoré, comme le code d'un
     // compte de la même boîte mail).
     const referral = await referralFields(tx, { id, role: p.role, email }, p.ref);
-    await tx.insert(schema.users).values({ id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, ...referral });
+    // Clipper : profil « en attente d'examen » par l'équipe dès sa création, sans rien bloquer (lib/server/clipper-review.ts).
+    await tx.insert(schema.users).values({ id, role: p.role, email, passwordHash: p.passwordHash, name: p.name, contact: p.contact, country: p.country, verification: p.role === "clipper" ? "pending" : "none", ...referral });
     // Demande faite avant l'enregistrement des acceptations (sans consent) : l'écran des conditions les demandera.
     if (p.consent) await recordConsent(tx, id, { method: "inscription", version: p.consent.version, minAge: p.consent.minAge, locale: p.consent.locale, at: new Date(p.consent.at) });
     await logActivity(tx, p.role === "agence" ? "🏢" : "👤", `${p.name} s'est inscrit${p.role === "agence" ? " (agence)" : ""}.`);
@@ -222,7 +223,7 @@ export async function oauthSignIn(identity: OAuthIdentity, mode: OAuthMode, role
     const id = newId();
     user = await db.transaction(async (tx) => {
       const referral = await referralFields(tx, { id, role, email }, ref);
-      const [created] = await tx.insert(schema.users).values({ id, role, email, passwordHash: "", name, country: "Algérie", ...referral }).returning();
+      const [created] = await tx.insert(schema.users).values({ id, role, email, passwordHash: "", name, country: "Algérie", verification: role === "clipper" ? "pending" : "none", ...referral }).returning();
       await tx.insert(A).values({ provider: identity.provider, subject: identity.subject, userId: id, email });
       await logActivity(tx, role === "agence" ? "🏢" : "👤", `${name} s'est inscrit${role === "agence" ? " (agence)" : ""}.`);
       return created;

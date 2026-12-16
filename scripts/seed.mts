@@ -6,6 +6,8 @@ import * as schema from "../lib/server/db/schema";
 import { DEMO_DRAFT_LESSON } from "../lib/server/demo-academy";
 import { lessonCreatedText } from "../lib/server/academy";
 import { DEMO_APPEAL_MESSAGE, DEMO_PROOF_JPEG_BASE64 } from "../lib/server/demo-appeal";
+import { clipperDecisionActivity, clipperDecisionNotice } from "../lib/server/clipper-review";
+import { DEMO_CLIPPER_REVIEWS } from "../lib/server/demo-clipper-review";
 import { DEMO_CONTENDERS, demoLastWeek } from "../lib/server/demo-leaderboard";
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../lib/server/demo-referrals";
 import { demoThreads } from "../lib/server/demo-messages";
@@ -65,9 +67,13 @@ if (process.argv.includes("--demo")) {
   } else {
     const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
     const pwd = await hashPassword(DEMO_PASSWORD);
-    // Chaque clipper a son code de parrainage (celui de Yacine est fixe : DEMO_REFERRAL_CODE).
-    const U = (role: "clipper" | "agence", name: string, email: string, extra: Partial<typeof schema.users.$inferInsert> = {}) =>
-      ({ id: newId(), role, name, email, passwordHash: pwd, referralCode: role === "clipper" ? referralCode(randomBytes(8)) : null, ...extra });
+    // Chaque clipper a son code de parrainage (celui de Yacine est fixe : DEMO_REFERRAL_CODE) et son profil est examiné par
+    // l'équipe : décision d'exemple (lib/server/demo-clipper-review.ts), sinon « en attente d'examen » comme à l'inscription.
+    const review = (email: string) => DEMO_CLIPPER_REVIEWS.find((r) => r.email === email);
+    const U = (role: "clipper" | "agence", name: string, email: string, extra: Partial<typeof schema.users.$inferInsert> = {}) => ({
+      id: newId(), role, name, email, passwordHash: pwd, referralCode: role === "clipper" ? referralCode(randomBytes(8)) : null,
+      ...(role === "clipper" ? { verification: review(email)?.status ?? "pending" as const, verificationNote: review(email)?.message ?? null } : {}), ...extra,
+    });
     const yacine = U("clipper", "Yacine Benali", "yacine@loop.demo", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
     const amira = U("clipper", "Amira Khelifi", "amira@loop.demo", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
     const lina = U("clipper", "Lina Mansouri", "lina@loop.demo", { level: "Clipper Bronze", handles: { tiktok: "@lina.lol", youtube: "@lina.lol" }, createdAt: daysAgo(60) });
@@ -289,6 +295,16 @@ if (process.argv.includes("--demo")) {
     await db.insert(schema.messages).values(threads.messages.map((m) => ({ id: newId(), campaignId: m.campaignId, clipperId: m.clipperId, senderId: m.senderId, body: m.body, readAt: m.read ? daysAgo(m.days - 0.05) : null, createdAt: daysAgo(m.days) })));
     await db.insert(schema.notifications).values(threads.notes.flatMap((n) => (n.to === "admins" ? admins.map((a) => a.id) : [n.to])
       .map((userId) => ({ id: newId(), userId, icon: "💬", text: n.text, link: n.link, read: n.read, createdAt: daysAgo(n.days) }))));
+    // Examen des profils des clippers (lib/server/demo-clipper-review.ts) : décisions signées par le premier administrateur ;
+    // une demande d'informations est notifiée au clipper (comme decideClipperReview).
+    const clippers = [yacine, amira, lina];
+    const reviews = DEMO_CLIPPER_REVIEWS.map((r) => ({ ...r, u: clippers.find((u) => u.email === r.email)! }));
+    await db.insert(schema.clipperReviews).values(reviews.map((r) => ({ id: newId(), userId: r.u.id, authorId: admins[0].id, kind: "decision" as const, status: r.status, message: r.message, createdAt: daysAgo(r.days) })));
+    for (const r of reviews) {
+      acts.push([r.days, "🪪", clipperDecisionActivity(r.status, r.u.name, admins[0].name)]);
+      const notice = r.status === "info" ? clipperDecisionNotice(r.status, r.message ?? "") : null;
+      if (notice) notes.push([r.u, r.days, notice.icon, notice.text, link.clipperVerification()]);
+    }
     // Académie : les cinq leçons publiées viennent de la migration 0011 ; une leçon de plus en brouillon (français seul), rangée en dernier.
     const [{ last }] = await db.select({ last: max(schema.lessons.position) }).from(schema.lessons);
     await db.insert(schema.lessons).values({ ...DEMO_DRAFT_LESSON, position: (last ?? 0) + 1, createdAt: daysAgo(0.5), updatedAt: daysAgo(0.5) }).onConflictDoNothing();
@@ -301,7 +317,7 @@ if (process.argv.includes("--demo")) {
     const entries = await db.transaction((tx) => openLedger(tx));
     console.log(`Registre : ${entries} mouvements d'exemple enregistrés.`);
     console.log(`Données d'exemple créées (mot de passe des comptes d'exemple : ${DEMO_PASSWORD}).`);
-    console.log("Comptes : yacine@, amira@, lina@ (clippers), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @loop.demo.");
+    console.log("Comptes : yacine@ (clipper vérifié), amira@ (examen en cours), lina@ (informations demandées), agence@ (Tassili Sport), hoggar@ (badge demandé), djurdjura@ (agence vérifiée) — @loop.demo.");
   }
 }
 await close();

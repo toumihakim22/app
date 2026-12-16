@@ -1,4 +1,4 @@
-// Espace Admin (5/16) : score de risque, relevé des vues et modération des clips.
+// Espace Admin (5/17) : score de risque, relevé des vues et modération des clips.
 // Les fichiers de web/src/admin/ sont collés dans l'ordre de leur numéro par web/build.mjs (même portée).
 
 // ---------- Risque de fraude et relevé automatique des vues ----------
