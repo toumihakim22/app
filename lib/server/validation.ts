@@ -9,6 +9,7 @@ import { AUDIT_GROUP_NAMES, AUDIT_REASON_MAX, AUDIT_REASON_MIN } from "./audit";
 import { MIN_AGE_MAX, MIN_AGE_MIN } from "./legal";
 import { DELETION_CONFIRM_REQUIRED } from "./deletion";
 import { TEAM_AREAS } from "./team";
+import { CLIPPER_ANSWER_FILES, CLIPPER_ANSWER_MAX, CLIPPER_ANSWER_MIN, CLIPPER_DECISIONS, CLIPPER_MESSAGE_MAX, CLIPPER_REVIEW_STATUSES } from "./clipper-review";
 
 // Messages par défaut de zod en français (champs sans message dédié) : l'API répond dans la langue source de l'app,
 // que l'interface traduit à l'affichage (dictionnaires « server » de web/src/i18n/). Vaut aussi pour la version autonome.
@@ -284,6 +285,8 @@ export const agencyClipListSchema = clipListSchema.pick({ status: true, campaign
 export const userListSchema = z.object({
   role: exportOptional(z.enum(["clipper", "agence", "admin"], { error: "Rôle invalide" })),
   status: exportOptional(z.enum(["Actif", "Suspendu"], { error: "Statut invalide" })),
+  // Vérification des clippers : les clippers de ce statut (comptes supprimés exclus).
+  verification: exportOptional(z.enum(CLIPPER_REVIEW_STATUSES, { error: "Statut de vérification invalide" })),
   q: exportOptional(z.string().trim().max(100, "Recherche trop longue (100 caractères maximum)").transform((s) => s || undefined)),
   countries: exportOptional(commaList(30, z.string().max(60, "Pays invalides"), "Pays invalides", "Pays invalides")),
   ids: exportOptional(commaList(USER_PAGE_SIZE, z.string().max(64, "Compte introuvable"), "Trop de comptes demandés (50 au plus)", "Comptes invalides")),
@@ -367,6 +370,21 @@ export const auditListSchema = z.object({
   actor: exportOptional(z.string().max(64, "Compte introuvable")),
   target: exportOptional(z.string().max(64, "Élément introuvable")),
   page: listPage,
+});
+/**
+ * Vérification des clippers (lib/server/clipper-review.ts) : décision de l'équipe (le statut que prend le profil ; message
+ * obligatoire pour un refus et une demande d'informations, contrôlé par clipperDecisionError), puis réponse du clipper à
+ * une demande d'informations (texte et 3 justificatifs au plus, images en data URL JPEG, PNG ou WebP).
+ */
+export const clipperDecisionSchema = z.object({
+  status: z.enum(CLIPPER_DECISIONS, { error: "Décision invalide" }),
+  message: z.string().trim().max(CLIPPER_MESSAGE_MAX, "Message trop long (500 caractères maximum)").optional(),
+});
+export const clipperAnswerSchema = z.object({
+  message: z.string({ error: "Message manquant" }).trim()
+    .min(CLIPPER_ANSWER_MIN, "Répondez en 10 caractères au moins").max(CLIPPER_ANSWER_MAX, "Message trop long (1 000 caractères maximum)"),
+  files: z.array(z.string().max(MAX_IMAGE_CHARS, "Image trop lourde (1,5 Mo maximum)").refine((v) => IMAGE_DATA_URL.test(v), "Image invalide (JPEG, PNG ou WebP)"), { error: "Justificatifs invalides" })
+    .max(CLIPPER_ANSWER_FILES, "3 justificatifs au maximum").optional().default([]),
 });
 /** Badge de vérification : demande d'une agence (message facultatif pour l'équipe), puis décision de l'admin. */
 export const verificationRequestSchema = z.object({ message: z.string().trim().max(300, "Message trop long (300 caractères maximum)").optional() });

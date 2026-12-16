@@ -35,7 +35,8 @@ function targetLink(r: Row, exists: boolean): string | null {
     case "recours": return exists ? link.adminAppeal(r.targetId) : null;
     case "campagne": return exists ? link.adminCampaign(r.targetId) : null;
     case "transaction": return exists ? link.adminPayment(r.targetId) : null;
-    case "compte": return exists ? link.adminUser(r.targetId) : null;
+    // Décision sur le profil d'un clipper : sa page « Vérification des clippers » (historique de l'examen).
+    case "compte": return exists ? (r.action.startsWith("clipper.") ? link.adminClipperReview(r.targetId) : link.adminUser(r.targetId)) : null;
     case "reglages": return "#/admin/parametres";
     case "registre": return "#/admin/finances";
     default: return null;

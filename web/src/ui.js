@@ -214,7 +214,7 @@ const EVENT_ICON = { "✅": ["check", "bg-success-bg text-success-fg"], "🚫": 
   "🏁": ["flag", "bg-muted text-fg-muted"], "🏢": ["building", "bg-muted text-fg-muted"], "🏦": ["bank", "bg-muted text-fg-muted"], "💰": ["wallet", "bg-muted text-fg-muted"], "💸": ["wallet", "bg-muted text-fg-muted"],
   "🛡": ["shield", "bg-info-bg text-info-fg"], "✏": ["pencil", "bg-muted text-fg-muted"], "🗑": ["trash", "bg-muted text-fg-muted"],
   "📈": ["trend", "bg-brand-soft text-brand-fg"], "⚖": ["flag", "bg-info-bg text-info-fg"], "💬": ["message", "bg-brand-soft text-brand-fg"],
-  "🏆": ["trophy", "bg-warning-bg text-warning-fg"], "🎓": ["academy", "bg-brand-soft text-brand-fg"] };
+  "🏆": ["trophy", "bg-warning-bg text-warning-fg"], "🎓": ["academy", "bg-brand-soft text-brand-fg"], "🪪": ["shield", "bg-info-bg text-info-fg"] };
 const eventIcon = (emoji) => {
   const [ic, tone] = EVENT_ICON[String(emoji || "").replace(/️/g, "")] || ["bell", "bg-muted text-fg-muted"];
   return `<span class="grid size-8 shrink-0 place-items-center rounded-full ${tone}" aria-hidden="true">${icon(ic, "size-4")}</span>`;
@@ -384,6 +384,15 @@ const statusBadge = (s) => badge(esc(t(s)), STATUS_TONE[s] || "idle", s === "En 
 // Recours d'un clipper sur un clip refusé (statut du serveur : « En attente », « Acceptée », « Refusée »), dans la langue choisie.
 const APPEAL_BADGE = { "En attente": ["Recours en cours", "warning"], "Acceptée": ["Recours accepté", "success"], "Refusée": ["Recours refusé", "danger"] };
 const appealBadge = (s) => { const [label, tone] = APPEAL_BADGE[s] || APPEAL_BADGE["En attente"]; return badge(esc(t(label)), tone, { ic: "flag" }); };
+// Examen du profil d'un clipper par l'équipe (lib/server/clipper-review.ts ; statut users.verification, « none » compté
+// comme « en attente d'examen ») : libellé et ton du badge. Aucun statut ne limite l'activité du clipper.
+const CLIPPER_REVIEW = {
+  pending: ["En attente d'examen", "warning"], reviewing: ["En cours d'examen", "info"], info: ["Informations complémentaires demandées", "warning"],
+  verified: ["Vérifié", "success"], rejected: ["Refusé", "danger"],
+};
+const clipperReviewOf = (s) => CLIPPER_REVIEW[s] || CLIPPER_REVIEW.pending;
+const clipperReviewLabel = (s) => t(clipperReviewOf(s)[0]);
+const clipperReviewBadge = (s) => badge(esc(clipperReviewLabel(s)), clipperReviewOf(s)[1], { dot: true });
 const PLATFORM_ICON = { TikTok: "tiktok", Instagram: "instagram", YouTube: "youtube", Facebook: "facebook" };
 const platformTag = (p) => `<span class="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-badge bg-muted px-2 text-xs font-medium text-fg-muted">${icon(PLATFORM_ICON[p] || "film", "size-3.5")}${esc(p)}</span>`;
 // Liseré : brand-soft et info-bg se confondent avec le fond canvas en clair (même correction que countBadge).

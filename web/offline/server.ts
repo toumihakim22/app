@@ -6,7 +6,7 @@ import {
   amountSchema, appealSchema, campaignSchema, campaignStatusSchema, changePasswordSchema, checkoutSchema, clipSchema, creditSchema, forgotSchema,
   loginSchema, membershipSchema, oauthDemoSchema, ownershipSchema, profileSchema, resetSchema, reviewAppealSchema, reviewClipSchema, reviewTransactionSchema, settingsSchema, signupSchema, simulatePaymentSchema,
   socialAccountSchema, userStatusSchema, verificationRequestSchema, verificationReviewSchema, verifySchema, viewsSchema, withdrawSchema, exportSchema, messageSchema, readThreadSchema, lessonSchema, lessonMoveSchema,
-  financeSchema, ledgerEntrySchema, clipListSchema, agencyClipListSchema, userListSchema, txListSchema, auditListSchema,
+  financeSchema, ledgerEntrySchema, clipListSchema, agencyClipListSchema, userListSchema, txListSchema, auditListSchema, clipperDecisionSchema, clipperAnswerSchema,
 } from "../../lib/server/validation";
 import { AUDIT_PAGE_SIZE } from "../../lib/server/audit";
 import { csvFilename } from "../../lib/server/documents";
@@ -372,7 +372,7 @@ const routes: Record<string, Record<string, Handler>> = {
     GET: (req) => {
       svc.requireUser(req.db, "admin");
       const q = req.query;
-      return { data: adminUserPage(req.db, userListSchema.parse({ role: q.get("role"), status: q.get("status"), q: q.get("q"), countries: q.get("countries"), ids: q.get("ids"), page: q.get("page") })) };
+      return { data: adminUserPage(req.db, userListSchema.parse({ role: q.get("role"), status: q.get("status"), verification: q.get("verification"), q: q.get("q"), countries: q.get("countries"), ids: q.get("ids"), page: q.get("page") })) };
     },
   },
   // Opérations de l'équipe page par page (Paiements, fiche d'un compte, opération visée par un lien) : mêmes filtres.
@@ -436,6 +436,25 @@ const routes: Record<string, Record<string, Handler>> = {
     POST: (req) => {
       const admin = svc.requireUser(req.db, "admin");
       svc.reviewVerification(req, admin, req.params.id, body(req, verificationReviewSchema));
+      return ok();
+    },
+  },
+  // Vérification des clippers : fiche d'examen et décision de l'équipe, réponse du clipper à une demande d'informations.
+  "/api/admin/clippers/:id/verification": {
+    GET: (req) => {
+      svc.requireUser(req.db, "admin");
+      return { data: svc.clipperReviewFor(req, req.params.id) };
+    },
+    POST: (req) => {
+      const admin = svc.requireUser(req.db, "admin");
+      svc.decideClipperReview(req, admin, req.params.id, body(req, clipperDecisionSchema));
+      return ok();
+    },
+  },
+  "/api/me/verification": {
+    POST: (req) => {
+      const user = svc.requireUser(req.db, "clipper");
+      svc.answerClipperReview(req, user, body(req, clipperAnswerSchema));
       return ok();
     },
   },

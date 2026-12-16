@@ -7,6 +7,8 @@ import { DEMO_APPEAL_MESSAGE, DEMO_PROOF_DATA_URL } from "../../lib/server/demo-
 import { DEMO_CONTENDERS, demoLastWeek } from "../../lib/server/demo-leaderboard";
 import { DEMO_REFEREE_PAYOUT, DEMO_REFEREES, DEMO_REFERRAL_CODE } from "../../lib/server/demo-referrals";
 import { demoThreads } from "../../lib/server/demo-messages";
+import { DEMO_CLIPPER_REVIEWS } from "../../lib/server/demo-clipper-review";
+import { clipperDecisionActivity, clipperDecisionNotice } from "../../lib/server/clipper-review";
 import { documentCustomer, numberDocuments } from "../../lib/server/documents";
 import { clipRisk, ownershipDecision, payoutFor, prizeLabel, prizeNotice, referralLabel, referralNotice, referralPaidText, sentence, simulatedFirstViews, simulatedHistory, videoKeyOf, weekClosedText } from "../../lib/server/rules";
 import { link } from "../../lib/server/links";
@@ -38,8 +40,11 @@ export async function seed(): Promise<Store> {
   insertUser(db, { id: newId(), role: "admin", email: ADMIN_EMAIL, name: `Équipe ${BRAND_NAME}`, passwordHash: await hashPassword(ADMIN_PASSWORD) });
 
   const daysAgo = (n: number) => Date.now() - n * 86_400_000;
+  // Profil d'un clipper examiné par l'équipe : décision d'exemple (lib/server/demo-clipper-review.ts), sinon « en attente
+  // d'examen » (insertUser), comme à l'inscription.
+  const review = (email: string) => DEMO_CLIPPER_REVIEWS.find((r) => r.email === email);
   const U = async (role: "clipper" | "agence", name: string, email: string, extra: Partial<UserRow> = {}) =>
-    insertUser(db, { id: newId(), role, name, email, passwordHash: await hashPassword(DEMO_PASSWORD), ...extra });
+    insertUser(db, { id: newId(), role, name, email, passwordHash: await hashPassword(DEMO_PASSWORD), ...(review(email) ? { verification: review(email)!.status, verificationNote: review(email)!.message } : {}), ...extra });
   // Chaque clipper reçoit un code de parrainage (insertUser) ; celui de Yacine est fixe (DEMO_REFERRAL_CODE).
   const yacine = await U("clipper", "Yacine Benali", "yacine@loop.demo", { referralCode: DEMO_REFERRAL_CODE, level: "Clipper Argent", bio: "Monteur passionné de foot et d'humour.", handles: { tiktok: "@yacine.clips", instagram: "@yacine.clips", youtube: "@yacineclips" }, payoutMethod: "CCP", payoutAccount: "0021234567 clé 89", createdAt: daysAgo(210) });
   const amira = await U("clipper", "Amira Khelifi", "amira@loop.demo", { level: "Clipper Or", bio: "Lifestyle et mode à Oran.", handles: { instagram: "@amira.style" }, payoutMethod: "BaridiMob", payoutAccount: "00799999001234567890", createdAt: daysAgo(190) });
@@ -235,6 +240,14 @@ export async function seed(): Promise<Store> {
   for (const m of threads.messages) db.messages.push({ id: newId(), campaignId: m.campaignId, clipperId: m.clipperId, senderId: m.senderId, body: m.body, readAt: m.read ? daysAgo(m.days - 0.05) : null, createdAt: daysAgo(m.days) });
   for (const n of threads.notes) for (const to of n.to === "admins" ? db.users.filter((u) => u.role === "admin").map((u) => u.id) : [n.to]) {
     db.notifications.push({ id: newId(), userId: to, icon: "💬", text: n.text, link: n.link, read: n.read, createdAt: daysAgo(n.days) });
+  }
+  // Examen des profils des clippers (lib/server/demo-clipper-review.ts), comme scripts/seed.mts.
+  for (const r of DEMO_CLIPPER_REVIEWS) {
+    const u = db.users.find((x) => x.email === r.email)!;
+    db.clipperReviews.push({ id: newId(), userId: u.id, authorId: admin.id, kind: "decision", status: r.status, message: r.message, files: [], createdAt: daysAgo(r.days) });
+    acts.push([r.days, "🪪", clipperDecisionActivity(r.status, u.name, admin.name)]);
+    const notice = r.status === "info" ? clipperDecisionNotice(r.status, r.message ?? "") : null;
+    if (notice) notes.push([u, r.days, notice.icon, notice.text, link.clipperVerification()]);
   }
   // Les événements de plus de 2 jours sont déjà lus ; les plus récents restent à lire.
   // Académie : les cinq leçons de départ (comme la migration 0011), et une leçon en brouillon (français seul) rangée en dernier.

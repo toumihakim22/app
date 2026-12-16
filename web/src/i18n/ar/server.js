@@ -188,12 +188,24 @@ Object.assign(I18N.ar, {
   "Votre agence est déjà vérifiée": "وكالتك موثّقة بالفعل",
   "Seules les agences peuvent être vérifiées": "التوثيق متاح للوكالات فقط",
   "Action impossible pour ce compte": "لا يمكن تنفيذ هذا الإجراء على هذا الحساب",
+  // Vérification des clippers (lib/server/clipper-review.ts, validation.ts)
+  "Indiquez les informations demandées (3 caractères minimum)": "اذكر المعلومات المطلوبة (3 أحرف على الأقل)",
+  "Le profil a déjà ce statut": "الملف الشخصي في هذه الحالة بالفعل",
+  "Seuls les profils des clippers sont examinés ici": "تُراجَع هنا ملفات صنّاع المقاطع فقط",
+  "Aucune information ne vous est demandée pour le moment": "لا توجد معلومات مطلوبة منك حاليًا",
+  "Décision invalide": "قرار غير صالح",
+  "Statut de vérification invalide": "حالة توثيق غير صالحة",
+  "Message trop long (500 caractères maximum)": "الرسالة طويلة جدًا (500 حرف كحد أقصى)",
+  "Répondez en 10 caractères au moins": "اكتب ردًا من 10 أحرف على الأقل",
+  "Justificatifs invalides": "مستندات داعمة غير صالحة",
+  "3 justificatifs au maximum": "3 مستندات داعمة كحد أقصى",
 
   // ---------- Notifications sans paramètre ----------
   "Votre compte a été réactivé.": "أُعيد تفعيل حسابك.",
   "Votre compte a été suspendu.": "تم إيقاف حسابك.",
   "Votre agence est maintenant vérifiée : le badge bleu s'affiche à côté de son nom.": "أصبحت وكالتك موثّقة: تظهر الشارة الزرقاء الآن بجانب اسمها.",
   "Le badge de vérification de votre agence a été retiré.": "سُحبت شارة التوثيق من وكالتك.",
+  "Votre profil est vérifié : le badge « Vérifié » s'affiche à côté de votre nom.": "تم توثيق ملفك الشخصي: تظهر شارة « موثّق » بجانب اسمك.",
 
   // ---------- Titres des séries des graphiques (GET /api/state : series.label) ----------
   "Inscriptions par jour": "التسجيلات اليومية",
@@ -340,6 +352,14 @@ I18N_RX.ar.push(
   [/^Badge de vérification retiré à (.+) par (.+)\.$/, "سُحبت شارة التوثيق من $1 بواسطة $2."],
   [/^Votre demande de badge de vérification a été refusée : (.+)$/, "رُفض طلبك للحصول على شارة التوثيق: $1"],
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "سُحبت شارة التوثيق من وكالتك: $1"],
+  // Vérification des clippers (lib/server/clipper-review.ts)
+  [/^La vérification de votre profil a été refusée : (.+)$/, "رُفض توثيق ملفك الشخصي: $1"],
+  [/^L'équipe demande des informations pour vérifier votre profil : (.+)$/, "يطلب الفريق معلومات لتوثيق ملفك الشخصي: $1"],
+  [/^Examen du profil de (.+) commencé par (.+)\.$/, "بدأ $2 مراجعة الملف الشخصي لـ $1."],
+  [/^Profil de (.+) vérifié par (.+)\.$/, "وثّق $2 الملف الشخصي لـ $1."],
+  [/^Vérification du profil de (.+) refusée par (.+)\.$/, "رفض $2 توثيق الملف الشخصي لـ $1."],
+  [/^Informations demandées à (.+) par (.+) pour vérifier son profil\.$/, "طلب $2 معلومات من $1 لتوثيق ملفه الشخصي."],
+  [/^(.+) a répondu à la demande d'informations sur son profil\.$/, "ردّ $1 على طلب المعلومات الخاص بملفه الشخصي."],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "تم تعديل الإعدادات بواسطة $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "وثّق $1 حسابه على $2 ⁦@$3⁩."],
   [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "أكّد $2 ملكية الفيديو « $1 » (تحقق يدوي)."],

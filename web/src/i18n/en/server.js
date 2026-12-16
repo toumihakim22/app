@@ -184,12 +184,24 @@ Object.assign(I18N.en, {
   "Votre agence est déjà vérifiée": "Your agency is already verified",
   "Seules les agences peuvent être vérifiées": "Only agencies can be verified",
   "Action impossible pour ce compte": "This action isn't possible for this account",
+  // Vérification des clippers (lib/server/clipper-review.ts, validation.ts)
+  "Indiquez les informations demandées (3 caractères minimum)": "Say what information is needed (3 characters minimum)",
+  "Le profil a déjà ce statut": "The profile already has this status",
+  "Seuls les profils des clippers sont examinés ici": "Only clipper profiles are reviewed here",
+  "Aucune information ne vous est demandée pour le moment": "No information is being requested from you at the moment",
+  "Décision invalide": "Invalid decision",
+  "Statut de vérification invalide": "Invalid verification status",
+  "Message trop long (500 caractères maximum)": "Message is too long (500 characters maximum)",
+  "Répondez en 10 caractères au moins": "Answer in at least 10 characters",
+  "Justificatifs invalides": "Invalid supporting documents",
+  "3 justificatifs au maximum": "3 supporting documents maximum",
 
   // ---------- Notifications sans paramètre ----------
   "Votre compte a été réactivé.": "Your account has been reactivated.",
   "Votre compte a été suspendu.": "Your account has been suspended.",
   "Votre agence est maintenant vérifiée : le badge bleu s'affiche à côté de son nom.": "Your agency is now verified: the blue badge appears next to its name.",
   "Le badge de vérification de votre agence a été retiré.": "Your agency's verification badge has been removed.",
+  "Votre profil est vérifié : le badge « Vérifié » s'affiche à côté de votre nom.": "Your profile is verified: the “Verified” badge appears next to your name.",
 
   // ---------- Titres des séries des graphiques (GET /api/state : series.label) ----------
   "Inscriptions par jour": "Sign-ups per day",
@@ -330,6 +342,14 @@ I18N_RX.en.push(
   [/^Badge de vérification retiré à (.+) par (.+)\.$/, "Verification badge removed from $1 by $2."],
   [/^Votre demande de badge de vérification a été refusée : (.+)$/, "Your verification badge request was rejected: $1"],
   [/^Le badge de vérification de votre agence a été retiré : (.+)$/, "Your agency's verification badge has been removed: $1"],
+  // Vérification des clippers (lib/server/clipper-review.ts)
+  [/^La vérification de votre profil a été refusée : (.+)$/, "Your profile verification was declined: $1"],
+  [/^L'équipe demande des informations pour vérifier votre profil : (.+)$/, "The team is asking for information to verify your profile: $1"],
+  [/^Examen du profil de (.+) commencé par (.+)\.$/, "$2 started reviewing the profile of $1."],
+  [/^Profil de (.+) vérifié par (.+)\.$/, "Profile of $1 verified by $2."],
+  [/^Vérification du profil de (.+) refusée par (.+)\.$/, "Profile verification of $1 declined by $2."],
+  [/^Informations demandées à (.+) par (.+) pour vérifier son profil\.$/, "$2 asked $1 for information to verify their profile."],
+  [/^(.+) a répondu à la demande d'informations sur son profil\.$/, "$1 answered the request for information about their profile."],
   [/^Réglages modifiés par (.+) : (.+)\.$/, "Settings changed by $1: $2."],
   [/^(.+) a vérifié son compte (TikTok|Instagram|YouTube|Facebook) @(.+)\.$/, "$1 verified their $2 account @$3."],
   [/^Propriété de la vidéo « (.+) » confirmée par (.+) \(vérification manuelle\)\.$/, "Ownership of the video “$1” confirmed by $2 (manual check)."],

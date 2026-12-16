@@ -6,6 +6,8 @@ import { closeWeek } from "../web/offline/leaderboard";
 import { OWNERSHIP_LEGACY_NOTE, OWNERSHIP_UNCONFIRMED, RISK_UNCONFIRMED, riskAcceptedText, utcDay, weekClosedText, weekKey, weekNumber, weekStart, WITHDRAWAL_FEE_TOO_HIGH, WITHDRAWAL_RISK_UNCONFIRMED } from "../lib/server/rules";
 import { lessonBodyHtml, lessonText, movedOrder } from "../lib/server/academy";
 import { BRAND_NAME, BRAND_SLUG } from "../lib/brand";
+import { CLIPPER_ANSWER_CLOSED, CLIPPER_ONLY, CLIPPER_REASON_REQUIRED, CLIPPER_SAME_STATUS } from "../lib/server/clipper-review";
+import { DEMO_CLIPPER_INFO } from "../lib/server/demo-clipper-review";
 import { avoidWeekStart } from "./clock";
 
 // Classement de la semaine en cours examiné sur les données d'exemple : jamais pendant ses premières heures (tests/clock.ts).
@@ -80,7 +82,8 @@ test("données d'exemple, connexion et contrôle d'accès", async () => {
   }
   // Nouveaux champs : badge, photos, langue, lot de publications.
   assert.equal(s.me.emailVerified, true);
-  assert.deepEqual([s.me.verified, s.me.avatar, s.me.locale, s.me.hasPassword, s.me.providers], [false, null, "fr", true, []]);
+  // Yacine : profil vérifié par l'équipe (lib/server/demo-clipper-review.ts), badge « Vérifié ».
+  assert.deepEqual([s.me.verified, s.me.verification, s.me.avatar, s.me.locale, s.me.hasPassword, s.me.providers], [true, "verified", null, "fr", true, []]);
   const goal = s.publications.filter((p: { title: string }) => p.title === "But de la 89e en slow-motion");
   assert.deepEqual(goal.map((p: { platform: string }) => p.platform).sort(), ["Instagram", "TikTok"]);
   assert.ok(goal[0].batch && goal[0].batch === goal[1].batch);
@@ -226,9 +229,9 @@ test("anciennes notifications sans lien : lien déduit du texte", async () => {
   };
   const before = await linksOf();
   const store = JSON.parse(storage.get(STORAGE_KEY)!);
-  // Les demandes de badge, les recours, les paiements en ligne, les messages, les primes du classement et du parrainage sont postérieurs
-  // aux liens : une ancienne copie n'en contient pas.
-  for (const n of store.notifications) if (!/badge de vérification| conteste le refus du clip | a payé en ligne une recharge |^(Nouvelle question|Nouveau message|Réponse) de |^L'équipe .+ a répondu |^Vous êtes \d+(er|e) du classement | a fait son premier retrait : /.test(n.text)) delete n.link;
+  // Les demandes de badge, les recours, les paiements en ligne, les messages, les primes du classement et du parrainage, et
+  // l'examen des profils des clippers sont postérieurs aux liens : une ancienne copie n'en contient pas.
+  for (const n of store.notifications) if (!/badge de vérification| conteste le refus du clip | a payé en ligne une recharge |^(Nouvelle question|Nouveau message|Réponse) de |^L'équipe .+ a répondu |^Vous êtes \d+(er|e) du classement | a fait son premier retrait : |[Vv]otre profil|sur son profil\.$/.test(n.text)) delete n.link;
   storage.set(STORAGE_KEY, JSON.stringify(store));
   const after = await linksOf();
   let exact = 0, total = 0;
@@ -349,6 +352,62 @@ test("badge de vérification : demande de l'agence, décision de l'équipe", asy
   await login("agence@loop.demo");
   assert.deepEqual(await call("POST", "/api/verification", {}), { status: 400, data: { error: "Votre agence est déjà vérifiée" } });
   assert.equal((await state()).notifications[0].link, "#/agence/profil");
+});
+
+test("vérification des clippers : « en attente d'examen » dès l'inscription, décisions de l'équipe, réponse avec justificatif ; rien ne bloque le clipper", async () => {
+  type Step = { kind: string; status: string; message: string | null; files: string[]; authorName?: string | null };
+  type Note = { icon: string; text: string; link: string | null };
+  await offlineApi.reset();
+  await login("admin@loop.demo", "AdminLoop2026");
+  const listed = async (status: string) => ((await call("GET", `/api/admin/users?verification=${status}`)).data.items as { email: string }[]).map((u) => u.email);
+  // Données d'exemple : Yacine vérifié, Amira en cours d'examen, informations demandées à Lina, les autres en attente.
+  assert.deepEqual([await listed("verified"), await listed("reviewing"), await listed("info"), await listed("rejected")], [["yacine@loop.demo"], ["amira@loop.demo"], ["lina@loop.demo"], []]);
+  assert.ok((await listed("pending")).length >= 3);
+  assert.deepEqual(await call("GET", "/api/admin/users?verification=valide"), { status: 400, data: { error: "Statut de vérification invalide" } });
+  const users = (await load()).users, lina = users.find((u) => u.email === "lina@loop.demo")!, agency = users.find((u) => u.email === "agence@loop.demo")!;
+  const review = (await call("GET", `/api/admin/clippers/${lina.id}/verification`)).data;
+  assert.deepEqual([review.status, review.note, review.history.map((h: Step) => [h.kind, h.status, h.authorName])], ["info", DEMO_CLIPPER_INFO, [["decision", "info", `Équipe ${BRAND_NAME}`]]]);
+  assert.deepEqual(await call("POST", `/api/admin/clippers/${agency.id}/verification`, { status: "verified" }), { status: 400, data: { error: CLIPPER_ONLY } });
+  assert.deepEqual(await call("POST", `/api/admin/clippers/${lina.id}/verification`, { status: "rejected" }), { status: 400, data: { error: CLIPPER_REASON_REQUIRED } });
+  assert.deepEqual(await call("POST", `/api/admin/clippers/${lina.id}/verification`, { status: "approve" }), { status: 400, data: { error: "Décision invalide" } });
+
+  // Lina répond : texte et capture ; son profil repasse « en attente d'examen ».
+  await login("lina@loop.demo");
+  let me = (await state()).me;
+  assert.deepEqual([me.verification, me.verificationNote, me.verificationHistory.length, "authorName" in me.verificationHistory[0]], ["info", DEMO_CLIPPER_INFO, 1, false]);
+  assert.ok(((await state()).notifications as Note[]).some((n) => n.link === "#/clipper/profil/verification" && n.text.startsWith("L'équipe demande des informations pour vérifier votre profil : ")));
+  assert.deepEqual(await call("POST", "/api/me/verification", { message: "Trop bref" }), { status: 400, data: { error: "Répondez en 10 caractères au moins" } });
+  assert.equal((await call("POST", "/api/me/verification", { message: "Voici la capture de mes statistiques TikTok.", files: [PNG] })).status, 200);
+  assert.deepEqual(await call("POST", "/api/me/verification", { message: "Voici la capture de mes statistiques TikTok." }), { status: 400, data: { error: CLIPPER_ANSWER_CLOSED } });
+  me = (await state()).me;
+  assert.deepEqual([me.verification, me.verificationNote, me.verificationHistory.at(-1).kind, me.verificationHistory.at(-1).files], ["pending", null, "reponse", [PNG]]);
+
+  // L'équipe est prévenue, vérifie le profil ; Lina reçoit le badge.
+  await login("admin@loop.demo", "AdminLoop2026");
+  const note = ((await state()).notifications as Note[]).find((n) => n.text === "Lina Mansouri a répondu à la demande d'informations sur son profil.");
+  assert.deepEqual([note?.icon, note?.link], ["🪪", `#/admin/verification/${lina.id}`]);
+  assert.match((await call("GET", `/api/admin/users?ids=${lina.id}`)).data.items[0].verificationAnsweredAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal((await call("POST", `/api/admin/clippers/${lina.id}/verification`, { status: "verified" })).status, 200);
+  assert.deepEqual(await call("POST", `/api/admin/clippers/${lina.id}/verification`, { status: "verified" }), { status: 400, data: { error: CLIPPER_SAME_STATUS } });
+  assert.equal((await call("GET", `/api/admin/users?ids=${lina.id}`)).data.items[0].verificationAnsweredAt, null);
+  await login("lina@loop.demo");
+  me = (await state()).me;
+  assert.deepEqual([me.verification, me.verified], ["verified", true]);
+
+  // Nouveau clipper (inscription par code ou Google simulé) : « en attente d'examen », et il travaille tout de suite.
+  await call("POST", "/api/auth/logout");
+  const signup = await call("POST", "/api/auth/signup", { role: "clipper", name: "Nadia Clips", email: "nadia@test.dz", country: "Algérie", password: "Nadia2026x", terms: true, adult: true });
+  assert.equal((await call("POST", "/api/auth/verify", { email: "nadia@test.dz", code: signup.data.devCode })).status, 200);
+  assert.deepEqual([(await state()).me.verification, (await state()).me.verificationHistory], ["pending", []]);
+  const { data: { id: social } } = await call("POST", "/api/social", { platform: "TikTok", handle: "nadia.clips" });
+  assert.equal((await call("POST", `/api/social/${social}/verify`)).status, 200);
+  const live = (await state()).campaigns.find((c: { status: string; platforms: string[] }) => c.status === "Active" && c.platforms.includes("TikTok"));
+  assert.equal((await call("POST", `/api/campaigns/${live.id}/membership`, { joined: true })).status, 200);
+  assert.equal((await call("POST", "/api/clips", { campaignId: live.id, title: "Premier clip", links: [{ platform: "TikTok", url: "https://www.tiktok.com/@nadia.clips/video/7351000000000000123" }] })).status, 201, "clip envoyé avant tout examen");
+  await call("POST", "/api/auth/logout");
+  assert.deepEqual(await call("POST", "/api/auth/oauth/demo", { provider: "google", name: "Walid Google", email: "walid@gmail.com", role: "clipper", mode: "signup" }), { status: 200, data: { ok: true, role: "clipper" } });
+  assert.equal((await state()).me.verification, "pending");
+  assert.deepEqual(await call("POST", `/api/admin/clippers/${lina.id}/verification`, { status: "rejected", message: "Non" }), { status: 403, data: { error: "Accès refusé" } });
 });
 
 test("profil : photo, couverture, langue ; recharge par virement, carte Visa / Mastercard refusée", async () => {
@@ -1784,7 +1843,10 @@ test("comptes de l'équipe page par page : compteurs de l'état, comptes que l'�
   assert.deepEqual(s.userCounts, {
     total: all.length, clippers: n((u) => u.role === "clipper"), agencies: n((u) => u.role === "agence"), admins: n((u) => u.role === "admin"),
     suspendedClippers: n((u) => u.role === "clipper" && u.status === "Suspendu"), deletionRequests: 0,
+    // Clippers par statut d'examen : les 55 du lot et les autres clippers d'exemple attendent leur examen.
+    clipperReviews: { pending: n((u) => u.role === "clipper" && u.verification === "pending"), reviewing: 1, info: 1, verified: 1, rejected: 0 },
   });
+  assert.equal(s.userCounts.clipperReviews.pending, n((u) => u.role === "clipper") - 3);
   // Comptes de l'état : toutes les agences et l'équipe, chaque compte que ses données nomment (opérations, recours et leur
   // décideur, clips, conversations, classement) et leurs parrains ; pas les autres clippers (ceux du lot).
   const lb = s.leaderboard;

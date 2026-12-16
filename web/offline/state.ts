@@ -1,6 +1,6 @@
 // Données renvoyées par GET /api/state : même forme que lib/server/services/state.ts.
 import { getSettings, newestFirst, type Store, type UserRow } from "./db";
-import { balances } from "./services";
+import { balances, clipperReviewHistory } from "./services";
 import { inferLink, type LinkContext } from "../../lib/server/links";
 import { OAUTH_PROVIDERS } from "../../lib/server/validation";
 import { isTeamCampaign, messageThreads, platformAccounting, type Tally } from "../../lib/server/rules";
@@ -115,7 +115,8 @@ export function stateFor(db: Store, user: UserRow) {
     me: {
       ...fullUser(user), hasPassword: user.passwordHash !== "", providers: OAUTH_PROVIDERS.filter((p) => linked.has(p)),
       favorites: mine.filter((m) => m.favorite).map((m) => m.campaignId), joinedCampaigns: mine.filter((m) => m.joined).map((m) => m.campaignId), ...(balanceOf.get(user.id) ?? {}),
-      ...(isClipper ? { socialAccounts: socialOf(db, user.id) } : {}),
+      // Clipper : historique de l'examen de son profil (sans les noms de l'équipe), comme le serveur.
+      ...(isClipper ? { socialAccounts: socialOf(db, user.id), verificationHistory: clipperReviewHistory(db, user.id) } : {}),
     },
     settings: { maintenance: settings.maintenance, signupsOpen: settings.signupsOpen, announcement: settings.announcement, minAge: settings.minAge, minWithdraw: settings.minWithdraw, commissionRate: settings.commissionRate, minBudget: settings.minBudget, holdDays: settings.holdDays, earningDays: settings.earningDays, instantFeePercent: settings.instantFeePercent, instantMinFee: settings.instantMinFee, weeklyPrizes: settings.weeklyPrizes, referralBonus: settings.referralBonus },
     users: isAdmin ? adminUsers : userRows.map((u) => ({

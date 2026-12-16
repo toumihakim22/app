@@ -6,8 +6,14 @@ const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
 export type Role = "clipper" | "agence" | "admin";
-/** Badge de vérification (agences) : demande en cours, accordé ou refusé par l'équipe. */
-export type Verification = "none" | "pending" | "verified" | "rejected";
+/**
+ * Vérification d'un compte par l'équipe (même colonne, deux usages ; « verified » donne le badge à côté du nom) :
+ * - agence, badge demandé (services/verification.ts) : none (aucune demande), pending (demande en cours), verified, rejected ;
+ * - clipper, examen du profil (services/clipper-review.ts), qui ne bloque jamais son activité : pending (en attente
+ *   d'examen, dès l'inscription), reviewing (en cours d'examen), verified, rejected (refusé, avec un motif), info
+ *   (informations complémentaires demandées).
+ */
+export type Verification = "none" | "pending" | "reviewing" | "verified" | "rejected" | "info";
 export type Locale = "fr" | "en" | "ar";
 /** Comptes du clipper sur les plateformes (« @pseudo »), affichés aux agences. */
 export type Handles = { tiktok?: string; instagram?: string; youtube?: string; facebook?: string };
@@ -331,6 +337,26 @@ export const appeals = pgTable("appeals", {
 }, (t) => [uniqueIndex("appeals_publication_idx").on(t.publicationId), index("appeals_user_idx").on(t.userId), index("appeals_status_idx").on(t.status)]);
 
 /**
+ * Historique de l'examen du profil d'un clipper (« Vérification des clippers ») : chaque décision de l'équipe (kind
+ * « decision », author_id : le membre de l'équipe) et chaque réponse du clipper à une demande d'informations (kind
+ * « reponse », author_id : le clipper), avec le statut qui en résulte (users.verification). message : motif d'un refus,
+ * informations demandées, note facultative d'une autre décision, ou texte de la réponse. files : justificatifs joints à
+ * une réponse (« /api/media/<id> », images JPEG, PNG ou WebP, 3 au plus), réservés au clipper et à l'équipe.
+ * Effacé avec ses justificatifs quand le compte est supprimé ; le journal d'audit garde les décisions.
+ */
+export type ClipperReviewKind = "decision" | "reponse";
+export const clipperReviews = pgTable("clipper_reviews", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+  kind: text("kind").$type<ClipperReviewKind>().notNull(),
+  status: text("status").$type<Verification>().notNull(),
+  message: text("message"),
+  files: text("files").array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+  createdAt: createdAt(),
+}, (t) => [index("clipper_reviews_user_idx").on(t.userId, t.createdAt)]);
+
+/**
  * Messagerie par campagne entre un clipper et l'organisateur : la conversation est la paire campagne × clipper
  * (clipper_id), qu'elle soit écrite par le clipper ou par l'autre côté (sender_id : l'agence propriétaire, ou un admin
  * pour une campagne de LOOP). Le clipper ouvre la conversation ; l'agence ou l'équipe ne peut que répondre.
@@ -589,6 +615,7 @@ export type AuditAction =
   | "campagne.publiee" | "campagne.approuvee" | "campagne.refusee" | "campagne.pause" | "campagne.reprise" | "campagne.terminee" | "campagne.budget"
   | "retrait.verse" | "retrait.refuse" | "recharge.confirmee" | "recharge.refusee" | "registre.correction" | "registre.frais"
   | "compte.suspendu" | "compte.reactive" | "compte.anonymise" | "badge.accorde" | "badge.refuse" | "badge.retire" | "2fa.reinitialisee"
+  | "clipper.examen" | "clipper.verifie" | "clipper.refuse" | "clipper.infos"
   | "equipe.invitation" | "equipe.droits" | "equipe.suspendu" | "equipe.reactive"
   | "reglages.modifies" | "export.transactions" | "export.registre";
 /** Élément visé par une opération du journal d'audit : son type, et target_id son identifiant (ou le nom de l'export). */

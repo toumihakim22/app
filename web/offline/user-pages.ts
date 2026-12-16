@@ -4,6 +4,7 @@ import { newestFirst, type SocialRow, type Store, type UserRow } from "./db";
 import { balances } from "./services";
 import { PLATFORMS } from "../../lib/server/gradients";
 import { USER_PAGE_SIZE } from "../../lib/server/validation";
+import { CLIPPER_REVIEW_STATUSES, clipperReviewStatus, type ClipperReviewStatus } from "../../lib/server/clipper-review";
 import type { UserListQuery } from "../../lib/server/services/user-pages";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -20,7 +21,7 @@ export function publicUser(u: UserRow) {
 export function fullUser(u: UserRow) {
   return {
     ...publicUser(u), email: u.email, contact: u.contact, credit: u.credit, bio: u.bio, handles: u.handles, payoutMethod: u.payoutMethod, payoutAccount: u.payoutAccount,
-    cover: u.cover, verification: u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
+    cover: u.cover, verification: u.role === "clipper" && u.anonymizedAt === null ? clipperReviewStatus(u.verification) : u.verification, verificationNote: u.verificationNote, locale: u.locale, emailVerified: true,
     referralCode: u.referralCode, referredBy: u.referredBy,
     // Suppression des comptes : réservée au serveur (aucune demande ni suppression dans cette version).
     deletionRequestedAt: u.deletionRequestedAt === null ? null : new Date(u.deletionRequestedAt).toISOString(),
@@ -36,15 +37,24 @@ export const socialView = (a: SocialRow) => ({
 /** Comptes sociaux d'un clipper, dans l'ordre des plateformes. */
 export const socialOf = (db: Store, id: string) => db.social.filter((a) => a.userId === id).sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)).map(socialView);
 
-/** Comptes tels que l'équipe les reçoit (adminUserViews du serveur) : soldes, comptes sociaux et filleuls d'un clipper. */
+/** Réponse du clipper à une demande d'informations, si c'est la dernière étape de son examen : sa date ISO (lastAnswers). */
+function lastAnswer(db: Store, userId: string) {
+  const last = db.clipperReviews.filter((r) => r.userId === userId).at(-1);
+  return last?.kind === "reponse" ? new Date(last.createdAt).toISOString() : null;
+}
+
+/** Comptes tels que l'équipe les reçoit (adminUserViews du serveur) : soldes, comptes sociaux, filleuls et dernière réponse d'un clipper. */
 export function adminUserViews(db: Store, rows: UserRow[]) {
   const referralsOf = new Map<string, number>();
   for (const u of db.users) if (u.referredBy) referralsOf.set(u.referredBy, (referralsOf.get(u.referredBy) ?? 0) + 1);
   return rows.map((u) => ({
     ...fullUser(u),
-    ...(u.role === "clipper" ? { ...balances(db, u.id), socialAccounts: socialOf(db, u.id), referrals: referralsOf.get(u.id) ?? 0 } : {}),
+    ...(u.role === "clipper" ? { ...balances(db, u.id), socialAccounts: socialOf(db, u.id), referrals: referralsOf.get(u.id) ?? 0, verificationAnsweredAt: lastAnswer(db, u.id) } : {}),
   }));
 }
+
+/** Statut d'examen d'un clipper encore actif (comptes supprimés exclus), ou null. */
+const reviewOf = (u: UserRow): ClipperReviewStatus | null => (u.role === "clipper" && u.anonymizedAt === null ? clipperReviewStatus(u.verification) : null);
 
 /** Nombre de comptes par rôle, de clippers suspendus et de suppressions demandées (userCounts). */
 export function userCounts(db: Store) {
@@ -52,6 +62,7 @@ export function userCounts(db: Store) {
   return {
     total: db.users.length, clippers: n("clipper"), agencies: n("agence"), admins: n("admin"), suspendedClippers: db.users.filter((u) => u.role === "clipper" && u.status === "Suspendu").length,
     deletionRequests: db.users.filter((u) => u.deletionRequestedAt !== null && u.anonymizedAt === null).length,
+    clipperReviews: Object.fromEntries(CLIPPER_REVIEW_STATUSES.map((st) => [st, db.users.filter((u) => reviewOf(u) === st).length])) as Record<ClipperReviewStatus, number>,
   };
 }
 
@@ -78,7 +89,7 @@ export function adminUserPage(db: Store, q: UserListQuery) {
   } else {
     const text = q.q ? q.q.toLowerCase() : "", countries = new Set(q.countries ?? []);
     const found = (u: UserRow) => (!text && !countries.size) || [u.name, u.email, u.country].some((x) => text && String(x || "").toLowerCase().includes(text)) || countries.has(u.country);
-    const list = newestFirst(db.users.filter((u) => (!q.role || u.role === q.role) && (!q.status || u.status === q.status) && found(u)));
+    const list = newestFirst(db.users.filter((u) => (!q.role || u.role === q.role) && (!q.status || u.status === q.status) && (!q.verification || reviewOf(u) === q.verification) && found(u)));
     total = list.length;
     page = Math.min(Math.max(0, q.page ?? 0), Math.max(1, Math.ceil(total / USER_PAGE_SIZE)) - 1);
     rows = list.slice(page * USER_PAGE_SIZE, (page + 1) * USER_PAGE_SIZE);
